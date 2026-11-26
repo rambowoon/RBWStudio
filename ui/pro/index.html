@@ -1235,12 +1235,22 @@
 
                                 <div class="form-group" style="margin-top: 14px">
                                     <label style="font-weight: 600; font-size: 0.82rem; margin-bottom: 6px; display: inline-flex; align-items: center; gap: 6px"><i data-fi="calendar" data-size="14"></i> Định dạng tên thư mục tháng (Mặc định khi đúc dự án)</label>
-                                    <select id="g_month_folder_format" class="custom-select" style="width: 100%">
+                                    <select id="g_month_folder_format" class="custom-select" style="width: 100%" onchange="App.updateMonthFolderFormatUi()">
+                                        <option value="auto">Tự động nhận diện theo thư mục trong www/ (Khuyên dùng)</option>
                                         <option value="YYYY_MM">YYYY_MM (Ví dụ: 2026_09 - Chuẩn khuyến nghị)</option>
                                         <option value="YYYY/thangMM">YYYY/thangMM (Ví dụ: 2026/thang09)</option>
                                         <option value="thangMM">thangMM (Ví dụ: thang09)</option>
+                                        <option value="thangMM-YYYY">thangMM-YYYY (Ví dụ: thang11-2026)</option>
                                         <option value="YYYY/YYtMM">YYYY/YYtMM (Ví dụ: 2026/26t09)</option>
+                                        <option value="custom">Mẫu tùy chỉnh ({YYYY}, {YY}, {MM}, {M})</option>
                                     </select>
+                                    <div id="g_month_folder_custom_wrap" style="display: none; margin-top: 8px">
+                                        <input type="text" id="g_month_folder_custom" class="custom-input" style="width: 100%" placeholder="Ví dụ: thang{MM}-{YYYY} hoặc {YYYY}/T{M}" oninput="App.updateMonthFolderFormatUi()" />
+                                        <div style="font-size: 0.74rem; color: var(--muted); margin-top: 4px">
+                                            Biến hỗ trợ: <code>{YYYY}</code> (2026), <code>{YY}</code> (26), <code>{MM}</code> (01..12), <code>{M}</code> (1..12)
+                                        </div>
+                                    </div>
+                                    <div id="g_month_folder_preview" style="font-size: 0.76rem; color: var(--muted); margin-top: 6px"></div>
                                 </div>
                             </div>
 

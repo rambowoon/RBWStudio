@@ -883,6 +883,11 @@ const App = {
 					document.getElementById("g_month_folder_format").value =
 						config.month_folder_format || "YYYY_MM";
 				}
+				if (document.getElementById("g_month_folder_custom")) {
+					document.getElementById("g_month_folder_custom").value =
+						config.month_folder_custom_pattern || "thang{MM}-{YYYY}";
+				}
+				this.updateMonthFolderFormatUi();
 			}
 		} catch (err) {
 			await UI.alert("Lỗi tải cấu hình chung");
@@ -1402,6 +1407,11 @@ const App = {
 		)
 			? document.getElementById("g_month_folder_format").value
 			: "YYYY_MM";
+		this.globalData.month_folder_custom_pattern = document.getElementById(
+			"g_month_folder_custom",
+		)
+			? document.getElementById("g_month_folder_custom").value.trim()
+			: "";
 
 		const res = await (
 			await fetch("api.php?action=saveGlobalConfig", {
@@ -2660,21 +2670,93 @@ const App = {
 		}
 	},
 
-	showDeployProjectModal(prefilledName = "") {
-		const now = new Date();
-		const year = now.getFullYear();
-		const month = String(now.getMonth() + 1).padStart(2, "0");
+	formatMonthFolderByPattern(patternOrPreset, date = new Date()) {
+		const year = date.getFullYear();
+		const mRaw = date.getMonth() + 1;
+		const month = String(mRaw).padStart(2, "0");
 		const shortYear = String(year).slice(-2);
 
+		let pat = String(patternOrPreset || "YYYY_MM").trim();
+		if (pat === "YYYY_MM" || !pat) pat = "{YYYY}_{MM}";
+		else if (pat === "YYYY/thangMM") pat = "{YYYY}/thang{MM}";
+		else if (pat === "thangMM") pat = "thang{MM}";
+		else if (pat === "thangMM-YYYY") pat = "thang{MM}-{YYYY}";
+		else if (pat === "YYYY/YYtMM") pat = "{YYYY}/{YY}t{MM}";
+
+		return pat
+			.replace(/\{YYYY\}/g, String(year))
+			.replace(/\{YY\}/g, shortYear)
+			.replace(/\{MM\}/g, month)
+			.replace(/\{M\}/g, String(mRaw));
+	},
+
+	async resolveAutoMonthPattern() {
+		try {
+			const res = await (
+				await fetch("api.php?action=detectMonthFolderFormat")
+			).json();
+			if (res && res.status === "success" && res.pattern) {
+				return res.pattern;
+			}
+		} catch (e) {}
+		return "{YYYY}_{MM}";
+	},
+
+	async getConfiguredMonthFolder() {
 		const fmt =
 			this.globalData && this.globalData.month_folder_format
 				? this.globalData.month_folder_format
 				: "YYYY_MM";
-		let autoMonth = `${year}_${month}`;
-		if (fmt === "YYYY/thangMM") autoMonth = `${year}/thang${month}`;
-		else if (fmt === "thangMM") autoMonth = `thang${month}`;
-		else if (fmt === "YYYY/YYtMM")
-			autoMonth = `${year}/${shortYear}t${month}`;
+		if (fmt === "custom") {
+			const customPat =
+				(this.globalData && this.globalData.month_folder_custom_pattern) ||
+				"{YYYY}_{MM}";
+			return this.formatMonthFolderByPattern(customPat);
+		}
+		if (fmt === "auto") {
+			const pat = await this.resolveAutoMonthPattern();
+			return this.formatMonthFolderByPattern(pat);
+		}
+		return this.formatMonthFolderByPattern(fmt);
+	},
+
+	async updateMonthFolderFormatUi() {
+		const sel = document.getElementById("g_month_folder_format");
+		const wrap = document.getElementById("g_month_folder_custom_wrap");
+		const customInp = document.getElementById("g_month_folder_custom");
+		const prevEl = document.getElementById("g_month_folder_preview");
+		if (!sel) return;
+
+		const fmt = sel.value || "YYYY_MM";
+		if (wrap) wrap.style.display = fmt === "custom" ? "block" : "none";
+		if (!prevEl) return;
+
+		if (fmt === "auto") {
+			prevEl.innerText = "Đang nhận diện định dạng từ thư mục www/...";
+			const pat = await this.resolveAutoMonthPattern();
+			const ex = this.formatMonthFolderByPattern(pat);
+			prevEl.innerHTML = `Nhận diện mẫu: <code>${pat}</code> → Tháng hiện tại: <strong>${ex}</strong>`;
+		} else if (fmt === "custom") {
+			const pat = (customInp ? customInp.value.trim() : "") || "{YYYY}_{MM}";
+			const ex = this.formatMonthFolderByPattern(pat);
+			prevEl.innerHTML = `Tháng hiện tại sẽ tạo: <strong>${ex}</strong>`;
+		} else {
+			const ex = this.formatMonthFolderByPattern(fmt);
+			prevEl.innerHTML = `Tháng hiện tại sẽ tạo: <strong>${ex}</strong>`;
+		}
+	},
+
+	async showDeployProjectModal(prefilledName = "") {
+		if (!this.globalData) {
+			try {
+				const r = await (
+					await fetch("api.php?action=getGlobalConfig")
+				).json();
+				if (r.status === "success") this.globalData = r.data;
+			} catch (e) {}
+		}
+
+		const autoMonth = await this.getConfiguredMonthFolder();
 
 		// Default to current month if not selected
 		if (!this.currentCategory) {
@@ -2696,20 +2778,7 @@ const App = {
 	},
 
 	async createCustomMonthFolder() {
-		const now = new Date();
-		const year = now.getFullYear();
-		const month = String(now.getMonth() + 1).padStart(2, "0");
-		const shortYear = String(year).slice(-2);
-		const fmt =
-			this.globalData && this.globalData.month_folder_format
-				? this.globalData.month_folder_format
-				: "YYYY_MM";
-
-		let defaultFolder = `${year}_${month}`;
-		if (fmt === "YYYY/thangMM") defaultFolder = `${year}/thang${month}`;
-		else if (fmt === "thangMM") defaultFolder = `thang${month}`;
-		else if (fmt === "YYYY/YYtMM")
-			defaultFolder = `${year}/${shortYear}t${month}`;
+		const defaultFolder = await this.getConfiguredMonthFolder();
 
 		const monthFolder = prompt(
 			"Nhập tên thư mục tháng cần tạo (Ví dụ: 2026_08, 2026_09, 2026/thang08):",

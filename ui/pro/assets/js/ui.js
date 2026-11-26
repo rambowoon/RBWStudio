@@ -2017,7 +2017,7 @@ const UI = {
 					<div class="pd-hero-arrow">${icArrow}</div>
 				</div>
 				<div class="pd-actions-stack">
-					<button type="button" class="pd-action-btn ${hasProd ? "" : "is-disabled"}" onclick="${hasProd ? `App.autoLoginAdmin('${safeName}', '${safeCat}', 'prod')` : `UI.notify('Dự án chưa được Publish Production! Vui lòng Publish Production trước khi đăng nhập.', 'warning')`}" title="${hasProd ? "Tự động đăng nhập thẳng vào trang quản trị Admin trên Production" : "Chưa Publish Production — Cần Publish Production trước"}">
+					<button type="button" class="pd-action-btn" onclick="App.autoLoginAdmin('${safeName}', '${safeCat}', 'prod')" title="Tự động đăng nhập thẳng vào trang quản trị Admin trên Production">
 						<span class="pd-btn-icon">${icKey}</span>
 						<span class="pd-btn-text">Đăng nhập Admin (Prod)</span>
 					</button>

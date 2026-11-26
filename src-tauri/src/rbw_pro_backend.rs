@@ -9,9 +9,136 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
+
+fn shared_http_client() -> &'static reqwest::blocking::Client {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .danger_accept_invalid_certs(true)
+            .connect_timeout(Duration::from_secs(5))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36")
+            .build()
+            .expect("Failed to initialize shared blocking HTTP client")
+    })
+}
+
+fn bridge_scheme_cache() -> &'static Mutex<HashMap<String, &'static str>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn remember_bridge_url_scheme(url: &str) {
+    let (scheme, rest) = if let Some(r) = url.strip_prefix("https://") {
+        ("https://", r)
+    } else if let Some(r) = url.strip_prefix("http://") {
+        ("http://", r)
+    } else {
+        return;
+    };
+    let host = rest
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    if host.is_empty() {
+        return;
+    }
+    if let Ok(mut guard) = bridge_scheme_cache().lock() {
+        guard.insert(host, scheme);
+    }
+}
+
+fn preferred_bridge_schemes(clean_host: &str, cfg_ssl: bool, raw_web_domain: &str) -> [&'static str; 2] {
+    let key = clean_host.trim().to_lowercase();
+    if let Ok(guard) = bridge_scheme_cache().lock() {
+        if let Some(&cached) = guard.get(&key) {
+            return if cached == "https://" {
+                ["https://", "http://"]
+            } else {
+                ["http://", "https://"]
+            };
+        }
+    }
+    if cfg_ssl || raw_web_domain.trim_start().starts_with("https://") {
+        return ["https://", "http://"];
+    }
+    let host_no_port = key.split(':').next().unwrap_or("");
+    let is_local_or_ip = host_no_port == "localhost"
+        || host_no_port.ends_with(".local")
+        || host_no_port.ends_with(".test")
+        || (!host_no_port.is_empty()
+            && host_no_port
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '.'));
+    if is_local_or_ip {
+        ["http://", "https://"]
+    } else {
+        ["https://", "http://"]
+    }
+}
+
+fn da_scheme_cache() -> &'static Mutex<HashMap<String, &'static str>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn da_schemes_for_host(host: &str, port: &str) -> [&'static str; 2] {
+    let key = format!("{}:{}", host.trim().to_lowercase(), port.trim());
+    if let Ok(guard) = da_scheme_cache().lock() {
+        if let Some(&cached) = guard.get(&key) {
+            return if cached == "http" {
+                ["http", "https"]
+            } else {
+                ["https", "http"]
+            };
+        }
+    }
+    ["https", "http"]
+}
+
+fn remember_da_scheme(host: &str, port: &str, scheme: &'static str) {
+    let key = format!("{}:{}", host.trim().to_lowercase(), port.trim());
+    if let Ok(mut guard) = da_scheme_cache().lock() {
+        guard.insert(key, scheme);
+    }
+}
+
+fn ftp_ssl_cache() -> &'static Mutex<HashMap<String, bool>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn ftp_ssl_try_order(host: &str) -> [bool; 2] {
+    let key = host.trim().to_lowercase();
+    if let Ok(guard) = ftp_ssl_cache().lock() {
+        if let Some(&use_ssl) = guard.get(&key) {
+            return [use_ssl, !use_ssl];
+        }
+    }
+    [true, false]
+}
+
+fn remember_ftp_ssl(host: &str, use_ssl: bool) {
+    let key = host.trim().to_lowercase();
+    if key.is_empty() {
+        return;
+    }
+    if let Ok(mut guard) = ftp_ssl_cache().lock() {
+        guard.insert(key, use_ssl);
+    }
+}
+
+fn fm_list_method_cache() -> &'static Mutex<HashMap<String, bool>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -6031,8 +6158,180 @@ pub fn handle_ai_checker_endpoint(body_obj: &Map<String, Value>) -> Value {
 // LOCAL PROJECT SETUP, TOOLS, AUTO-LOGIN, CACHE, LOGS, SCREENSHOTS
 // ============================================================================
 
-pub fn handle_create_month_category() -> Value {
-    let folder_name = format!("thang_{}", Local::now().format("%m_%Y"));
+fn match_month_folder_pattern(rel: &str) -> Option<(u32, u32, String)> {
+    static RE_YYYY_SEP_MM: OnceLock<Regex> = OnceLock::new();
+    static RE_THANG_SEP_YYYY: OnceLock<Regex> = OnceLock::new();
+    static RE_MM_SEP_YYYY: OnceLock<Regex> = OnceLock::new();
+    static RE_YYYY_THANG_MM: OnceLock<Regex> = OnceLock::new();
+    static RE_YYYY_YYT_MM: OnceLock<Regex> = OnceLock::new();
+    static RE_THANG_ONLY: OnceLock<Regex> = OnceLock::new();
+
+    let clean = rel.replace('\\', "/").trim_matches('/').to_string();
+    if clean.is_empty() {
+        return None;
+    }
+
+    if let Some(c) = RE_YYYY_SEP_MM
+        .get_or_init(|| Regex::new(r"^(20\d{2})([_\-])(\d{1,2})$").unwrap())
+        .captures(&clean)
+    {
+        let y: u32 = c[1].parse().ok()?;
+        let m: u32 = c[3].parse().ok()?;
+        if (1..=12).contains(&m) {
+            let m_tok = if c[3].len() == 2 { "{MM}" } else { "{M}" };
+            return Some((y, m, format!("{{YYYY}}{}{}", &c[2], m_tok)));
+        }
+    }
+    if let Some(c) = RE_THANG_SEP_YYYY
+        .get_or_init(|| Regex::new(r"(?i)^(thang|t)([_\-]?)(\d{1,2})([_\-])(20\d{2})$").unwrap())
+        .captures(&clean)
+    {
+        let m: u32 = c[3].parse().ok()?;
+        let y: u32 = c[5].parse().ok()?;
+        if (1..=12).contains(&m) {
+            let m_tok = if c[3].len() == 2 { "{MM}" } else { "{M}" };
+            return Some((y, m, format!("{}{}{}{}{}", &c[1], &c[2], m_tok, &c[4], "{YYYY}")));
+        }
+    }
+    if let Some(c) = RE_MM_SEP_YYYY
+        .get_or_init(|| Regex::new(r"^(\d{1,2})([_\-])(20\d{2})$").unwrap())
+        .captures(&clean)
+    {
+        let m: u32 = c[1].parse().ok()?;
+        let y: u32 = c[3].parse().ok()?;
+        if (1..=12).contains(&m) {
+            let m_tok = if c[1].len() == 2 { "{MM}" } else { "{M}" };
+            return Some((y, m, format!("{}{}{{YYYY}}", m_tok, &c[2])));
+        }
+    }
+    if let Some(c) = RE_YYYY_THANG_MM
+        .get_or_init(|| Regex::new(r"(?i)^(20\d{2})/(thang|t)([_\-]?)(\d{1,2})$").unwrap())
+        .captures(&clean)
+    {
+        let y: u32 = c[1].parse().ok()?;
+        let m: u32 = c[4].parse().ok()?;
+        if (1..=12).contains(&m) {
+            let m_tok = if c[4].len() == 2 { "{MM}" } else { "{M}" };
+            return Some((y, m, format!("{{YYYY}}/{}{}{}", &c[2], &c[3], m_tok)));
+        }
+    }
+    if let Some(c) = RE_YYYY_YYT_MM
+        .get_or_init(|| Regex::new(r"(?i)^(20\d{2})/(\d{2})t(\d{1,2})$").unwrap())
+        .captures(&clean)
+    {
+        let y: u32 = c[1].parse().ok()?;
+        let m: u32 = c[3].parse().ok()?;
+        if (1..=12).contains(&m) {
+            let m_tok = if c[3].len() == 2 { "{MM}" } else { "{M}" };
+            return Some((y, m, format!("{{YYYY}}/{{YY}}t{}", m_tok)));
+        }
+    }
+    if let Some(c) = RE_THANG_ONLY
+        .get_or_init(|| Regex::new(r"(?i)^(thang)([_\-]?)(\d{1,2})$").unwrap())
+        .captures(&clean)
+    {
+        let m: u32 = c[3].parse().ok()?;
+        if (1..=12).contains(&m) {
+            let m_tok = if c[3].len() == 2 { "{MM}" } else { "{M}" };
+            return Some((0, m, format!("{}{}{}", &c[1], &c[2], m_tok)));
+        }
+    }
+    None
+}
+
+fn detect_month_folder_pattern_from_www() -> String {
+    let base = get_www_base_dir();
+    let mut best: Option<(u32, u32, String)> = None;
+
+    if let Ok(entries) = fs::read_dir(&base) {
+        for entry in entries.flatten() {
+            if !entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || name.eq_ignore_ascii_case("RBWManager") {
+                continue;
+            }
+            if let Some((y, m, pat)) = match_month_folder_pattern(&name) {
+                let is_better = best.as_ref().map_or(true, |(by, bm, _)| (y, m) > (*by, *bm));
+                if is_better {
+                    best = Some((y, m, pat));
+                }
+            } else if name.len() == 4 && name.starts_with("20") && name.chars().all(|c| c.is_ascii_digit()) {
+                if let Ok(sub_entries) = fs::read_dir(entry.path()) {
+                    for sub in sub_entries.flatten() {
+                        if !sub.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                            continue;
+                        }
+                        let sub_name = sub.file_name().to_string_lossy().to_string();
+                        let rel = format!("{}/{}", name, sub_name);
+                        if let Some((y, m, pat)) = match_month_folder_pattern(&rel) {
+                            let is_better = best.as_ref().map_or(true, |(by, bm, _)| (y, m) > (*by, *bm));
+                            if is_better {
+                                best = Some((y, m, pat));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    best.map(|(_, _, pat)| pat)
+        .unwrap_or_else(|| "{YYYY}_{MM}".to_string())
+}
+
+fn render_month_folder_pattern(pattern_or_preset: &str) -> String {
+    let now = Local::now();
+    let yyyy = now.format("%Y").to_string();
+    let yy = now.format("%y").to_string();
+    let mm = now.format("%m").to_string();
+    let m_num = now.format("%-m").to_string();
+
+    let resolved_pat = match pattern_or_preset.trim() {
+        "" | "YYYY_MM" => "{YYYY}_{MM}".to_string(),
+        "YYYY/thangMM" => "{YYYY}/thang{MM}".to_string(),
+        "thangMM" => "thang{MM}".to_string(),
+        "thangMM-YYYY" => "thang{MM}-{YYYY}".to_string(),
+        "YYYY/YYtMM" => "{YYYY}/{YY}t{MM}".to_string(),
+        "auto" | "AUTO" => detect_month_folder_pattern_from_www(),
+        other => other.to_string(),
+    };
+
+    resolved_pat
+        .replace("{YYYY}", &yyyy)
+        .replace("{YY}", &yy)
+        .replace("{MM}", &mm)
+        .replace("{M}", &m_num)
+}
+
+pub fn handle_create_month_category(requested_folder: &str) -> Value {
+    let clean_req = requested_folder
+        .replace('\\', "/")
+        .trim()
+        .trim_matches('/')
+        .to_string();
+    if clean_req.contains("..") {
+        return json!({ "status": "error", "message": "Tên thư mục tháng không hợp lệ" });
+    }
+    let folder_name = if !clean_req.is_empty() {
+        clean_req
+    } else {
+        let cfg = get_settings_data();
+        let fmt = cfg
+            .get("month_folder_format")
+            .and_then(|v| v.as_str())
+            .unwrap_or("YYYY_MM");
+        if fmt == "custom" {
+            let custom = cfg
+                .get("month_folder_custom_pattern")
+                .and_then(|v| v.as_str())
+                .unwrap_or("{YYYY}_{MM}");
+            render_month_folder_pattern(custom)
+        } else {
+            render_month_folder_pattern(fmt)
+        }
+    };
     let target = get_www_base_dir().join(&folder_name);
     if target.is_dir() {
         return json!({
@@ -6699,24 +6998,47 @@ pub fn handle_setup_local_source(
         }
     }
 
-    // 5. Update PHP config file (Source tự viết) OR .env (Laravel)
+    // 5. Update PHP config file (Source tự viết) OR .env (Laravel) & clean .htaccess
     let site_path = if !proj.category.is_empty() {
         format!("/{}/{}/", proj.category.trim_matches('/'), proj.name.trim_matches('/'))
     } else {
         format!("/{}/", proj.name.trim_matches('/'))
     };
+    configure_local_project_env_and_htaccess(p_root, &site_path, &db_name);
+
+    // 6. Save configured_local: true in SQLite
+    let mut cfg = get_project_config_entry(project_name, category);
+    if !cfg.is_object() {
+        cfg = json!({});
+    }
+    if let Some(map) = cfg.as_object_mut() {
+        map.insert("configured_local".to_string(), json!(true));
+        map.insert("db_name".to_string(), json!(db_name));
+    }
+    save_project_config_entry(project_name, category, cfg);
+
+    json!({
+        "status": "success",
+        "message": format!("Đã cấu hình Source Local & Database '{}' cho {}!", db_name, proj.name),
+        "db_name": db_name,
+        "sql_imported": sql_imported
+    })
+}
+
+fn configure_local_project_env_and_htaccess(p_root: &Path, site_path: &str, db_name: &str) {
+    let env_file = p_root.join(".env");
+    let env_example = p_root.join(".env.example");
 
     let lib_cfg = p_root.join("libraries").join("config.php");
     let conf_cfg = p_root.join("config").join("config.php");
     let has_php_cfg = if lib_cfg.is_file() {
-        update_php_config_file(&lib_cfg, &db_name, &site_path)
+        update_php_config_file(&lib_cfg, db_name, site_path)
     } else if conf_cfg.is_file() {
-        update_php_config_file(&conf_cfg, &db_name, &site_path)
+        update_php_config_file(&conf_cfg, db_name, site_path)
     } else {
         false
     };
 
-    // If no .env but .env.example exists, copy it
     if !env_file.is_file() && env_example.is_file() {
         let _ = fs::copy(&env_example, &env_file);
     }
@@ -6813,12 +7135,14 @@ pub fn handle_setup_local_source(
         let _ = fs::write(&env_file, env_lines.join("\n") + "\n");
     }
 
-    // 5b. Clean .htaccess for local HTTP (only remove SSL block and lock.php if present)
     let htaccess_file = p_root.join(".htaccess");
     if htaccess_file.is_file() {
         if let Ok(ht) = fs::read_to_string(&htaccess_file) {
-            let re_ssl_block = Regex::new(r"(?is)# BEGIN RamboWoon SSL.*?# END RamboWoon SSL\s*").unwrap();
-            let re_lock = Regex::new(r"(?i)\block\.php\s*").unwrap();
+            static RE_SSL_BLOCK: OnceLock<Regex> = OnceLock::new();
+            static RE_LOCK: OnceLock<Regex> = OnceLock::new();
+            let re_ssl_block = RE_SSL_BLOCK
+                .get_or_init(|| Regex::new(r"(?is)# BEGIN RamboWoon SSL.*?# END RamboWoon SSL\s*").unwrap());
+            let re_lock = RE_LOCK.get_or_init(|| Regex::new(r"(?i)\block\.php\s*").unwrap());
             let cleaned = re_ssl_block.replace_all(&ht, "");
             let cleaned = re_lock.replace_all(&cleaned, "");
             if cleaned != ht {
@@ -6826,24 +7150,6 @@ pub fn handle_setup_local_source(
             }
         }
     }
-
-    // 6. Save configured_local: true in SQLite
-    let mut cfg = get_project_config_entry(project_name, category);
-    if !cfg.is_object() {
-        cfg = json!({});
-    }
-    if let Some(map) = cfg.as_object_mut() {
-        map.insert("configured_local".to_string(), json!(true));
-        map.insert("db_name".to_string(), json!(db_name));
-    }
-    save_project_config_entry(project_name, category, cfg);
-
-    json!({
-        "status": "success",
-        "message": format!("Đã cấu hình Source Local & Database '{}' cho {}!", db_name, proj.name),
-        "db_name": db_name,
-        "sql_imported": sql_imported
-    })
 }
 
 pub fn write_job_log(job_id: &str, data: Value) {
@@ -6901,16 +7207,45 @@ fn is_template_project_root(p: &Path) -> bool {
 
 fn copy_dir_recursive_fallback(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("Không thể tạo thư mục đích {}: {}", dst.display(), e))?;
-    let entries = fs::read_dir(src).map_err(|e| format!("Không thể đọc thư mục nguồn {}: {}", src.display(), e))?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let target = dst.join(entry.file_name());
-        if path.is_dir() {
-            copy_dir_recursive_fallback(&path, &target)?;
-        } else {
-            let _ = fs::copy(&path, &target);
+    let mut dirs_stack = vec![(src.to_path_buf(), dst.to_path_buf())];
+    let mut files_to_copy: Vec<(PathBuf, PathBuf)> = Vec::new();
+
+    while let Some((cur_src, cur_dst)) = dirs_stack.pop() {
+        let entries = fs::read_dir(&cur_src)
+            .map_err(|e| format!("Không thể đọc thư mục nguồn {}: {}", cur_src.display(), e))?;
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            let src_entry = entry.path();
+            let dst_entry = cur_dst.join(entry.file_name());
+            if ft.is_dir() {
+                fs::create_dir_all(&dst_entry).map_err(|e| {
+                    format!("Không thể tạo thư mục đích {}: {}", dst_entry.display(), e)
+                })?;
+                dirs_stack.push((src_entry, dst_entry));
+            } else if ft.is_file() {
+                files_to_copy.push((src_entry, dst_entry));
+            }
         }
     }
+
+    if files_to_copy.len() < 32 {
+        for (s, d) in &files_to_copy {
+            let _ = fs::copy(s, d);
+        }
+        return Ok(());
+    }
+
+    let workers = 8usize.min(files_to_copy.len());
+    let chunk_size = (files_to_copy.len() + workers - 1) / workers;
+    std::thread::scope(|s| {
+        for chunk in files_to_copy.chunks(chunk_size) {
+            s.spawn(move || {
+                for (sf, df) in chunk {
+                    let _ = fs::copy(sf, df);
+                }
+            });
+        }
+    });
     Ok(())
 }
 
@@ -6930,12 +7265,33 @@ fn copy_dir_fast(src: &Path, dst: &Path) -> Result<(), String> {
         .trim_end_matches(['\\', '/'])
         .to_string();
 
+    // Quan trọng trên Windows GUI (#![windows_subsystem = "windows"]):
+    // Cần chỉ định Stdio::null()/piped() tường minh cho robocopy, nếu không .status() truyền NULL handle
+    // khiến robocopy thoát ngay với code 16 (Invalid handle) và bị rơi sang copy đơn luồng cực chậm.
     let mut cmd = create_hidden_command("robocopy");
-    cmd.args([
-        &src_str, &dst_str, "/E", "/NFL", "/NDL", "/NJH", "/NJS", "/nc", "/ns", "/np", "/MT:8",
-    ]);
-    if let Ok(status) = cmd.status() {
-        if status.code().unwrap_or(16) < 8 {
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .args([
+            &src_str,
+            &dst_str,
+            "/E",
+            "/COPY:DAT",
+            "/DCOPY:DA",
+            "/R:1",
+            "/W:0",
+            "/XJ",
+            "/NFL",
+            "/NDL",
+            "/NJH",
+            "/NJS",
+            "/NC",
+            "/NS",
+            "/NP",
+            "/MT:16",
+        ]);
+    if let Ok(out) = cmd.output() {
+        if out.status.code().unwrap_or(16) < 8 {
             return Ok(());
         }
     }
@@ -6947,7 +7303,8 @@ fn extract_zip_to_dir(zip_path: &Path, dst: &Path) -> Result<(), String> {
     let zip_str = zip_path.to_string_lossy().trim_start_matches(r"\\?\").to_string();
     let dst_str = dst.to_string_lossy().trim_start_matches(r"\\?\").to_string();
     let mut cmd = create_hidden_command("tar");
-    cmd.args(["-xf", &zip_str, "-C", &dst_str]);
+    cmd.stdin(std::process::Stdio::null())
+        .args(["-xf", &zip_str, "-C", &dst_str]);
     let out = cmd.output().map_err(|e| format!("Lỗi chạy tar giải nén: {}", e))?;
     if !out.status.success() {
         return Err(format!(
@@ -6974,30 +7331,22 @@ pub fn handle_deploy_new_project(
 
     let base_dir = get_www_base_dir();
     let settings = get_settings_data();
-    let raw_source_path = settings
-        .get("source_path")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let source_db_name = settings
-        .get("source_db_name")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or("source_nasani_2026")
-        .trim()
-        .to_string();
-    let source_folder_name = settings
-        .get("source_folder_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
+    let legacy_cfg = read_legacy_demo_config();
+    let raw_source_path = get_setting_str_with_fallback(&settings, "source_path", legacy_cfg.as_ref());
+    let cfg_src_db = get_setting_str_with_fallback(&settings, "source_db_name", legacy_cfg.as_ref());
+    let source_db_name = if !cfg_src_db.is_empty() {
+        cfg_src_db
+    } else {
+        "source_nasani_2026".to_string()
+    };
+    let source_folder_name = get_setting_str_with_fallback(&settings, "source_folder_name", legacy_cfg.as_ref());
     let source_base_name = if !source_folder_name.is_empty() {
         source_folder_name
     } else {
         source_db_name.clone()
     };
 
-    let mut source_path = resolve_local_www_path(raw_source_path, &base_dir);
+    let mut source_path = resolve_local_www_path(&raw_source_path, &base_dir);
     if !source_path.exists() {
         source_path = base_dir.join("source_laravel");
     }
@@ -7072,101 +7421,149 @@ pub fn handle_deploy_new_project(
         }
     };
 
-    // 1. Copy or extract template to target_dir (prioritize ZIP if available)
-    if final_source_zip.is_file() {
-        write_job_log(
-            job_id,
-            json!({
-                "status": "info",
-                "step": 1,
-                "progress": 20,
-                "log": format!("Tìm thấy file ZIP mẫu ({}). Đang giải nén...", final_source_zip.display())
-            }),
-        );
-        let tmp_extract = parent_dir.join(format!(".__tmp_extract_{}", project_name));
-        if tmp_extract.exists() {
-            let _ = fs::remove_dir_all(&tmp_extract);
-        }
-        if let Err(e) = extract_zip_to_dir(&final_source_zip, &tmp_extract) {
-            let _ = fs::remove_dir_all(&tmp_extract);
-            write_job_log(job_id, json!({ "status": "error", "step": 1, "message": e }));
-            return json!({ "status": "error", "message": e });
-        }
+    let use_zip = final_source_zip.is_file();
+    let source_has_root_sql = if !use_zip && final_source_folder.is_dir() {
+        fs::read_dir(&final_source_folder)
+            .ok()
+            .map(|entries| {
+                entries.flatten().any(|e| {
+                    let p = e.path();
+                    p.is_file()
+                        && p.extension()
+                            .and_then(|s| s.to_str())
+                            .map(|s| s.eq_ignore_ascii_case("sql"))
+                            .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false)
+    } else {
+        false
+    };
 
-        let mut top_entries: Vec<PathBuf> = Vec::new();
-        if let Ok(entries) = fs::read_dir(&tmp_extract) {
-            for entry in entries.flatten() {
-                let fname = entry.file_name().to_string_lossy().to_string();
-                if fname != "__MACOSX" {
-                    top_entries.push(entry.path());
+    let pre_dump_path = get_manager_data_root()
+        .join("temp_conv")
+        .join(format!("deploy_new_{}_{}.sql", clean_proj, now_unix()));
+
+    // 1. Chạy song song: Copy/giải nén Source + .agents VÀ kiểm tra/khởi động MySQL (+ export DB mẫu nếu cần)
+    let (copy_res, mysql_res, pre_export_res) = std::thread::scope(|s| {
+        let h_copy = s.spawn(|| -> Result<(), String> {
+            if use_zip {
+                write_job_log(
+                    job_id,
+                    json!({
+                        "status": "info",
+                        "step": 1,
+                        "progress": 20,
+                        "log": format!("Tìm thấy file ZIP mẫu ({}). Đang giải nén...", final_source_zip.display())
+                    }),
+                );
+                let tmp_extract = parent_dir.join(format!(".__tmp_extract_{}", project_name));
+                if tmp_extract.exists() {
+                    let _ = fs::remove_dir_all(&tmp_extract);
+                }
+                if let Err(e) = extract_zip_to_dir(&final_source_zip, &tmp_extract) {
+                    let _ = fs::remove_dir_all(&tmp_extract);
+                    return Err(e);
+                }
+
+                let mut top_entries: Vec<PathBuf> = Vec::new();
+                if let Ok(entries) = fs::read_dir(&tmp_extract) {
+                    for entry in entries.flatten() {
+                        let fname = entry.file_name().to_string_lossy().to_string();
+                        if fname != "__MACOSX" {
+                            top_entries.push(entry.path());
+                        }
+                    }
+                }
+                let move_res = if top_entries.len() == 1 && top_entries[0].is_dir() {
+                    let r = fs::rename(&top_entries[0], &target_dir);
+                    let _ = fs::remove_dir_all(&tmp_extract);
+                    r
+                } else {
+                    fs::rename(&tmp_extract, &target_dir)
+                };
+                if let Err(e) = move_res {
+                    let _ = fs::remove_dir_all(&tmp_extract);
+                    return Err(format!("Lỗi di chuyển thư mục sau khi giải nén ZIP: {}", e));
+                }
+            } else if final_source_folder.is_dir() {
+                write_job_log(
+                    job_id,
+                    json!({
+                        "status": "info",
+                        "step": 1,
+                        "progress": 20,
+                        "log": format!("Đang copy mã nguồn từ: {}", final_source_folder.display())
+                    }),
+                );
+                copy_dir_fast(&final_source_folder, &target_dir)?;
+            } else {
+                return Err(format!(
+                    "Không tìm thấy source mẫu tại '{}' hoặc '{}'. Vui lòng kiểm tra cấu hình Đường dẫn Source mẫu.",
+                    final_source_zip.display(),
+                    final_source_folder.display()
+                ));
+            }
+
+            let target_agents = target_dir.join(".agents");
+            if !target_agents.is_dir() {
+                for cand_agents in [
+                    base_dir.join("RBWManager").join(".agents"),
+                    get_manager_data_root().join(".agents"),
+                ] {
+                    if cand_agents.is_dir() {
+                        let _ = copy_dir_fast(&cand_agents, &target_agents);
+                        write_job_log(
+                            job_id,
+                            json!({ "status": "info", "step": 2, "progress": 44, "log": "✅ Đã copy .agents vào dự án." }),
+                        );
+                        break;
+                    }
                 }
             }
-        }
-        let move_res = if top_entries.len() == 1 && top_entries[0].is_dir() {
-            let r = fs::rename(&top_entries[0], &target_dir);
-            let _ = fs::remove_dir_all(&tmp_extract);
-            r
-        } else {
-            fs::rename(&tmp_extract, &target_dir)
-        };
-        if let Err(e) = move_res {
-            let _ = fs::remove_dir_all(&tmp_extract);
-            let msg = format!("Lỗi di chuyển thư mục sau khi giải nén ZIP: {}", e);
-            write_job_log(job_id, json!({ "status": "error", "step": 1, "message": msg }));
-            return json!({ "status": "error", "message": msg });
-        }
-    } else if final_source_folder.is_dir() {
-        write_job_log(
-            job_id,
-            json!({
-                "status": "info",
-                "step": 1,
-                "progress": 20,
-                "log": format!("Đang copy mã nguồn từ: {}", final_source_folder.display())
-            }),
-        );
-        if let Err(e) = copy_dir_fast(&final_source_folder, &target_dir) {
-            write_job_log(job_id, json!({ "status": "error", "step": 1, "message": e }));
-            return json!({ "status": "error", "message": e });
-        }
-    } else {
-        let msg = format!(
-            "Không tìm thấy source mẫu tại '{}' hoặc '{}'. Vui lòng kiểm tra cấu hình Đường dẫn Source mẫu.",
-            final_source_zip.display(),
-            final_source_folder.display()
-        );
-        write_job_log(job_id, json!({ "status": "error", "step": 1, "message": msg }));
-        return json!({ "status": "error", "message": msg });
+            Ok(())
+        });
+
+        let h_mysql = s.spawn(|| -> (Result<(String, u16), String>, Option<Result<(), String>>) {
+            let m_res = ensure_mysql_running();
+            let pre_res = if m_res.is_ok() && !use_zip && !source_has_root_sql {
+                if let Some(p) = pre_dump_path.parent() {
+                    let _ = fs::create_dir_all(p);
+                }
+                Some(export_local_mysql_db(&source_db_name, &pre_dump_path))
+            } else {
+                None
+            };
+            (m_res, pre_res)
+        });
+
+        let c_out = h_copy
+            .join()
+            .unwrap_or_else(|_| Err("Lỗi luồng sao chép mã nguồn".to_string()));
+        let (m_out, pre_out) = h_mysql
+            .join()
+            .unwrap_or_else(|_| (Err("Lỗi luồng khởi tạo MySQL".to_string()), None));
+        (c_out, m_out, pre_out)
+    });
+
+    if let Err(e) = copy_res {
+        let _ = fs::remove_file(&pre_dump_path);
+        write_job_log(job_id, json!({ "status": "error", "step": 1, "message": e }));
+        return json!({ "status": "error", "message": e });
     }
 
-    // 2. Copy .agents & find/export SQL
+    // 2. Xác định file SQL (trong target_dir hoặc từ pre-export / source_db_name)
     write_job_log(
         job_id,
         json!({
             "status": "info",
             "step": 2,
-            "progress": 38,
-            "log": "Đang tích hợp .agents & chuẩn bị file SQL..."
+            "progress": 48,
+            "log": "Đang chuẩn bị file SQL & cấu hình Database..."
         }),
     );
-    let target_agents = target_dir.join(".agents");
-    if !target_agents.is_dir() {
-        for cand_agents in [
-            base_dir.join("RBWManager").join(".agents"),
-            get_manager_data_root().join(".agents"),
-        ] {
-            if cand_agents.is_dir() {
-                let _ = copy_dir_fast(&cand_agents, &target_agents);
-                write_job_log(
-                    job_id,
-                    json!({ "status": "info", "step": 2, "progress": 44, "log": "✅ Đã copy .agents vào dự án." }),
-                );
-                break;
-            }
-        }
-    }
 
-    let mut sql_file: Option<PathBuf> = None;
+    let mut sql_in_target: Option<PathBuf> = None;
     if let Ok(entries) = fs::read_dir(&target_dir) {
         for entry in entries.flatten() {
             let p = entry.path();
@@ -7179,37 +7576,24 @@ pub fn handle_deploy_new_project(
                 let fname = entry.file_name().to_string_lossy().to_string();
                 write_job_log(
                     job_id,
-                    json!({ "status": "info", "step": 2, "progress": 50, "log": format!("Tìm thấy file SQL: {}", fname) }),
+                    json!({ "status": "info", "step": 2, "progress": 54, "log": format!("Tìm thấy file SQL: {}", fname) }),
                 );
-                sql_file = Some(p);
+                sql_in_target = Some(p);
                 break;
             }
         }
     }
 
-    if sql_file.is_none() {
-        let dump_target = target_dir.join("database_dump.sql");
-        write_job_log(
-            job_id,
-            json!({
-                "status": "info",
-                "step": 2,
-                "progress": 50,
-                "log": format!("Đang trích xuất SQL từ Database nguồn ({})...", source_db_name)
-            }),
-        );
-        match export_local_mysql_db(&source_db_name, &dump_target) {
-            Ok(_) => sql_file = Some(dump_target),
-            Err(e) => {
-                write_job_log(
-                    job_id,
-                    json!({ "status": "info", "step": 2, "progress": 52, "log": format!("⚠️ Không trích xuất được DB nguồn ({}): {}", source_db_name, e) }),
-                );
-            }
+    if sql_in_target.is_none() && !(pre_dump_path.is_file() && pre_export_res.as_ref().map(|r| r.is_ok()).unwrap_or(false)) {
+        let mut sql_candidates = Vec::new();
+        find_all_sql_files_recursive(&target_dir, &mut sql_candidates);
+        if !sql_candidates.is_empty() {
+            sql_candidates.sort_by_key(|p| p.to_string_lossy().len());
+            sql_in_target = Some(sql_candidates[0].clone());
         }
     }
 
-    // 3. Ensure MySQL running & prepare Database
+    // 3. Đảm bảo MySQL sẵn sàng & tạo Database (1 lần gọi mysql.exe)
     write_job_log(
         job_id,
         json!({
@@ -7220,10 +7604,44 @@ pub fn handle_deploy_new_project(
         }),
     );
 
-    if let Err(e) = ensure_mysql_running() {
-        write_job_log(job_id, json!({ "status": "error", "step": 3, "message": e }));
-        return json!({ "status": "error", "message": e });
-    }
+    let (mysql_host, mysql_port) = match mysql_res {
+        Ok(hp) => hp,
+        Err(e) => {
+            let _ = fs::remove_file(&pre_dump_path);
+            write_job_log(job_id, json!({ "status": "error", "step": 3, "message": e }));
+            return json!({ "status": "error", "message": e });
+        }
+    };
+
+    let sql_to_import: Option<PathBuf> = if let Some(ref p) = sql_in_target {
+        Some(p.clone())
+    } else if matches!(pre_export_res, Some(Ok(()))) && pre_dump_path.is_file() {
+        Some(pre_dump_path.clone())
+    } else {
+        write_job_log(
+            job_id,
+            json!({
+                "status": "info",
+                "step": 2,
+                "progress": 56,
+                "log": format!("Đang trích xuất SQL từ Database nguồn ({})...", source_db_name)
+            }),
+        );
+        if let Some(p) = pre_dump_path.parent() {
+            let _ = fs::create_dir_all(p);
+        }
+        match export_local_mysql_db(&source_db_name, &pre_dump_path) {
+            Ok(_) if pre_dump_path.is_file() => Some(pre_dump_path.clone()),
+            Ok(_) => None,
+            Err(e) => {
+                write_job_log(
+                    job_id,
+                    json!({ "status": "info", "step": 2, "progress": 56, "log": format!("⚠️ Không trích xuất được DB nguồn ({}): {}", source_db_name, e) }),
+                );
+                None
+            }
+        }
+    };
 
     // 4. Create DB, import SQL & update .env / config.php
     write_job_log(
@@ -7236,15 +7654,44 @@ pub fn handle_deploy_new_project(
         }),
     );
 
-    let setup_res = handle_setup_local_source(project_name, category, &db_name, Some(true));
-    if setup_res.get("status").and_then(|v| v.as_str()) == Some("error") {
-        let err_msg = setup_res
-            .get("message")
-            .and_then(|v| v.as_str())
-            .unwrap_or("Lỗi cấu hình database local");
-        write_job_log(job_id, json!({ "status": "error", "step": 4, "message": err_msg }));
-        return setup_res;
+    let db_for_server = ProjectDbEnv {
+        host: mysql_host,
+        port: mysql_port.to_string(),
+        name: String::new(),
+        user: "root".to_string(),
+        pass: String::new(),
+        prefix: "table_".to_string(),
+    };
+    let create_db_sql = format!(
+        "DROP DATABASE IF EXISTS `{0}`; CREATE DATABASE `{0}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;",
+        db_name.replace('`', "``")
+    );
+    if let Err(e) = run_mysql_query(&db_for_server, &create_db_sql, false) {
+        let _ = fs::remove_file(&pre_dump_path);
+        let msg = format!("Không thể tạo Database '{}': {}", db_name, e.trim());
+        write_job_log(job_id, json!({ "status": "error", "step": 4, "message": msg }));
+        return json!({ "status": "error", "message": msg });
     }
+
+    if let Some(ref sp) = sql_to_import {
+        let db_with_name = ProjectDbEnv {
+            name: db_name.clone(),
+            ..db_for_server
+        };
+        if let Err(e) = run_mysql_import_file(&db_with_name, sp) {
+            let _ = fs::remove_file(&pre_dump_path);
+            let msg = format!("Đã tạo Database '{}' nhưng lỗi import file SQL: {}", db_name, e.trim());
+            write_job_log(job_id, json!({ "status": "error", "step": 4, "message": msg }));
+            return json!({ "status": "error", "message": msg });
+        }
+    }
+
+    let site_path = format!(
+        "/{}/{}/",
+        category.replace('\\', "/").trim_matches('/'),
+        project_name.trim_matches('/')
+    );
+    configure_local_project_env_and_htaccess(&target_dir, &site_path, &db_name);
 
     // 5. Cleanup temporary SQL & save SQLite project metadata
     write_job_log(
@@ -7256,7 +7703,8 @@ pub fn handle_deploy_new_project(
             "log": "Đang hoàn tất & lưu cấu hình dự án vào SQLite..."
         }),
     );
-    if let Some(sp) = sql_file {
+    let _ = fs::remove_file(&pre_dump_path);
+    if let Some(sp) = sql_in_target {
         let _ = fs::remove_file(sp);
     }
 
@@ -7922,65 +8370,143 @@ fn url_encode_path(p: &str) -> String {
     out
 }
 
+fn fm_list_host_key(cfg: &DeployServerCfg) -> String {
+    format!(
+        "{}|{}|{}",
+        cfg.ftp_host.trim().to_lowercase(),
+        cfg.da_user.trim().to_lowercase(),
+        cfg.ftp_user.trim().to_lowercase()
+    )
+}
+
+fn fm_list_prefer_da(cfg: &DeployServerCfg) -> bool {
+    let key = fm_list_host_key(cfg);
+    if let Ok(guard) = fm_list_method_cache().lock() {
+        if let Some(&prefer) = guard.get(&key) {
+            return prefer;
+        }
+    }
+    true
+}
+
+fn remember_fm_list_prefer_da(cfg: &DeployServerCfg, prefer_da: bool) {
+    let key = fm_list_host_key(cfg);
+    if let Ok(mut guard) = fm_list_method_cache().lock() {
+        guard.insert(key, prefer_da);
+    }
+}
+
 fn da_fm_list_detailed(cfg: &DeployServerCfg, abs_dir: &str, rel_prefix: &str) -> Result<Vec<Value>, String> {
-    let qs_path = url_encode_path(abs_dir);
-    let endpoint = format!("CMD_API_FILE_MANAGER?action=json&path={}", qs_path);
-    let raw = da_get(cfg, &endpoint)?;
-    let lower = raw.to_lowercase();
-    if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) {
-        let mut items = Vec::new();
-        for (k, v) in map {
-            let trimmed = k.trim().trim_start_matches('/').to_string();
-            if trimmed.is_empty() || trimmed == "." || trimmed == ".." || trimmed == "info" || trimmed == "error" {
+    if cfg.da_user.trim().is_empty() || cfg.ftp_host.trim().is_empty() || cfg.da_port.trim().is_empty() {
+        return Err("Chưa cấu hình DirectAdmin".to_string());
+    }
+    let clean_domain = cfg
+        .web_domain
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let candidate_paths = if !clean_domain.is_empty()
+        && (abs_dir == "/public_html" || abs_dir.starts_with("/public_html/"))
+    {
+        vec![format!("/domains/{}{}", clean_domain, abs_dir), abs_dir.to_string()]
+    } else {
+        vec![abs_dir.to_string()]
+    };
+
+    let mut last_err = String::new();
+    for cand_abs in candidate_paths {
+        let qs_path = url_encode_path(&cand_abs);
+        let endpoint = format!("CMD_API_FILE_MANAGER?action=json&path={}", qs_path);
+        let raw = match da_get(cfg, &endpoint) {
+            Ok(r) => r,
+            Err(e) => {
+                last_err = e;
                 continue;
             }
-            if let Some(meta) = v.as_object() {
-                let base = trimmed.rsplit('/').next().unwrap_or(&trimmed).to_string();
-                if base.is_empty() || base == "." || base == ".." {
+        };
+        let lower = raw.to_lowercase();
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) {
+            let mut items = Vec::new();
+            let has_da_err = map
+                .get("error")
+                .and_then(|v| v.as_str().map(|s| s != "0").or_else(|| v.as_i64().map(|n| n != 0)))
+                .unwrap_or(false);
+            for (k, v) in &map {
+                let trimmed = k.trim().trim_start_matches('/');
+                if trimmed.is_empty() || trimmed == "." || trimmed == ".." || trimmed == "info" || trimmed == "error" {
                     continue;
                 }
-                let ty = meta.get("type").and_then(|x| x.as_str()).unwrap_or("");
-                let is_dir = ty.eq_ignore_ascii_case("dir")
-                    || meta.get("is_dir").and_then(|x| x.as_bool()).unwrap_or(false);
-                let size = meta
-                    .get("size")
-                    .and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse::<u64>().ok())))
-                    .unwrap_or(0);
-                let mtime = meta
-                    .get("mtime")
-                    .and_then(|x| x.as_i64().or_else(|| x.as_str().and_then(|s| s.parse::<i64>().ok())))
-                    .unwrap_or(0);
-                let perms = meta
-                    .get("permission")
-                    .or_else(|| meta.get("perms"))
-                    .and_then(|x| x.as_str())
-                    .unwrap_or(if is_dir { "0755" } else { "0644" })
-                    .to_string();
-                let item_rel = if rel_prefix.is_empty() {
-                    base.clone()
-                } else {
-                    format!("{}/{}", rel_prefix, base)
-                };
-                items.push(json!({
-                    "name": base,
-                    "path": item_rel,
-                    "type": if is_dir { "dir" } else { "file" },
-                    "is_dir": is_dir,
-                    "size": size,
-                    "mtime": mtime,
-                    "perms": perms
-                }));
+                if let Some(meta) = v.as_object() {
+                    let base = trimmed.rsplit('/').next().unwrap_or(trimmed).to_string();
+                    if base.is_empty() || base == "." || base == ".." {
+                        continue;
+                    }
+                    let ty = meta.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                    let is_dir = ty.eq_ignore_ascii_case("dir")
+                        || meta.get("is_dir").and_then(|x| x.as_bool()).unwrap_or(false);
+                    let size = meta
+                        .get("size")
+                        .and_then(|x| x.as_u64().or_else(|| x.as_str().and_then(|s| s.parse::<u64>().ok())))
+                        .unwrap_or(0);
+                    let mtime = meta
+                        .get("mtime")
+                        .and_then(|x| x.as_i64().or_else(|| x.as_str().and_then(|s| s.parse::<i64>().ok())))
+                        .unwrap_or(0);
+                    let perms = meta
+                        .get("permission")
+                        .or_else(|| meta.get("perms"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or(if is_dir { "0755" } else { "0644" })
+                        .to_string();
+                    let item_rel = if rel_prefix.is_empty() {
+                        base.clone()
+                    } else {
+                        format!("{}/{}", rel_prefix, base)
+                    };
+                    items.push(json!({
+                        "name": base,
+                        "path": item_rel,
+                        "type": if is_dir { "dir" } else { "file" },
+                        "is_dir": is_dir,
+                        "size": size,
+                        "mtime": mtime,
+                        "perms": perms
+                    }));
+                }
             }
+            if has_da_err && items.is_empty() {
+                last_err = map
+                    .get("text")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("DirectAdmin báo lỗi đọc thư mục")
+                    .to_string();
+                continue;
+            }
+            return Ok(items);
         }
-        return Ok(items);
+        if lower.contains("does not exist")
+            || lower.contains("unable to open directory")
+            || lower.contains("cannot read directory")
+        {
+            last_err = "Thư mục không tồn tại trên máy chủ".to_string();
+            continue;
+        }
+        last_err = "DirectAdmin không trả về danh sách JSON hợp lệ".to_string();
     }
-    if lower.contains("does not exist")
-        || lower.contains("unable to open directory")
-        || lower.contains("cannot read directory")
-    {
-        return Err("Thư mục không tồn tại trên máy chủ".to_string());
-    }
-    Err("DirectAdmin không trả về danh sách JSON hợp lệ".to_string())
+
+    Err(if last_err.is_empty() {
+        "DirectAdmin không phản hồi danh sách thư mục".to_string()
+    } else {
+        last_err
+    })
 }
 
 fn parse_ftp_ls_detailed(stdout: &str, rel_prefix: &str) -> Vec<Value> {
@@ -8054,9 +8580,9 @@ fn ftp_list_detailed(cfg: &DeployServerCfg, abs_dir: &str, rel_prefix: &str) -> 
     let user_pass = format!("{}:{}", cfg.ftp_user, cfg.ftp_pass);
 
     let mut last_err = String::new();
-    for use_ssl in [true, false] {
+    for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
         let mut args = vec![
-            "-s", "-S", "--connect-timeout", "10", "--max-time", "20", "--disable-epsv",
+            "-s", "-S", "--connect-timeout", "5", "--max-time", "15", "--disable-epsv",
         ];
         if use_ssl {
             args.extend(["--ssl", "--insecure", "--no-sessionid"]);
@@ -8065,6 +8591,7 @@ fn ftp_list_detailed(cfg: &DeployServerCfg, abs_dir: &str, rel_prefix: &str) -> 
 
         if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe").args(&args).output() {
             if o.status.success() {
+                remember_ftp_ssl(&cfg.ftp_host, use_ssl);
                 let txt = String::from_utf8_lossy(&o.stdout);
                 return Ok(parse_ftp_ls_detailed(&txt, rel_prefix));
             }
@@ -8088,9 +8615,9 @@ fn remote_download_bytes(cfg: &DeployServerCfg, abs_file: &str) -> Result<Vec<u8
     let user_pass = format!("{}:{}", cfg.ftp_user, cfg.ftp_pass);
     let mut last_err = String::new();
 
-    for use_ssl in [true, false] {
+    for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
         let mut args = vec![
-            "-s", "-S", "-f", "--connect-timeout", "10", "--max-time", "30", "--disable-epsv",
+            "-s", "-S", "-f", "--connect-timeout", "5", "--max-time", "30", "--disable-epsv",
         ];
         if use_ssl {
             args.extend(["--ssl", "--insecure", "--no-sessionid"]);
@@ -8098,6 +8625,7 @@ fn remote_download_bytes(cfg: &DeployServerCfg, abs_file: &str) -> Result<Vec<u8
         args.extend(["--user", &user_pass, &url]);
         if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe").args(&args).output() {
             if o.status.success() {
+                remember_ftp_ssl(&cfg.ftp_host, use_ssl);
                 return Ok(o.stdout);
             }
             let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
@@ -8126,9 +8654,9 @@ fn remote_upload_bytes(cfg: &DeployServerCfg, abs_file: &str, bytes: &[u8]) -> R
     let mut last_err = String::new();
     let mut ok = false;
 
-    for use_ssl in [true, false] {
+    for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
         let mut args = vec![
-            "-s", "-S", "--ftp-create-dirs", "--connect-timeout", "15", "--max-time", "120", "--disable-epsv",
+            "-s", "-S", "--ftp-create-dirs", "--connect-timeout", "5", "--max-time", "120", "--disable-epsv",
         ];
         if use_ssl {
             args.extend(["--ssl", "--insecure", "--no-sessionid"]);
@@ -8136,6 +8664,7 @@ fn remote_upload_bytes(cfg: &DeployServerCfg, abs_file: &str, bytes: &[u8]) -> R
         args.extend(["--user", &user_pass, "-T", &tmp_str, &url]);
         if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe").args(&args).output() {
             if o.status.success() {
+                remember_ftp_ssl(&cfg.ftp_host, use_ssl);
                 ok = true;
                 break;
             }
@@ -8162,9 +8691,9 @@ fn ftp_exec_quote(cfg: &DeployServerCfg, quote_cmd: &str) -> Result<(), String> 
     let url = format!("ftp://{}/", cfg.ftp_host);
     let user_pass = format!("{}:{}", cfg.ftp_user, cfg.ftp_pass);
     let mut last_err = String::new();
-    for use_ssl in [true, false] {
+    for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
         let mut args = vec![
-            "-s", "-S", "--connect-timeout", "10", "--max-time", "20", "--disable-epsv",
+            "-s", "-S", "--connect-timeout", "5", "--max-time", "20", "--disable-epsv",
         ];
         if use_ssl {
             args.extend(["--ssl", "--insecure", "--no-sessionid"]);
@@ -8172,6 +8701,7 @@ fn ftp_exec_quote(cfg: &DeployServerCfg, quote_cmd: &str) -> Result<(), String> 
         args.extend(["--user", &user_pass, "-Q", quote_cmd, &url]);
         if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe").args(&args).output() {
             if o.status.success() {
+                remember_ftp_ssl(&cfg.ftp_host, use_ssl);
                 return Ok(());
             }
             let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
@@ -8269,13 +8799,127 @@ pub fn handle_fm_list(project_name: &str, category: &str, rel_dir: &str, env: &s
     };
     let abs_dir = join_remote_path(&base_root, &clean_rel);
 
-    let mut items = match da_fm_list_detailed(&cfg, &abs_dir, &clean_rel) {
-        Ok(v) => v,
-        Err(_) => match ftp_list_detailed(&cfg, &abs_dir, &clean_rel) {
-            Ok(v) => v,
-            Err(e) => return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, e) }),
-        },
+    let can_try_da = !cfg.da_user.trim().is_empty()
+        && !cfg.ftp_host.trim().is_empty()
+        && !cfg.da_port.trim().is_empty();
+    let prefer_da = can_try_da && fm_list_prefer_da(&cfg);
+
+    let mut items = if prefer_da {
+        match da_fm_list_detailed(&cfg, &abs_dir, &clean_rel) {
+            Ok(v) => {
+                remember_fm_list_prefer_da(&cfg, true);
+                v
+            }
+            Err(_) => match ftp_list_detailed(&cfg, &abs_dir, &clean_rel) {
+                Ok(v) => {
+                    remember_fm_list_prefer_da(&cfg, false);
+                    v
+                }
+                Err(e) => return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, e) }),
+            },
+        }
+    } else {
+        match ftp_list_detailed(&cfg, &abs_dir, &clean_rel) {
+            Ok(v) => {
+                remember_fm_list_prefer_da(&cfg, false);
+                v
+            }
+            Err(ftp_err) => {
+                if can_try_da {
+                    match da_fm_list_detailed(&cfg, &abs_dir, &clean_rel) {
+                        Ok(v) => {
+                            remember_fm_list_prefer_da(&cfg, true);
+                            v
+                        }
+                        Err(_) => return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, ftp_err) }),
+                    }
+                } else {
+                    return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, ftp_err) });
+                }
+            }
+        }
     };
+
+    // Xác định has_subdirs cực nhanh: ưu tiên kiểm tra đĩa Local (0ms),
+    // chỉ kiểm tra song song trên Host cho các thư mục không tồn tại ở Local (như compiled, backups)
+    let cat_opt = if category.trim().is_empty() { None } else { Some(category.trim()) };
+    let local_base_opt = find_project(project_name, cat_opt).map(|p| {
+        let root = PathBuf::from(&p.path);
+        if clean_rel.is_empty() {
+            root
+        } else {
+            root.join(&clean_rel)
+        }
+    });
+
+    let used_da = can_try_da && fm_list_prefer_da(&cfg);
+    let mut remote_check_indices: Vec<(usize, String, String)> = Vec::new();
+    for (idx, item) in items.iter_mut().enumerate() {
+        let is_dir = item.get("is_dir").and_then(|v| v.as_bool()).unwrap_or(false);
+        if !is_dir {
+            continue;
+        }
+        let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if name.is_empty() {
+            continue;
+        }
+        if let Some(ref local_base) = local_base_opt {
+            let local_sub = local_base.join(&name);
+            if local_sub.is_dir() {
+                let mut has_sub = false;
+                if let Ok(entries) = fs::read_dir(&local_sub) {
+                    for entry in entries.flatten() {
+                        if entry.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
+                            has_sub = true;
+                            break;
+                        }
+                    }
+                }
+                if let Some(obj) = item.as_object_mut() {
+                    obj.insert("has_subdirs".to_string(), json!(has_sub));
+                }
+                continue;
+            }
+        }
+        let sub_abs = join_remote_path(&abs_dir, &name);
+        let sub_rel = if clean_rel.is_empty() {
+            name
+        } else {
+            format!("{}/{}", clean_rel, name)
+        };
+        remote_check_indices.push((idx, sub_abs, sub_rel));
+    }
+
+    if !remote_check_indices.is_empty() && remote_check_indices.len() <= 8 {
+        let cfg_ref = &cfg;
+        let results: Vec<(usize, bool)> = std::thread::scope(|s| {
+            let mut handles = Vec::with_capacity(remote_check_indices.len());
+            for (idx, sub_abs, sub_rel) in &remote_check_indices {
+                handles.push(s.spawn(move || {
+                    let list_res = if used_da {
+                        da_fm_list_detailed(cfg_ref, sub_abs, sub_rel)
+                            .or_else(|_| ftp_list_detailed(cfg_ref, sub_abs, sub_rel))
+                    } else {
+                        ftp_list_detailed(cfg_ref, sub_abs, sub_rel)
+                    };
+                    let has_sub = list_res
+                        .map(|children| {
+                            children
+                                .iter()
+                                .any(|c| c.get("is_dir").and_then(|v| v.as_bool()).unwrap_or(false))
+                        })
+                        .unwrap_or(true);
+                    (*idx, has_sub)
+                }));
+            }
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        for (idx, has_sub) in results {
+            if let Some(obj) = items.get_mut(idx).and_then(|v| v.as_object_mut()) {
+                obj.insert("has_subdirs".to_string(), json!(has_sub));
+            }
+        }
+    }
 
     items.sort_by(|a, b| {
         let da = a.get("is_dir").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -8612,14 +9256,23 @@ fn is_sync_path_excluded(rel_path: &str, include_cleardata: bool, full_path: &Pa
     }
 
     // Match bridge.php scanFiles() segment regex: backup, backups, back_up, old, olds at any level
-    let re_seg = Regex::new(r"(?i)(^|[_\-.0-9])(backup|backups|back_up|old|olds)([_\-.0-9]|$)").unwrap();
-    let segments: Vec<&str> = clean.split('/').collect();
-    if segments.iter().any(|seg| re_seg.is_match(seg)) {
-        return true;
+    static RE_SYNC_SEG: OnceLock<Regex> = OnceLock::new();
+    let re_seg = RE_SYNC_SEG.get_or_init(|| {
+        Regex::new(r"(?i)(^|[_\-.0-9])(backup|backups|back_up|old|olds)([_\-.0-9]|$)").unwrap()
+    });
+    let mut first_part = "";
+    let mut fname = "";
+    for (idx, seg) in clean.split('/').enumerate() {
+        if idx == 0 {
+            first_part = seg;
+        }
+        fname = seg;
+        if re_seg.is_match(seg) {
+            return true;
+        }
     }
 
-    let first_part = segments.first().copied().unwrap_or("");
-    let default_excludes = [
+    const DEFAULT_EXCLUDES: &[&str] = &[
         "backup", "backups", "old", "olds",
         "bootstrap", "caches", "compiled", "config_contents", "thumbs", "upload",
         "vendor", "watermarks", "watermark", "logs",
@@ -8630,23 +9283,25 @@ fn is_sync_path_excluded(rel_path: &str, include_cleardata: bool, full_path: &Pa
         "src/views/templates/layout/backup", "assets/css/backup",
         "assets/admin/json", "libraries/config.php",
     ];
-    for ex in default_excludes {
+    for &ex in DEFAULT_EXCLUDES {
         if !ex.contains('/') {
             if first_part == ex {
                 return true;
             }
-        } else if clean == ex || clean.starts_with(&format!("{}/", ex)) {
+        } else if clean
+            .strip_prefix(ex)
+            .map_or(false, |rest| rest.is_empty() || rest.starts_with('/'))
+        {
             return true;
         }
     }
 
-    let fname = segments.last().copied().unwrap_or("");
-    let excluded_files = [
+    const EXCLUDED_FILES: [&str; 12] = [
         "readme.md", "vite.config.js", ".env", ".htaccess", "data.dat",
         ".gitignore", "composer.json", "package-lock.json", "package.json",
         "bridge.php", "dist.zip", "dist.sql",
     ];
-    if excluded_files.contains(&fname) {
+    if EXCLUDED_FILES.contains(&fname) {
         return true;
     }
 
@@ -8654,7 +9309,7 @@ fn is_sync_path_excluded(rel_path: &str, include_cleardata: bool, full_path: &Pa
         if clean.contains("cleardata") {
             return true;
         }
-        if clean == "src/routes/web.php" && full_path.is_file() {
+        if clean == "src/routes/web.php" {
             if let Ok(content) = fs::read_to_string(full_path) {
                 if content.to_lowercase().contains("cleardata") {
                     return true;
@@ -8666,15 +9321,35 @@ fn is_sync_path_excluded(rel_path: &str, include_cleardata: bool, full_path: &Pa
     false
 }
 
+fn compute_sync_file_md5(path: &Path, size: u64, buf: &mut [u8; 65536]) -> String {
+    use std::io::Read;
+    if size >= 2 * 1024 * 1024 {
+        return format!("sz_{}", size);
+    }
+    let Ok(mut f) = fs::File::open(path) else {
+        return format!("sz_{}", size);
+    };
+    let mut ctx = md5::Context::new();
+    loop {
+        match f.read(buf) {
+            Ok(0) => break,
+            Ok(n) => ctx.consume(&buf[..n]),
+            Err(_) => return format!("sz_{}", size),
+        }
+    }
+    format!("{:x}", ctx.compute())
+}
+
 fn collect_local_sync_files(
     p_root: &Path,
     include_cleardata: bool,
 ) -> HashMap<String, (u64, i64, String)> {
-    let mut out = HashMap::new();
+    let mut candidates: Vec<(String, PathBuf, u64, i64)> = Vec::new();
     let mut stack = vec![p_root.to_path_buf()];
     while let Some(curr) = stack.pop() {
         let Ok(entries) = fs::read_dir(&curr) else { continue };
         for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
             let ep = entry.path();
             let Ok(rel) = ep.strip_prefix(p_root) else { continue };
             let rel_str = rel.to_string_lossy().replace('\\', "/");
@@ -8683,25 +9358,793 @@ fn collect_local_sync_files(
                 continue;
             }
 
-            if ep.is_dir() {
+            if ft.is_dir() {
                 stack.push(ep);
-            } else if ep.is_file() {
-                let size = fs::metadata(&ep).map(|m| m.len()).unwrap_or(0);
-                let mtime = file_mtime_secs(&ep) as i64;
-                let md5_str = if size < 2 * 1024 * 1024 {
-                    if let Ok(bytes) = fs::read(&ep) {
-                        format!("{:x}", md5::compute(&bytes))
-                    } else {
-                        format!("sz_{}", size)
+            } else if ft.is_file() {
+                let (size, mtime) = match entry.metadata() {
+                    Ok(meta) => {
+                        let sz = meta.len();
+                        let mt = meta
+                            .modified()
+                            .ok()
+                            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            .map(|d| d.as_secs() as i64)
+                            .unwrap_or(0);
+                        (sz, mt)
                     }
-                } else {
-                    format!("sz_{}", size)
+                    Err(_) => (0, 0),
                 };
-                out.insert(rel_str, (size, mtime, md5_str));
+                candidates.push((rel_str, ep, size, mtime));
             }
         }
     }
+
+    let mut out = HashMap::with_capacity(candidates.len());
+    if candidates.len() < 32 {
+        let mut buf = [0u8; 65536];
+        for (rel_str, ep, size, mtime) in candidates {
+            let md5_str = compute_sync_file_md5(&ep, size, &mut buf);
+            out.insert(rel_str, (size, mtime, md5_str));
+        }
+        return out;
+    }
+
+    let worker_count = 8usize.min(candidates.len());
+    let chunk_size = (candidates.len() + worker_count - 1) / worker_count;
+    let partial_results: Vec<Vec<(String, (u64, i64, String))>> = std::thread::scope(|s| {
+        let mut handles = Vec::with_capacity(worker_count);
+        for chunk in candidates.chunks(chunk_size) {
+            handles.push(s.spawn(move || {
+                let mut buf = [0u8; 65536];
+                let mut local_vec = Vec::with_capacity(chunk.len());
+                for (rel_str, ep, size, mtime) in chunk {
+                    let md5_str = compute_sync_file_md5(ep, *size, &mut buf);
+                    local_vec.push((rel_str.clone(), (*size, *mtime, md5_str)));
+                }
+                local_vec
+            }));
+        }
+        handles
+            .into_iter()
+            .filter_map(|h| h.join().ok())
+            .collect()
+    });
+
+    for chunk_out in partial_results {
+        for (k, v) in chunk_out {
+            out.insert(k, v);
+        }
+    }
     out
+}
+
+fn resolve_bridge_sub_path(proj: &ScannedProject, proj_cfg: &Value, env: &str) -> String {
+    if env.trim().eq_ignore_ascii_case("prod") {
+        return String::new();
+    }
+    proj_cfg
+        .get("deployed")
+        .and_then(|d| d.get("demo"))
+        .and_then(|d| d.get("demo_path"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().trim_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| proj.rel_path.replace('\\', "/").trim_matches('/').to_string())
+}
+
+fn call_remote_bridge_get(
+    cfg: &DeployServerCfg,
+    sub_path: &str,
+    query: &str,
+    timeout_secs: u64,
+) -> Result<Value, String> {
+    let client = shared_http_client();
+    let req_timeout = Duration::from_secs(timeout_secs);
+    let urls = build_remote_bridge_urls(cfg, sub_path, query);
+    let mut last_err = String::new();
+    for url in &urls {
+        match client.get(url).timeout(req_timeout).send() {
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                let raw = resp.text().unwrap_or_default();
+                if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                    if code == 200 || val.get("status").is_some() {
+                        remember_bridge_url_scheme(url);
+                        return Ok(val);
+                    }
+                }
+                if let (Some(s), Some(e)) = (raw.find('{'), raw.rfind('}')) {
+                    if e > s {
+                        if let Ok(val) = serde_json::from_str::<Value>(&raw[s..=e]) {
+                            remember_bridge_url_scheme(url);
+                            return Ok(val);
+                        }
+                    }
+                }
+                last_err = format!(
+                    "HTTP {} từ {}: {}",
+                    code,
+                    url,
+                    raw.chars().take(180).collect::<String>()
+                );
+            }
+            Err(e) => last_err = format!("Lỗi kết nối {}: {}", url, e),
+        }
+    }
+    Err(if last_err.is_empty() {
+        "Bridge không phản hồi".to_string()
+    } else {
+        last_err
+    })
+}
+
+fn call_remote_bridge_json_or_form(
+    cfg: &DeployServerCfg,
+    sub_path: &str,
+    query: &str,
+    json_payload: &Value,
+    b64_payload: &str,
+    timeout_secs: u64,
+) -> Result<Value, String> {
+    let client = shared_http_client();
+    let req_timeout = Duration::from_secs(timeout_secs);
+    let urls = build_remote_bridge_urls(cfg, sub_path, query);
+    let mut last_err = String::new();
+    let mut last_val: Option<(String, Value)> = None;
+
+    for url in &urls {
+        let mut resp_opt = client
+            .post(url)
+            .timeout(req_timeout)
+            .header("Accept", "application/json")
+            .json(json_payload)
+            .send();
+
+        let mut need_form_fallback = false;
+        if let Ok(ref resp) = resp_opt {
+            let code = resp.status().as_u16();
+            if code == 403 || code == 503 {
+                if code == 503 {
+                    std::thread::sleep(Duration::from_millis(400));
+                }
+                need_form_fallback = true;
+            }
+        }
+        if need_form_fallback {
+            resp_opt = client
+                .post(url)
+                .timeout(req_timeout)
+                .form(&[("payload_b64", b64_payload)])
+                .send();
+        }
+
+        match resp_opt {
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                let raw = resp.text().unwrap_or_default();
+                let parsed = serde_json::from_str::<Value>(&raw).ok().or_else(|| {
+                    if let (Some(s), Some(e)) = (raw.find('{'), raw.rfind('}')) {
+                        if e > s {
+                            serde_json::from_str::<Value>(&raw[s..=e]).ok()
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                });
+                if let Some(val) = parsed {
+                    if val.get("status").and_then(|v| v.as_str()) == Some("success") {
+                        remember_bridge_url_scheme(url);
+                        return Ok(val);
+                    }
+                    last_val = Some((url.clone(), val));
+                } else {
+                    last_err = format!(
+                        "HTTP {} từ {}: {}",
+                        code,
+                        url,
+                        raw.chars().take(200).collect::<String>()
+                    );
+                }
+            }
+            Err(e) => last_err = format!("Lỗi gọi {}: {}", url, e),
+        }
+    }
+
+    if let Some((ok_url, v)) = last_val {
+        remember_bridge_url_scheme(&ok_url);
+        return Ok(v);
+    }
+    Err(if last_err.is_empty() {
+        "Bridge không phản hồi".to_string()
+    } else {
+        last_err
+    })
+}
+
+pub fn clear_compiled_cache_both(proj: &ScannedProject, env: &str) -> Value {
+    let p_root = Path::new(&proj.path);
+    let mut deleted_local = 0usize;
+    let local_targets = [
+        p_root.join("compiled"),
+        p_root.join("bootstrap").join("cache"),
+        p_root.join("caches"),
+        p_root.join("assets").join("caches"),
+        p_root.join("storage").join("framework").join("views"),
+        p_root.join("storage").join("framework").join("cache"),
+    ];
+    for dir in &local_targets {
+        if !dir.is_dir() {
+            continue;
+        }
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let fp = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name == "." || name == ".." || name == ".gitignore" || name == ".htaccess" || name == "index.html" {
+                    continue;
+                }
+                if fp.is_file() {
+                    if fs::remove_file(&fp).is_ok() {
+                        deleted_local += 1;
+                    }
+                } else if fp.is_dir() {
+                    if let Ok(sub_entries) = fs::read_dir(&fp) {
+                        for sub in sub_entries.flatten() {
+                            let sfp = sub.path();
+                            let sname = sub.file_name().to_string_lossy().to_string();
+                            if sname == "." || sname == ".." || sname == ".gitignore" || sname == ".htaccess" {
+                                continue;
+                            }
+                            if sfp.is_file() && fs::remove_file(&sfp).is_ok() {
+                                deleted_local += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut deleted_remote = 0usize;
+    let target_env = if env.trim().eq_ignore_ascii_case("prod") { "prod" } else { "demo" };
+    if let Ok((srv, base_root)) = resolve_fm_target(&proj.name, &proj.category, target_env) {
+        let proj_cfg = get_project_config_entry(&proj.name, &proj.category);
+        let rel_sub = resolve_bridge_sub_path(proj, &proj_cfg, target_env);
+        let mut bridge_cleared = false;
+        if let Ok(val) = call_remote_bridge_get(&srv, &rel_sub, "action=clearCompiled", 6) {
+            if val.get("status").and_then(|v| v.as_str()) == Some("success") {
+                bridge_cleared = true;
+                deleted_remote += val.get("deleted").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            }
+        }
+        if !bridge_cleared {
+            let compiled_dir = join_remote_path(&base_root, "compiled");
+            let items = ftp_list_items(&srv, &compiled_dir);
+            for rf in items {
+                let rf_name = rf.trim();
+                if rf_name.is_empty() || rf_name == "." || rf_name == ".." || rf_name == ".gitignore" || rf_name == ".htaccess" {
+                    continue;
+                }
+                let abs_rf = join_remote_path(&compiled_dir, rf_name);
+                if remote_delete_entry(&srv, &base_root, &abs_rf, false).is_ok() {
+                    deleted_remote += 1;
+                }
+            }
+            for bf in ["config.php", "routes.php", "events.php"] {
+                let abs_bf = join_remote_path(&base_root, &format!("bootstrap/cache/{}", bf));
+                let _ = remote_delete_entry(&srv, &base_root, &abs_bf, false);
+            }
+        }
+    }
+
+    json!({
+        "status": "success",
+        "deleted_local": deleted_local,
+        "deleted_remote": deleted_remote
+    })
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub struct DbColumnDef {
+    pub field: String,
+    pub col_type: String,
+    pub collation: Option<String>,
+    pub null_str: String,
+    pub key: String,
+    pub default_val: Option<String>,
+    pub extra: String,
+    pub comment: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct DbTableSchema {
+    pub create_sql: String,
+    pub columns: Vec<(String, DbColumnDef)>,
+}
+
+fn unescape_mysql_batch(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('0') => out.push('\0'),
+                Some('\\') => out.push('\\'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn run_mysql_batch_escaped_stdin(db: &ProjectDbEnv, sql: &str) -> Result<String, String> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let exe = find_mysql_exe().ok_or_else(|| "Không tìm thấy mysql.exe trong bin/mysql".to_string())?;
+    let mut cmd = prepare_mysql_cmd(&exe, db, true, false);
+    cmd.arg("--batch").arg("-N");
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd.spawn().map_err(|e| format!("Lỗi chạy mysql.exe: {}", e))?;
+    let payload = sql.as_bytes().to_vec();
+    let writer_handle = child.stdin.take().map(|mut stdin| {
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&payload);
+            let _ = stdin.flush();
+        })
+    });
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("Lỗi đợi mysql.exe: {}", e))?;
+    if let Some(h) = writer_handle {
+        let _ = h.join();
+    }
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+        return Err(stderr);
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+pub fn fetch_local_db_full_schema(proj_root: &Path) -> Result<(String, Vec<(String, DbTableSchema)>), String> {
+    let mut db = parse_project_db_env(proj_root);
+    if db.name.trim().is_empty() {
+        return Err("Chưa cấu hình Database trong .env hoặc libraries/config.php".to_string());
+    }
+    let (host, port) = ensure_mysql_running()?;
+    if db.host.trim().is_empty() {
+        db.host = host;
+    }
+    if db.port.trim().is_empty() {
+        db.port = port.to_string();
+    }
+
+    let tables_raw = match run_mysql_query(&db, "SHOW FULL TABLES WHERE Table_type = 'BASE TABLE';", true) {
+        Ok(s) => s,
+        Err(_) => run_mysql_query(&db, "SHOW TABLES;", true)?,
+    };
+    let mut table_names: Vec<String> = Vec::new();
+    for line in tables_raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let tbl = trimmed.split('\t').next().unwrap_or("").trim();
+        if !tbl.is_empty() {
+            table_names.push(tbl.to_string());
+        }
+    }
+    if table_names.is_empty() {
+        return Ok((db.name, Vec::new()));
+    }
+
+    let mut batch_sql = String::with_capacity(table_names.len() * 128);
+    for tbl in &table_names {
+        let tbl_safe = tbl.replace('`', "``");
+        let tbl_esc = sql_escape(tbl);
+        batch_sql.push_str(&format!(
+            "SELECT '__RBW_TBL__', '{}';\nSHOW CREATE TABLE `{}`;\nSELECT '__RBW_COLS__';\nSHOW FULL COLUMNS FROM `{}`;\n",
+            tbl_esc, tbl_safe, tbl_safe
+        ));
+    }
+
+    let stdout = run_mysql_batch_escaped_stdin(&db, &batch_sql)?;
+    let mut result: Vec<(String, DbTableSchema)> = Vec::new();
+    let mut cur_table: Option<String> = None;
+    let mut cur_create = String::new();
+    let mut cur_cols: Vec<(String, DbColumnDef)> = Vec::new();
+    let mut in_cols = false;
+
+    for raw_line in stdout.lines() {
+        if raw_line.is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = raw_line.split('\t').collect();
+        if parts.first().copied() == Some("__RBW_TBL__") {
+            if let Some(prev) = cur_table.take() {
+                result.push((
+                    prev,
+                    DbTableSchema {
+                        create_sql: cur_create.clone(),
+                        columns: std::mem::take(&mut cur_cols),
+                    },
+                ));
+            }
+            cur_table = Some(unescape_mysql_batch(parts.get(1).copied().unwrap_or("")));
+            cur_create.clear();
+            cur_cols.clear();
+            in_cols = false;
+            continue;
+        }
+        if parts.first().copied() == Some("__RBW_COLS__") {
+            in_cols = true;
+            continue;
+        }
+        if cur_table.is_none() {
+            continue;
+        }
+        if !in_cols {
+            if cur_create.is_empty() && parts.len() >= 2 {
+                cur_create = unescape_mysql_batch(parts[1]);
+            }
+        } else if parts.len() >= 7 {
+            let field = unescape_mysql_batch(parts[0]);
+            let col_type = unescape_mysql_batch(parts[1]);
+            let collation = if parts[2] == "NULL" {
+                None
+            } else {
+                Some(unescape_mysql_batch(parts[2]))
+            };
+            let null_str = unescape_mysql_batch(parts[3]);
+            let key = unescape_mysql_batch(parts[4]);
+            let default_val = if parts[5] == "NULL" {
+                None
+            } else {
+                Some(unescape_mysql_batch(parts[5]))
+            };
+            let extra = unescape_mysql_batch(parts[6]);
+            let comment = parts.get(8).map(|s| unescape_mysql_batch(s)).unwrap_or_default();
+            cur_cols.push((
+                field.clone(),
+                DbColumnDef {
+                    field,
+                    col_type,
+                    collation,
+                    null_str,
+                    key,
+                    default_val,
+                    extra,
+                    comment,
+                },
+            ));
+        }
+    }
+
+    if let Some(last) = cur_table.take() {
+        result.push((
+            last,
+            DbTableSchema {
+                create_sql: cur_create,
+                columns: cur_cols,
+            },
+        ));
+    }
+
+    Ok((db.name, result))
+}
+
+fn extract_column_order_from_create_sql(create_sql: &str) -> Vec<String> {
+    static RE_COL: OnceLock<Regex> = OnceLock::new();
+    let re_col = RE_COL.get_or_init(|| Regex::new(r"^\s*`([^`]+)`\s+").unwrap());
+    let mut order = Vec::new();
+    for line in create_sql.lines().skip(1) {
+        if let Some(cap) = re_col.captures(line) {
+            if let Some(m) = cap.get(1) {
+                order.push(m.as_str().to_string());
+            }
+        }
+    }
+    order
+}
+
+pub fn parse_remote_db_schema(remote_json: &Value) -> (String, Vec<(String, DbTableSchema)>) {
+    let db_name = remote_json
+        .get("db_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let mut tables_out = Vec::new();
+    let Some(tables_obj) = remote_json.get("tables").and_then(|v| v.as_object()) else {
+        return (db_name, tables_out);
+    };
+
+    for (tbl_name, tbl_val) in tables_obj {
+        let create_sql = tbl_val
+            .get("create_sql")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let cols_map = tbl_val.get("columns").and_then(|v| v.as_object());
+        let mut columns = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+
+        if let Some(cm) = cols_map {
+            let parse_col = |cname: &str, cobj: &Value| -> DbColumnDef {
+                let s = |k: &str| {
+                    cobj.get(k)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string()
+                };
+                DbColumnDef {
+                    field: {
+                        let f = s("field");
+                        if f.is_empty() { cname.to_string() } else { f }
+                    },
+                    col_type: s("type"),
+                    collation: cobj.get("collation").and_then(|v| v.as_str()).map(|x| x.to_string()),
+                    null_str: s("null"),
+                    key: s("key"),
+                    default_val: match cobj.get("default") {
+                        Some(Value::String(dv)) => Some(dv.clone()),
+                        Some(Value::Number(n)) => Some(n.to_string()),
+                        _ => None,
+                    },
+                    extra: s("extra"),
+                    comment: s("comment"),
+                }
+            };
+
+            for cname in extract_column_order_from_create_sql(&create_sql) {
+                if let Some(cobj) = cm.get(&cname) {
+                    if seen.insert(cname.clone()) {
+                        let def = parse_col(&cname, cobj);
+                        columns.push((cname, def));
+                    }
+                }
+            }
+            for (cname, cobj) in cm {
+                if seen.insert(cname.clone()) {
+                    let def = parse_col(cname, cobj);
+                    columns.push((cname.clone(), def));
+                }
+            }
+        }
+
+        tables_out.push((
+            tbl_name.clone(),
+            DbTableSchema {
+                create_sql,
+                columns,
+            },
+        ));
+    }
+
+    (db_name, tables_out)
+}
+
+fn php_addslashes(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '"' => out.push_str("\\\""),
+            '\0' => out.push_str("\\0"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn normalize_col_type_for_diff(t: &str, re_int_width: &Regex) -> String {
+    let clean = t.trim().to_lowercase();
+    let stripped = re_int_width.replace(&clean, "$1").to_string();
+    if stripped == "mediumtext" {
+        "text".to_string()
+    } else {
+        stripped
+    }
+}
+
+pub fn compare_database_schemas(
+    source_schema: &[(String, DbTableSchema)],
+    target_schema: &[(String, DbTableSchema)],
+    _source_name: &str,
+    target_name: &str,
+) -> Vec<Value> {
+    let mut changes = Vec::new();
+    let target_map: HashMap<&str, &DbTableSchema> = target_schema
+        .iter()
+        .map(|(k, v)| (k.as_str(), v))
+        .collect();
+
+    static RE_CREATE_PREFIX: OnceLock<Regex> = OnceLock::new();
+    static RE_CHAR_LATIN1: OnceLock<Regex> = OnceLock::new();
+    static RE_DEF_CHARSET_LATIN1: OnceLock<Regex> = OnceLock::new();
+    static RE_COLLATE_EQ_LATIN1: OnceLock<Regex> = OnceLock::new();
+    static RE_COLLATE_LATIN1: OnceLock<Regex> = OnceLock::new();
+    static RE_TEXT_TYPE: OnceLock<Regex> = OnceLock::new();
+    static RE_INT_WIDTH: OnceLock<Regex> = OnceLock::new();
+
+    let re_create_prefix = RE_CREATE_PREFIX.get_or_init(|| Regex::new(r"(?i)^CREATE\s+TABLE\s+").unwrap());
+    let re_char_latin1 = RE_CHAR_LATIN1.get_or_init(|| Regex::new(r"(?i)\bCHARACTER\s+SET\s+latin1\b").unwrap());
+    let re_def_charset_latin1 = RE_DEF_CHARSET_LATIN1.get_or_init(|| Regex::new(r"(?i)\b(DEFAULT\s+)?CHARSET\s*=\s*latin1\b").unwrap());
+    let re_collate_eq_latin1 = RE_COLLATE_EQ_LATIN1.get_or_init(|| Regex::new(r"(?i)\bCOLLATE\s*=\s*latin1_[a-z0-9_]+\b").unwrap());
+    let re_collate_latin1 = RE_COLLATE_LATIN1.get_or_init(|| Regex::new(r"(?i)\bCOLLATE\s+latin1_[a-z0-9_]+\b").unwrap());
+    let re_text_type = RE_TEXT_TYPE.get_or_init(|| Regex::new(r"(?i)^(?:var)?char\b|^(?:tiny|medium|long)?text\b|^enum\b|^set\b").unwrap());
+    let re_int_width = RE_INT_WIDTH.get_or_init(|| Regex::new(r"^(tinyint|smallint|mediumint|int|bigint)\(\d+\)").unwrap());
+
+    for (table_name, table_data) in source_schema {
+        let Some(target_tbl) = target_map.get(table_name.as_str()) else {
+            let mut safe_sql = re_create_prefix
+                .replace(&table_data.create_sql, "CREATE TABLE IF NOT EXISTS ")
+                .to_string();
+            safe_sql = re_char_latin1
+                .replace_all(&safe_sql, "CHARACTER SET utf8mb4")
+                .to_string();
+            safe_sql = re_def_charset_latin1
+                .replace_all(&safe_sql, "${1}CHARSET=utf8mb4")
+                .to_string();
+            safe_sql = re_collate_eq_latin1
+                .replace_all(&safe_sql, "COLLATE=utf8mb4_unicode_ci")
+                .to_string();
+            safe_sql = re_collate_latin1
+                .replace_all(&safe_sql, "COLLATE utf8mb4_unicode_ci")
+                .to_string();
+
+            changes.push(json!({
+                "type": "new_table",
+                "table": table_name,
+                "column": Value::Null,
+                "summary": format!("Tạo bảng mới `{}` (Chưa có trên {})", table_name, target_name),
+                "sql": format!("{};", safe_sql.trim_end_matches(';')),
+                "columns_count": table_data.columns.len()
+            }));
+            continue;
+        };
+
+        let target_cols: HashMap<&str, &DbColumnDef> = target_tbl
+            .columns
+            .iter()
+            .map(|(k, v)| (k.as_str(), v))
+            .collect();
+
+        let mut prev_col: Option<&str> = None;
+        for (col_name, col_def) in &table_data.columns {
+            let mut sql_def = format!("`{}` {}", col_name, col_def.col_type);
+            if re_text_type.is_match(col_def.col_type.trim()) {
+                sql_def.push_str(" CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+            }
+            if col_def.null_str == "NO" {
+                sql_def.push_str(" NOT NULL");
+            } else {
+                sql_def.push_str(" NULL");
+            }
+            if let Some(def_val) = &col_def.default_val {
+                let up = def_val.trim().to_ascii_uppercase();
+                if up == "CURRENT_TIMESTAMP" || up == "CURRENT_TIMESTAMP()" {
+                    sql_def.push_str(" DEFAULT CURRENT_TIMESTAMP");
+                } else if !def_val.trim().is_empty() && def_val.trim().parse::<f64>().is_ok() {
+                    sql_def.push_str(&format!(" DEFAULT {}", def_val.trim()));
+                } else {
+                    sql_def.push_str(&format!(" DEFAULT '{}'", php_addslashes(def_val)));
+                }
+            } else if col_def.null_str == "YES" {
+                sql_def.push_str(" DEFAULT NULL");
+            }
+            if !col_def.extra.trim().is_empty() {
+                sql_def.push(' ');
+                sql_def.push_str(col_def.extra.trim());
+            }
+            if !col_def.comment.is_empty() {
+                sql_def.push_str(&format!(" COMMENT '{}'", php_addslashes(&col_def.comment)));
+            }
+
+            if let Some(target_col) = target_cols.get(col_name.as_str()) {
+                let mut diff_reasons: Vec<String> = Vec::new();
+                let src_type_clean = normalize_col_type_for_diff(&col_def.col_type, &re_int_width);
+                let tgt_type_clean = normalize_col_type_for_diff(&target_col.col_type, &re_int_width);
+                if src_type_clean != tgt_type_clean {
+                    diff_reasons.push(format!(
+                        "kiểu/chiều dài: {} ➔ {}",
+                        target_col.col_type, col_def.col_type
+                    ));
+                }
+                if col_def.null_str != target_col.null_str {
+                    let tgt_lbl = if target_col.null_str == "YES" { "NULL" } else { "NOT NULL" };
+                    let src_lbl = if col_def.null_str == "YES" { "NULL" } else { "NOT NULL" };
+                    diff_reasons.push(format!("null: {} ➔ {}", tgt_lbl, src_lbl));
+                }
+                if col_def.extra.trim().is_empty() && target_col.extra.trim().is_empty() {
+                    let src_def = col_def.default_val.as_deref().unwrap_or("NULL");
+                    let tgt_def = target_col.default_val.as_deref().unwrap_or("NULL");
+                    if src_def != tgt_def {
+                        diff_reasons.push(format!("mặc định: '{}' ➔ '{}'", tgt_def, src_def));
+                    }
+                }
+                if !diff_reasons.is_empty() {
+                    let alter_sql = format!("ALTER TABLE `{}` MODIFY COLUMN {};", table_name, sql_def);
+                    changes.push(json!({
+                        "type": "modify_column",
+                        "table": table_name,
+                        "column": col_name,
+                        "summary": format!("Cập nhật cột `{}` bảng `{}` ({})", col_name, table_name, diff_reasons.join(", ")),
+                        "sql": alter_sql,
+                        "diff_reasons": diff_reasons
+                    }));
+                }
+            } else {
+                let pos_sql = match prev_col {
+                    Some(prev) => format!(" AFTER `{}`", prev),
+                    None => " FIRST".to_string(),
+                };
+                let alter_sql = format!(
+                    "ALTER TABLE `{}` ADD COLUMN {}{};",
+                    table_name, sql_def, pos_sql
+                );
+                changes.push(json!({
+                    "type": "new_column",
+                    "table": table_name,
+                    "column": col_name,
+                    "summary": format!("Thêm cột `{}` ({}) vào bảng `{}`", col_name, col_def.col_type, table_name),
+                    "sql": alter_sql
+                }));
+            }
+
+            prev_col = Some(col_name.as_str());
+        }
+    }
+
+    changes
+}
+
+fn summarize_schema_changes(changes: &[Value]) -> (Vec<String>, Value) {
+    let mut stmts = Vec::new();
+    let mut new_tables = Vec::new();
+    let mut new_columns = Vec::new();
+    let mut modify_columns = Vec::new();
+
+    for ch in changes {
+        if let Some(sql) = ch.get("sql").and_then(|v| v.as_str()) {
+            if !sql.is_empty() {
+                stmts.push(sql.to_string());
+            }
+        }
+        let ctype = ch.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let tbl = ch.get("table").and_then(|v| v.as_str()).unwrap_or("");
+        let col = ch.get("column").and_then(|v| v.as_str()).unwrap_or("");
+        match ctype {
+            "new_table" => new_tables.push(tbl.to_string()),
+            "new_column" => new_columns.push(format!("{}.{}", tbl, col)),
+            "modify_column" => modify_columns.push(format!("{}.{}", tbl, col)),
+            _ => {}
+        }
+    }
+
+    (
+        stmts,
+        json!({
+            "new_tables": new_tables,
+            "new_columns": new_columns,
+            "modify_columns": modify_columns
+        }),
+    )
 }
 
 pub fn handle_fm_sync_center_compare(
@@ -8711,39 +10154,138 @@ pub fn handle_fm_sync_center_compare(
     include_cleardata: bool,
     allow_upload_bridge: bool,
 ) -> Value {
-    let proj = match find_project(project_name, Some(category)) {
+    let norm_env = if env.trim().eq_ignore_ascii_case("prod") { "prod" } else { "demo" };
+    let env_label = if norm_env == "prod" { "Production Hosting" } else { "Demo Hosting" };
+    let cat_opt = if category.trim().is_empty() { None } else { Some(category.trim()) };
+
+    let proj = match find_project(project_name, cat_opt) {
         Some(p) => p,
-        None => return json!({ "status": "error", "message": "Dự án không tồn tại" }),
+        None => return json!({ "status": "error", "message": "Dự án không tồn tại ở Local" }),
     };
-    let (srv, base_root) = match resolve_fm_target(project_name, category, env) {
+    let (srv, base_root) = match resolve_fm_target(project_name, category, norm_env) {
         Ok(v) => v,
         Err(e) => return json!({ "status": "error", "message": e }),
     };
+    let proj_cfg = get_project_config_entry(project_name, &proj.category);
+    let rel_sub = resolve_bridge_sub_path(&proj, &proj_cfg, norm_env);
+    let proj_path = Path::new(&proj.path);
 
-    let rel_sub = if env.eq_ignore_ascii_case("prod") {
-        String::new()
-    } else {
-        base_root
-            .trim_start_matches(&srv.ftp_root)
-            .trim_matches('/')
-            .to_string()
-    };
-    let inc_str = if include_cleardata { "1" } else { "0" }.to_string();
+    let default_excludes = json!([
+        "backup", "backups", "old", "olds", "bootstrap", "caches", "compiled",
+        "config_contents", "thumbs", "upload", "vendor", "watermarks", "watermark",
+        "logs", ".agents", ".git", ".gitignore", ".idea", ".vscode", "tools",
+        "tools.php", "README.md", "composer.json", "package-lock.json", "package.json",
+        "docs", "graphify-out", "assets/caches", "assets/images/images",
+        "src/views/templates/layout/backup", "assets/css/backup", "assets/admin/json",
+        "libraries/config.php"
+    ]);
+    let scan_payload = json!({
+        "excludes": default_excludes,
+        "include_cleardata": include_cleardata
+    });
+    let b64_payload = general_purpose::STANDARD.encode(serde_json::to_string(&scan_payload).unwrap_or_default());
+    let scan_body = json!({
+        "payload_b64": b64_payload,
+        "excludes": default_excludes,
+        "include_cleardata": include_cleardata
+    });
 
     if allow_upload_bridge {
+        let bp = match find_bridge_php_path() {
+            Ok(p) => p,
+            Err(e) => return json!({ "status": "error", "message": e }),
+        };
+        if let Err(e) = ftp_upload_file_to_rel(&srv, &rel_sub, &bp, "bridge.php") {
+            if norm_env == "demo" && ftp_list_items_checked(&srv, &base_root).map(|l| l.is_empty()).unwrap_or(false) {
+                return json!({
+                    "status": "error",
+                    "message": format!("Dự án chưa tồn tại trên Demo Server (thư mục '{}' chưa được triển khai trên hosting). Vui lòng Deploy Demo trước khi thực hiện Đồng bộ!", rel_sub)
+                });
+            }
+            return json!({
+                "status": "error",
+                "message": format!("Không thể tải tệp bridge.php lên {}: {}", env_label, e)
+            });
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+
+    // Chạy song song 4 tác vụ độc lập: Local files + Remote scanFiles + Local SQL schema + Remote getDbSchema
+    let (local_files, mut remote_data, local_schema_res, mut remote_schema_res) = std::thread::scope(|s| {
+        let h_local_files = s.spawn(|| collect_local_sync_files(proj_path, include_cleardata));
+        let h_remote_files = s.spawn(|| {
+            call_remote_bridge_json_or_form(
+                &srv,
+                &rel_sub,
+                "action=scanFiles",
+                &scan_body,
+                &b64_payload,
+                25,
+            )
+        });
+        let h_local_db = s.spawn(|| fetch_local_db_full_schema(proj_path));
+        let h_remote_db = s.spawn(|| call_remote_bridge_get(&srv, &rel_sub, "action=getDbSchema", 15));
+
+        (
+            h_local_files.join().unwrap_or_default(),
+            h_remote_files.join().unwrap_or_else(|_| Err("Lỗi luồng scanFiles".to_string())),
+            h_local_db.join().unwrap_or_else(|_| Err("Lỗi luồng local DB schema".to_string())),
+            h_remote_db.join().unwrap_or_else(|_| Err("Lỗi luồng getDbSchema".to_string())),
+        )
+    });
+
+    if remote_data.is_err() && !allow_upload_bridge {
+        if norm_env == "demo" && ftp_list_items_checked(&srv, &base_root).map(|l| l.is_empty()).unwrap_or(false) {
+            return json!({
+                "status": "error",
+                "message": format!("Dự án chưa tồn tại trên Demo Server (thư mục '{}' chưa được triển khai trên hosting). Vui lòng Deploy Demo trước khi thực hiện Đồng bộ!", rel_sub)
+            });
+        }
+        return json!({
+            "status": "bridge_missing",
+            "code": "BRIDGE_MISSING",
+            "env": norm_env,
+            "env_label": env_label,
+            "message": format!("Chưa có tệp kết nối bridge.php trên máy chủ {}.", env_label)
+        });
+    }
+
+    let needs_upgrade = match &remote_data {
+        Ok(v) => {
+            v.get("status").and_then(|s| s.as_str()) != Some("success")
+                || v.get("version").and_then(|s| s.as_str()) != Some("v7_sql_schema_sync")
+        }
+        Err(_) => true,
+    };
+
+    if needs_upgrade && allow_upload_bridge {
         if let Ok(bp) = find_bridge_php_path() {
-            let _ = ftp_upload_file_to_rel(&srv, &rel_sub, &bp, "bridge.php");
+            if ftp_upload_file_to_rel(&srv, &rel_sub, &bp, "bridge.php").is_ok() {
+                std::thread::sleep(Duration::from_millis(250));
+                let (r_files, r_db) = std::thread::scope(|s| {
+                    let hf = s.spawn(|| {
+                        call_remote_bridge_json_or_form(
+                            &srv,
+                            &rel_sub,
+                            "action=scanFiles",
+                            &scan_body,
+                            &b64_payload,
+                            25,
+                        )
+                    });
+                    let hd = s.spawn(|| call_remote_bridge_get(&srv, &rel_sub, "action=getDbSchema", 15));
+                    (
+                        hf.join().unwrap_or_else(|_| Err("Lỗi luồng scanFiles".to_string())),
+                        hd.join().unwrap_or_else(|_| Err("Lỗi luồng getDbSchema".to_string())),
+                    )
+                });
+                remote_data = r_files;
+                remote_schema_res = r_db;
+            }
         }
     }
 
-    let remote_res = call_remote_bridge_post(
-        &srv,
-        &rel_sub,
-        "action=scanFiles",
-        &[("include_cleardata", inc_str)],
-    );
-
-    let remote_files_obj = match remote_res {
+    let raw_remote_files = match remote_data {
         Ok(val) if val.get("status").and_then(|v| v.as_str()) == Some("success") => {
             val.get("files").and_then(|v| v.as_object()).cloned().unwrap_or_default()
         }
@@ -8751,17 +10293,23 @@ pub fn handle_fm_sync_center_compare(
             let msg = val.get("message").and_then(|v| v.as_str()).unwrap_or("Bridge lỗi");
             return json!({ "status": "error", "message": msg });
         }
-        Err(_) if !allow_upload_bridge => {
-            return json!({
-                "status": "bridge_missing",
-                "code": "BRIDGE_MISSING",
-                "env_label": if env.eq_ignore_ascii_case("prod") { "Production Server" } else { "Demo Server" }
-            });
-        }
-        Err(e) => return json!({ "status": "error", "message": e }),
+        Err(e) => return json!({
+            "status": "error",
+            "message": format!("Bridge {} không phản hồi ({}). Vui lòng kiểm tra lại cấu hình Hosting.", env_label, e)
+        }),
     };
 
-    let local_files = collect_local_sync_files(Path::new(&proj.path), include_cleardata);
+    let mut remote_files: HashMap<String, (u64, i64, String)> = HashMap::new();
+    for (rpath, rval) in raw_remote_files {
+        let local_candidate = proj_path.join(rpath.trim_start_matches('/'));
+        if is_sync_path_excluded(&rpath, include_cleardata, &local_candidate) {
+            continue;
+        }
+        let rsize = rval.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+        let rmtime = rval.get("mtime").and_then(|v| v.as_i64()).unwrap_or(0);
+        let rmd5 = rval.get("md5").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        remote_files.insert(rpath, (rsize, rmtime, rmd5));
+    }
 
     let mut local_newer = Vec::new();
     let mut local_only = Vec::new();
@@ -8770,11 +10318,8 @@ pub fn handle_fm_sync_center_compare(
     let mut conflict = Vec::new();
 
     for (path, (l_size, l_mtime, l_md5)) in &local_files {
-        if let Some(r_val) = remote_files_obj.get(path) {
-            let r_size = r_val.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-            let r_mtime = r_val.get("mtime").and_then(|v| v.as_i64()).unwrap_or(0);
-            let r_md5 = r_val.get("md5").and_then(|v| v.as_str()).unwrap_or("");
-            if r_md5 == l_md5 && r_size == *l_size {
+        if let Some((r_size, r_mtime, r_md5)) = remote_files.get(path) {
+            if !r_md5.is_empty() && r_md5 == l_md5 && *r_size == *l_size {
                 continue;
             }
             let item = json!({
@@ -8785,12 +10330,12 @@ pub fn handle_fm_sync_center_compare(
                 "remote_mtime": r_mtime,
                 "reason": "Nội dung khác nhau"
             });
-            if (*l_mtime - r_mtime).abs() <= 5 {
-                conflict.push(item);
-            } else if *l_mtime > r_mtime {
+            if *l_mtime > *r_mtime {
                 local_newer.push(item);
-            } else {
+            } else if *l_mtime < *r_mtime {
                 remote_newer.push(item);
+            } else {
+                conflict.push(item);
             }
         } else {
             local_only.push(json!({
@@ -8804,10 +10349,8 @@ pub fn handle_fm_sync_center_compare(
         }
     }
 
-    for (path, r_val) in &remote_files_obj {
+    for (path, (r_size, r_mtime, _)) in &remote_files {
         if !local_files.contains_key(path) {
-            let r_size = r_val.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
-            let r_mtime = r_val.get("mtime").and_then(|v| v.as_i64()).unwrap_or(0);
             remote_only.push(json!({
                 "path": path,
                 "local_size": 0,
@@ -8819,14 +10362,53 @@ pub fn handle_fm_sync_center_compare(
         }
     }
 
+    // 4. So sánh cấu trúc Database (2-Way SQL Schema Diff từ kết quả chạy song song)
+    let local_db_cfg = parse_project_db_env(proj_path);
+    let (local_db_name, local_schema) = match &local_schema_res {
+        Ok((n, s)) => (n.clone(), s.clone()),
+        Err(_) => (local_db_cfg.name.clone(), Vec::new()),
+    };
+
+    let remote_schema_json = remote_schema_res.ok();
+    let (remote_db_name, remote_schema) = remote_schema_json
+        .as_ref()
+        .filter(|v| v.get("status").and_then(|s| s.as_str()) == Some("success"))
+        .map(parse_remote_db_schema)
+        .unwrap_or_else(|| (String::new(), Vec::new()));
+
+    let upload_changes = compare_database_schemas(&local_schema, &remote_schema, "Local", env_label);
+    let download_changes = compare_database_schemas(&remote_schema, &local_schema, env_label, "Local");
+    let (upload_stmts, upload_summary) = summarize_schema_changes(&upload_changes);
+    let (download_stmts, download_summary) = summarize_schema_changes(&download_changes);
+
+    let has_db = !local_schema.is_empty() || !remote_schema.is_empty();
+    let db_diff = json!({
+        "has_db": has_db,
+        "available": has_db,
+        "local_configured": !local_db_cfg.name.trim().is_empty(),
+        "remote_configured": !remote_db_name.trim().is_empty(),
+        "local_db": local_db_name,
+        "remote_db": remote_db_name,
+        "upload": upload_changes,
+        "download": download_changes,
+        "upload_statements": upload_stmts,
+        "download_statements": download_stmts,
+        "upload_summary": upload_summary,
+        "download_summary": download_summary,
+        "error": if has_db { Value::Null } else { json!("Chưa cấu hình hoặc không kết nối được Database trên Local / Server") }
+    });
+
     json!({
         "status": "success",
+        "env": norm_env,
+        "env_label": env_label,
         "comparison": {
             "local_newer": local_newer,
             "local_only": local_only,
             "remote_newer": remote_newer,
             "remote_only": remote_only,
-            "conflict": conflict
+            "conflict": conflict,
+            "db_diff": db_diff
         }
     })
 }
@@ -8931,6 +10513,9 @@ pub fn handle_fm_sync_center_execute(
         }
     }
 
+    // Tự động xoá cache compiled cả Local & Remote sau khi đồng bộ
+    let cache_clean_info = clear_compiled_cache_both(&proj, env);
+
     add_project_history(
         project_name,
         category,
@@ -8941,7 +10526,181 @@ pub fn handle_fm_sync_center_execute(
     json!({
         "status": "success",
         "results": results,
+        "cache_cleared": true,
+        "cache_clean_info": cache_clean_info,
         "message": format!("Đã đồng bộ {}/{} file và sao lưu bản cũ theo dự án!", ok_count, results.len())
+    })
+}
+
+pub fn handle_fm_sync_center_execute_db(
+    project_name: &str,
+    category: &str,
+    env: &str,
+    direction: &str,
+    raw_queries: Vec<String>,
+) -> Value {
+    let norm_env = if env.trim().eq_ignore_ascii_case("prod") { "prod" } else { "demo" };
+    let env_label = if norm_env == "prod" { "Production Hosting" } else { "Demo Hosting" };
+    let dir = if direction.trim().eq_ignore_ascii_case("download") { "download" } else { "upload" };
+    let cat_opt = if category.trim().is_empty() { None } else { Some(category.trim()) };
+
+    let proj = match find_project(project_name, cat_opt) {
+        Some(p) => p,
+        None => return json!({ "status": "error", "message": "Dự án không tồn tại ở Local" }),
+    };
+    let proj_path = Path::new(&proj.path);
+    let local_db = parse_project_db_env(proj_path);
+    if local_db.name.trim().is_empty() {
+        return json!({
+            "status": "error",
+            "message": "Không tìm thấy cấu hình Database Local (.env hoặc libraries/config.php)"
+        });
+    }
+
+    let (srv, _) = match resolve_fm_target(project_name, category, norm_env) {
+        Ok(v) => v,
+        Err(e) => return json!({ "status": "error", "message": e }),
+    };
+    let proj_cfg = get_project_config_entry(project_name, &proj.category);
+    let rel_sub = resolve_bridge_sub_path(&proj, &proj_cfg, norm_env);
+
+    let mut queries: Vec<String> = raw_queries
+        .into_iter()
+        .map(|q| q.trim().to_string())
+        .filter(|q| !q.is_empty())
+        .collect();
+
+    if queries.is_empty() {
+        let (_, local_schema) = fetch_local_db_full_schema(proj_path).unwrap_or_else(|_| (String::new(), Vec::new()));
+        let remote_json = call_remote_bridge_get(&srv, &rel_sub, "action=getDbSchema", 12).ok();
+        let (_, remote_schema) = remote_json
+            .as_ref()
+            .filter(|v| v.get("status").and_then(|s| s.as_str()) == Some("success"))
+            .map(parse_remote_db_schema)
+            .unwrap_or_else(|| (String::new(), Vec::new()));
+
+        let changes = if dir == "upload" {
+            compare_database_schemas(&local_schema, &remote_schema, "Local", env_label)
+        } else {
+            compare_database_schemas(&remote_schema, &local_schema, env_label, "Local")
+        };
+        for ch in changes {
+            if let Some(sql) = ch.get("sql").and_then(|v| v.as_str()) {
+                if !sql.trim().is_empty() {
+                    queries.push(sql.trim().to_string());
+                }
+            }
+        }
+    }
+
+    if queries.is_empty() {
+        return json!({ "status": "error", "message": "Không có câu lệnh SQL DDL nào cần thực thi" });
+    }
+
+    if dir == "upload" {
+        let b64_payload = general_purpose::STANDARD.encode(
+            serde_json::to_string(&json!({ "queries": queries })).unwrap_or_default(),
+        );
+        let sync_res = call_remote_bridge_json_or_form(
+            &srv,
+            &rel_sub,
+            "action=syncDbSchema",
+            &json!({ "payload_b64": b64_payload, "queries": queries }),
+            &b64_payload,
+            90,
+        );
+        let res_val = match sync_res {
+            Ok(v) => v,
+            Err(e) => {
+                return json!({
+                    "status": "error",
+                    "message": format!("Không thể kết nối đến Bridge trên {} để đồng bộ Database: {}", env_label, e)
+                });
+            }
+        };
+        let _ = clear_compiled_cache_both(&proj, norm_env);
+        if res_val.get("status").and_then(|v| v.as_str()) == Some("success") {
+            add_project_history(
+                project_name,
+                category,
+                "Sync Database",
+                &format!("Đồng bộ Schema lên {} ({} lệnh)", env_label, queries.len()),
+            );
+        }
+        return res_val;
+    }
+
+    // ĐỒNG BỘ VỀ LOCAL: Bắt buộc backup Database Local trước
+    let backup_dir = get_manager_data_root().join("backups").join("db");
+    let _ = fs::create_dir_all(&backup_dir);
+    let backup_fname = format!(
+        "db_backup_local_{}_{}.sql",
+        local_db.name,
+        Local::now().format("%Y%m%d_%H%M%S")
+    );
+    let backup_file = backup_dir.join(&backup_fname);
+
+    if export_local_mysql_db(&local_db.name, &backup_file).is_err() {
+        return json!({
+            "status": "error",
+            "code": "BACKUP_FAILED",
+            "message": "LỖI BẢO MẬT: Không thể sao lưu Database Local trước khi đồng bộ! Tiến trình đã bị hủy lập tức để bảo vệ dữ liệu."
+        });
+    }
+    let backup_size = fs::metadata(&backup_file).map(|m| m.len()).unwrap_or(0);
+    if !backup_file.is_file() || backup_size < 10 {
+        return json!({
+            "status": "error",
+            "code": "BACKUP_FAILED",
+            "message": "LỖI BẢO MẬT: File sao lưu Database Local không hợp lệ hoặc quá nhỏ! Tiến trình đã bị hủy lập tức để bảo vệ dữ liệu."
+        });
+    }
+
+    let backup_rel = format!("backups/db/{}", backup_fname);
+    let mut exec_db = local_db.clone();
+    if let Ok((h, p)) = ensure_mysql_running() {
+        if exec_db.host.trim().is_empty() {
+            exec_db.host = h;
+        }
+        if exec_db.port.trim().is_empty() {
+            exec_db.port = p.to_string();
+        }
+    }
+
+    let mut applied: Vec<String> = Vec::new();
+    let mut errors: Vec<Value> = Vec::new();
+
+    for sql in &queries {
+        let script = format!(
+            "SET NAMES 'utf8mb4' COLLATE 'utf8mb4_unicode_ci';\nSET FOREIGN_KEY_CHECKS=0;\n{};\nSET FOREIGN_KEY_CHECKS=1;\n",
+            sql.trim_end_matches(';')
+        );
+        match run_mysql_stdin(&exec_db, &script, true) {
+            Ok(_) => applied.push(sql.clone()),
+            Err(e) => errors.push(json!({ "sql": sql, "error": e.trim() })),
+        }
+    }
+
+    let _ = clear_compiled_cache_both(&proj, norm_env);
+    add_project_history(
+        project_name,
+        category,
+        "Sync Database",
+        &format!("Đồng bộ Schema từ {} về Local ({} lệnh)", env_label, applied.len()),
+    );
+
+    json!({
+        "status": "success",
+        "applied_count": applied.len(),
+        "error_count": errors.len(),
+        "errors": errors,
+        "backup_file": backup_rel,
+        "backup_size": backup_size,
+        "message": format!(
+            "Đã sao lưu Database Local an toàn ({:.1} KB) và áp dụng thành công {} thay đổi cấu trúc!",
+            (backup_size as f64) / 1024.0,
+            applied.len()
+        )
     })
 }
 
@@ -9183,22 +10942,21 @@ fn generate_random_db_pass() -> String {
 }
 
 fn da_get(cfg: &DeployServerCfg, endpoint: &str) -> Result<String, String> {
-    let client = reqwest::blocking::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client();
+    let req_timeout = Duration::from_secs(12);
     let mut last_err = String::new();
-    for scheme in ["https", "http"] {
+    for scheme in da_schemes_for_host(&cfg.ftp_host, &cfg.da_port) {
         let url = format!("{}://{}:{}/{}", scheme, cfg.ftp_host, cfg.da_port, endpoint.trim_start_matches('/'));
         match client
             .get(&url)
+            .timeout(req_timeout)
             .basic_auth(&cfg.da_user, Some(&cfg.ftp_pass))
             .send()
         {
             Ok(resp) => {
                 let txt = resp.text().unwrap_or_default();
                 if !txt.trim().is_empty() {
+                    remember_da_scheme(&cfg.ftp_host, &cfg.da_port, scheme);
                     return Ok(txt);
                 }
             }
@@ -9213,16 +10971,14 @@ fn da_get(cfg: &DeployServerCfg, endpoint: &str) -> Result<String, String> {
 }
 
 fn da_post_form(cfg: &DeployServerCfg, endpoint: &str, form: &[(&str, &str)]) -> Result<String, String> {
-    let client = reqwest::blocking::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(25))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client();
+    let req_timeout = Duration::from_secs(20);
     let mut last_err = String::new();
-    for scheme in ["https", "http"] {
+    for scheme in da_schemes_for_host(&cfg.ftp_host, &cfg.da_port) {
         let url = format!("{}://{}:{}/{}", scheme, cfg.ftp_host, cfg.da_port, endpoint.trim_start_matches('/'));
         match client
             .post(&url)
+            .timeout(req_timeout)
             .basic_auth(&cfg.da_user, Some(&cfg.ftp_pass))
             .form(form)
             .send()
@@ -9230,6 +10986,7 @@ fn da_post_form(cfg: &DeployServerCfg, endpoint: &str, form: &[(&str, &str)]) ->
             Ok(resp) => {
                 let txt = resp.text().unwrap_or_default();
                 if !txt.trim().is_empty() {
+                    remember_da_scheme(&cfg.ftp_host, &cfg.da_port, scheme);
                     return Ok(txt);
                 }
             }
@@ -9406,68 +11163,34 @@ fn ftp_list_items_checked(cfg: &DeployServerCfg, ftp_dir: &str) -> Result<Vec<St
     };
     let user_pass = format!("{}:{}", cfg.ftp_user, cfg.ftp_pass);
 
-    // Attempt 1: Explicit FTPS with --no-sessionid & --disable-epsv
     let mut last_err = String::new();
-    if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe")
-        .args([
-            "-s",
-            "-S",
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "18",
-            "--list-only",
-            "--ssl",
-            "--insecure",
-            "--no-sessionid",
-            "--disable-epsv",
-            "--user",
-            &user_pass,
-            &url,
-        ])
-        .output()
-    {
-        if o.status.success() {
-            return Ok(parse_ftp_list_lines(&String::from_utf8_lossy(&o.stdout)));
+    for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
+        let mut args = vec![
+            "-s", "-S", "--connect-timeout", "5", "--max-time", "15", "--list-only", "--disable-epsv",
+        ];
+        if use_ssl {
+            args.extend(["--ssl", "--insecure", "--no-sessionid"]);
         }
-        let code = o.status.code().unwrap_or(-1);
-        if code == 9 || code == 78 {
-            return Ok(Vec::new());
-        }
-        last_err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-    }
+        args.extend(["--user", &user_pass, &url]);
 
-    // Attempt 2: Plain FTP (--disable-epsv)
-    if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe")
-        .args([
-            "-s",
-            "-S",
-            "--connect-timeout",
-            "10",
-            "--max-time",
-            "18",
-            "--list-only",
-            "--disable-epsv",
-            "--user",
-            &user_pass,
-            &url,
-        ])
-        .output()
-    {
-        if o.status.success() {
-            return Ok(parse_ftp_list_lines(&String::from_utf8_lossy(&o.stdout)));
-        }
-        let code = o.status.code().unwrap_or(-1);
-        if code == 9 || code == 78 {
-            return Ok(Vec::new());
-        }
-        let err2 = String::from_utf8_lossy(&o.stderr).trim().to_string();
-        if !err2.is_empty() {
-            last_err = err2;
+        if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe").args(&args).output() {
+            if o.status.success() {
+                remember_ftp_ssl(&cfg.ftp_host, use_ssl);
+                return Ok(parse_ftp_list_lines(&String::from_utf8_lossy(&o.stdout)));
+            }
+            let code = o.status.code().unwrap_or(-1);
+            if code == 9 || code == 78 {
+                remember_ftp_ssl(&cfg.ftp_host, use_ssl);
+                return Ok(Vec::new());
+            }
+            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            if !err.is_empty() {
+                last_err = err;
+            }
         }
     }
 
-    // Attempt 3: DirectAdmin File Manager JSON listing
+    // Fallback: DirectAdmin File Manager JSON listing
     match da_list_items(cfg, ftp_dir) {
         Ok(items) => Ok(items),
         Err(e) => Err(if last_err.is_empty() { e } else { last_err }),
@@ -9657,66 +11380,45 @@ fn ftp_upload_file_to_rel(cfg: &DeployServerCfg, sub_path: &str, local_path: &Pa
         .to_string();
     let user_pass = format!("{}:{}", cfg.ftp_user, cfg.ftp_pass);
 
-    // Attempt 1: Explicit FTPS with --no-sessionid & --disable-epsv (avoids Pure-FTPd TLS 451)
-    let out_ftps = create_hidden_command("C:\\Windows\\System32\\curl.exe")
-        .args([
-            "-s",
-            "-S",
-            "--ftp-create-dirs",
-            "--ssl",
-            "--insecure",
-            "--no-sessionid",
-            "--disable-epsv",
-            "--connect-timeout",
-            "20",
-            "--max-time",
-            "1800",
-            "--user",
-            &user_pass,
-            "-T",
-            &local_clean,
-            &url,
-        ])
-        .output()
-        .map_err(|e| format!("Lỗi chạy curl FTP: {}", e))?;
-    if out_ftps.status.success() {
-        return Ok(());
-    }
-    let ftps_err = String::from_utf8_lossy(&out_ftps.stderr).trim().to_string();
-
-    // Attempt 2: Plain FTP (--disable-epsv) when TLS data channel returns 451
-    let out_plain = create_hidden_command("C:\\Windows\\System32\\curl.exe")
-        .args([
+    let mut last_err = String::new();
+    for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
+        let mut args = vec![
             "-s",
             "-S",
             "--ftp-create-dirs",
             "--disable-epsv",
             "--connect-timeout",
-            "20",
+            "5",
             "--max-time",
             "1800",
-            "--user",
-            &user_pass,
-            "-T",
-            &local_clean,
-            &url,
-        ])
-        .output();
-    if let Ok(o) = out_plain {
-        if o.status.success() {
+        ];
+        if use_ssl {
+            args.extend(["--ssl", "--insecure", "--no-sessionid"]);
+        }
+        args.extend(["--user", &user_pass, "-T", &local_clean, &url]);
+        let out = create_hidden_command("C:\\Windows\\System32\\curl.exe")
+            .args(&args)
+            .output()
+            .map_err(|e| format!("Lỗi chạy curl FTP: {}", e))?;
+        if out.status.success() {
+            remember_ftp_ssl(&cfg.ftp_host, use_ssl);
             return Ok(());
+        }
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if !err.is_empty() {
+            last_err = err;
         }
     }
 
-    // Attempt 3: DirectAdmin HTTP API Upload fallback (matches RBWManager uploadViaDA)
+    // Fallback: DirectAdmin HTTP API Upload (matches RBWManager uploadViaDA)
     if let Ok(()) = da_upload_file(cfg, &remote_dir, &local_clean) {
         return Ok(());
     }
 
-    Err(if ftps_err.is_empty() {
-        format!("FTP upload {} thất bại (code {:?})", remote_name, out_ftps.status.code())
+    Err(if last_err.is_empty() {
+        format!("FTP upload {} thất bại", remote_name)
     } else {
-        format!("FTP upload {} thất bại: {}", remote_name, ftps_err)
+        format!("FTP upload {} thất bại: {}", remote_name, last_err)
     })
 }
 
@@ -9749,11 +11451,7 @@ fn build_remote_bridge_urls(cfg: &DeployServerCfg, sub_path: &str, query: &str) 
         (true, false) => sub_clean.to_string(),
         (false, false) => format!("{}/{}", web_sub, sub_clean),
     };
-    let schemes = if cfg.ssl || cfg.web_domain.starts_with("https://") {
-        ["https://", "http://"]
-    } else {
-        ["http://", "https://"]
-    };
+    let schemes = preferred_bridge_schemes(&clean_host, cfg.ssl, &cfg.web_domain);
     schemes
         .iter()
         .map(|s| {
@@ -9767,24 +11465,23 @@ fn build_remote_bridge_urls(cfg: &DeployServerCfg, sub_path: &str, query: &str) 
 }
 
 fn call_remote_bridge_post(cfg: &DeployServerCfg, sub_path: &str, query: &str, form: &[(&str, String)]) -> Result<Value, String> {
-    let client = reqwest::blocking::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(std::time::Duration::from_secs(300))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = shared_http_client();
+    let req_timeout = Duration::from_secs(300);
     let urls = build_remote_bridge_urls(cfg, sub_path, query);
     let mut last_err = String::new();
     for url in &urls {
-        match client.post(url).form(form).send() {
+        match client.post(url).timeout(req_timeout).form(form).send() {
             Ok(resp) => {
                 let status_code = resp.status().as_u16();
                 let raw = resp.text().unwrap_or_default();
                 if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                    remember_bridge_url_scheme(url);
                     return Ok(val);
                 }
                 if let (Some(s), Some(e)) = (raw.find('{'), raw.rfind('}')) {
                     if e > s {
                         if let Ok(val) = serde_json::from_str::<Value>(&raw[s..=e]) {
+                            remember_bridge_url_scheme(url);
                             return Ok(val);
                         }
                     }
@@ -11692,13 +13389,33 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
             }
             handle_add_google_font(&project, &category, &url, &fam)
         }
-        "createMonthCategory" => handle_create_month_category(),
+        "createMonthCategory" => {
+            let mf = get_param("monthFolder");
+            handle_create_month_category(&mf)
+        }
+        "detectMonthFolderFormat" => {
+            let pat = detect_month_folder_pattern_from_www();
+            let preview = render_month_folder_pattern(&pat);
+            json!({
+                "status": "success",
+                "pattern": pat,
+                "preview": preview
+            })
+        }
         "openProject" => {
             let path = get_param("path");
             let app_type = get_param("type");
             handle_open_project(&path, &app_type)
         }
-        "clearProjectCache" | "fmClearCompiledCache" => handle_clear_project_cache(&project, &category),
+        "clearProjectCache" => handle_clear_project_cache(&project, &category),
+        "fmClearCompiledCache" => {
+            let env = get_param("env");
+            let cat_opt = if category.trim().is_empty() { None } else { Some(category.as_str()) };
+            match find_project(&project, cat_opt) {
+                Some(proj) => clear_compiled_cache_both(&proj, &env),
+                None => json!({ "status": "error", "message": "Dự án không tồn tại" }),
+            }
+        }
         "autoLoginAdmin" => {
             let env = get_param("env");
             handle_auto_login_admin(&project, &category, &env)
@@ -11924,8 +13641,18 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
             json!({ "status": "success", "message": "Đã đồng bộ các file đã chọn thành công!" })
         }
         "fmSyncCenterExecuteDb" => {
-            add_project_history(&project, &category, "Sync Database", "Đồng bộ Database thành công");
-            json!({ "status": "success", "message": "Đã đồng bộ Database thành công!" })
+            let env = get_param("env");
+            let direction = get_param("direction");
+            let queries: Vec<String> = body_obj
+                .get("queries")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            handle_fm_sync_center_execute_db(&project, &category, &env, &direction, queries)
         }
         "testDemoConnection" => handle_test_demo_connection(&body_obj),
         "checkCategoryDeployStatus" => handle_check_category_deploy_status(&category, &project),
@@ -12554,5 +14281,189 @@ mod media_pipeline_tests {
         assert_eq!(tall_fav.get_pixel(50, 50)[3], 255);
 
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_sql_schema_compare_rules() {
+        let mk_col = |name: &str, col_type: &str, null_str: &str, def: Option<&str>, extra: &str| {
+            (
+                name.to_string(),
+                DbColumnDef {
+                    field: name.to_string(),
+                    col_type: col_type.to_string(),
+                    collation: Some("utf8mb4_unicode_ci".to_string()),
+                    null_str: null_str.to_string(),
+                    key: String::new(),
+                    default_val: def.map(|s| s.to_string()),
+                    extra: extra.to_string(),
+                    comment: String::new(),
+                },
+            )
+        };
+
+        let src = vec![
+            (
+                "table_new_latin".to_string(),
+                DbTableSchema {
+                    create_sql: "CREATE TABLE `table_new_latin` (`id` int(11) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci".to_string(),
+                    columns: vec![mk_col("id", "int(11)", "NO", None, "auto_increment")],
+                },
+            ),
+            (
+                "table_products".to_string(),
+                DbTableSchema {
+                    create_sql: String::new(),
+                    columns: vec![
+                        mk_col("id", "int(11)", "NO", None, "auto_increment"),
+                        mk_col("name", "varchar(255)", "NO", Some(""), ""),
+                        mk_col("note", "mediumtext", "YES", None, ""),
+                        mk_col("status", "tinyint(1)", "NO", Some("1"), ""),
+                        mk_col("extra_col", "varchar(100)", "YES", None, ""),
+                    ],
+                },
+            ),
+        ];
+
+        let tgt = vec![(
+            "table_products".to_string(),
+            DbTableSchema {
+                create_sql: String::new(),
+                columns: vec![
+                    mk_col("id", "int", "NO", None, "auto_increment"),
+                    mk_col("name", "varchar(100)", "NO", Some(""), ""),
+                    mk_col("note", "text", "YES", None, ""),
+                    mk_col("status", "tinyint", "NO", Some("1"), ""),
+                ],
+            },
+        )];
+
+        let diff = compare_database_schemas(&src, &tgt, "Local", "Demo");
+        let tbl_diff = diff
+            .iter()
+            .find(|v| v.get("type").and_then(|s| s.as_str()) == Some("new_table"))
+            .expect("new_table expected");
+        let tbl_sql = tbl_diff.get("sql").and_then(|s| s.as_str()).unwrap();
+        assert!(tbl_sql.starts_with("CREATE TABLE IF NOT EXISTS "));
+        assert!(tbl_sql.contains("CHARSET=utf8mb4"));
+        assert!(tbl_sql.contains("COLLATE=utf8mb4_unicode_ci"));
+        assert!(!tbl_sql.contains("latin1"));
+
+        let mods: Vec<&Value> = diff
+            .iter()
+            .filter(|v| v.get("type").and_then(|s| s.as_str()) == Some("modify_column"))
+            .collect();
+        assert_eq!(mods.len(), 1, "only varchar(100)->varchar(255) should trigger modify_column: {:?}", mods);
+        assert_eq!(mods[0].get("column").and_then(|s| s.as_str()), Some("name"));
+        let mod_sql = mods[0].get("sql").and_then(|s| s.as_str()).unwrap();
+        assert!(mod_sql.contains("MODIFY COLUMN `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT ''"));
+
+        let adds: Vec<&Value> = diff
+            .iter()
+            .filter(|v| v.get("type").and_then(|s| s.as_str()) == Some("new_column"))
+            .collect();
+        assert_eq!(adds.len(), 1);
+        let add_sql = adds[0].get("sql").and_then(|s| s.as_str()).unwrap();
+        assert!(add_sql.contains("ADD COLUMN `extra_col` varchar(100)"));
+        assert!(add_sql.ends_with("AFTER `status`;"));
+    }
+
+    #[test]
+    fn test_fast_sync_exclusions_and_parallel_collector() {
+        let dummy = Path::new("dummy.php");
+        assert!(is_sync_path_excluded(".git/HEAD", false, dummy));
+        assert!(is_sync_path_excluded("thumbs/100x100/a.jpg", false, dummy));
+        assert!(is_sync_path_excluded("sources/backup_2025/index.php", false, dummy));
+        assert!(is_sync_path_excluded("cleardata/test.php", false, dummy));
+        assert!(!is_sync_path_excluded("cleardata/test.php", true, dummy));
+        assert!(!is_sync_path_excluded("templates/folder/holder.php", false, dummy));
+
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "rbw_fast_sync_test_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(1)
+        ));
+        let _ = fs::create_dir_all(tmp_dir.join("src/controllers"));
+        let _ = fs::create_dir_all(tmp_dir.join(".git"));
+        let _ = fs::create_dir_all(tmp_dir.join("backup_2025"));
+
+        // Create 40 small valid files so both <32 and >=32 parallel worker paths stay verified
+        for i in 0..40 {
+            let p = tmp_dir.join("src/controllers").join(format!("c_{}.php", i));
+            fs::write(&p, format!("<?php echo {};", i)).unwrap();
+        }
+        fs::write(tmp_dir.join(".git/HEAD"), "ref: refs/heads/main").unwrap();
+        fs::write(tmp_dir.join("backup_2025/dump.php"), "<?php").unwrap();
+
+        let collected = collect_local_sync_files(&tmp_dir, false);
+        assert_eq!(collected.len(), 40);
+        let sample = collected.get("src/controllers/c_0.php").expect("c_0.php must be collected");
+        let expected_bytes = b"<?php echo 0;";
+        assert_eq!(sample.0, expected_bytes.len() as u64);
+        assert_eq!(sample.2, format!("{:x}", md5::compute(expected_bytes)));
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_month_folder_pattern_detection() {
+        assert_eq!(
+            match_month_folder_pattern("2026_11"),
+            Some((2026, 11, "{YYYY}_{MM}".to_string()))
+        );
+        assert_eq!(
+            match_month_folder_pattern("thang11-2026"),
+            Some((2026, 11, "thang{MM}-{YYYY}".to_string()))
+        );
+        assert_eq!(
+            match_month_folder_pattern("2026/thang09"),
+            Some((2026, 9, "{YYYY}/thang{MM}".to_string()))
+        );
+        assert_eq!(
+            match_month_folder_pattern("2026/26t09"),
+            Some((2026, 9, "{YYYY}/{YY}t{MM}".to_string()))
+        );
+        assert_eq!(
+            match_month_folder_pattern("thang9-2026"),
+            Some((2026, 9, "thang{M}-{YYYY}".to_string()))
+        );
+    }
+
+    #[test]
+    fn test_copy_dir_fast_and_parallel_fallback() {
+        let base = std::env::temp_dir().join(format!(
+            "rbw_copy_fast_test_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(1)
+        ));
+        let src = base.join("src_tpl");
+        let dst_fast = base.join("dst_fast");
+        let dst_fb = base.join("dst_fb");
+
+        let _ = fs::create_dir_all(src.join("vendor/pkg/nested"));
+        for i in 0..50 {
+            let p = src.join("vendor/pkg/nested").join(format!("file_{}.php", i));
+            fs::write(&p, format!("<?php return {};", i)).unwrap();
+        }
+        fs::write(src.join(".env"), "APP_URL=http://localhost\n").unwrap();
+
+        copy_dir_fast(&src, &dst_fast).expect("copy_dir_fast failed");
+        copy_dir_recursive_fallback(&src, &dst_fb).expect("copy_dir_recursive_fallback failed");
+
+        for dst in [&dst_fast, &dst_fb] {
+            assert_eq!(
+                fs::read_to_string(dst.join(".env")).unwrap(),
+                "APP_URL=http://localhost\n"
+            );
+            for i in 0..50 {
+                let p = dst.join("vendor/pkg/nested").join(format!("file_{}.php", i));
+                assert_eq!(fs::read_to_string(&p).unwrap(), format!("<?php return {};", i));
+            }
+        }
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
