@@ -523,6 +523,9 @@ const App = {
 			}
 
 			if (data.status === "success") {
+				if (data.system_php) {
+					this.updateSystemPhpHeaderBadge(data.system_php);
+				}
 				if (typeof data.low_spec_mode === "boolean") {
 					this.setLowSpecMode(data.low_spec_mode);
 				}
@@ -2585,6 +2588,12 @@ const App = {
 
 			if (res.status === "success") {
 				UI.updateDeployStatus("Đã xóa Bridge!", 100, res.message);
+				if (typeof FileManager !== "undefined") {
+					FileManager.treeCache = {};
+					if (document.getElementById("fm-tree-children-root")) {
+						FileManager.loadTree(true);
+					}
+				}
 				document.getElementById("deploy-footer").style.display = "flex";
 			} else {
 				UI.updateDeployStatus(
@@ -2829,6 +2838,119 @@ const App = {
 			{ projectName, sourceKey },
 			"Khởi tạo đúc dự án từ source gốc...",
 		);
+	},
+
+	updateSystemPhpHeaderBadge(sysPhp) {
+		const badge = document.getElementById("system-php-header-badge");
+		const textEl = document.getElementById("system-php-header-text");
+		if (!badge || !textEl || !sysPhp) return;
+
+		const raw = String(sysPhp).trim();
+		const m = raw.match(/(\d+\.\d+)/);
+		const shortVer = m ? m[1] : raw.replace(/^php-?/i, "");
+		textEl.innerText = `PHP ${shortVer}`;
+		badge.title = `Phiên bản PHP máy chủ hệ thống RBWStack (${raw})`;
+
+		badge.classList.remove("php-v84", "php-v83", "php-v74", "php-v8x");
+		const vNum = parseFloat(shortVer);
+		if (!isNaN(vNum)) {
+			if (vNum >= 8.4) badge.classList.add("php-v84");
+			else if (vNum >= 8.3) badge.classList.add("php-v83");
+			else if (vNum < 8.0) badge.classList.add("php-v74");
+			else badge.classList.add("php-v8x");
+		}
+	},
+
+	async showLocalPhpModal(name, category) {
+		document.getElementById("lpp-project-name").value = name;
+		document.getElementById("lpp-project-category").value = category || "";
+		const labelEl = document.getElementById("lpp-project-label");
+		if (labelEl) labelEl.innerText = name;
+
+		const selectEl = document.getElementById("lpp-php-version");
+		const btn = document.getElementById("lpp-submit-btn");
+		selectEl.innerHTML =
+			'<option value="">⏳ Đang tải phiên bản PHP đã cài...</option>';
+		selectEl.disabled = true;
+		if (btn) btn.disabled = true;
+
+		UI.showModal("local-php-modal");
+
+		try {
+			const res = await (
+				await fetch("api.php?action=getAvailablePhpVersions", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ name, category: category || "" }),
+				})
+			).json();
+
+			if (
+				res.status === "success" &&
+				res.data &&
+				Array.isArray(res.data.versions)
+			) {
+				const { versions, current, is_custom, system } = res.data;
+				const formatPhpLabel = (v) => {
+					const m = String(v).match(/(\d+\.\d+(?:\.\d+)?)/);
+					return m ? `PHP ${m[1]} (${v})` : v;
+				};
+				let html = `<option value="inherit" ${!is_custom ? "selected" : ""}>Mặc định hệ thống — ${formatPhpLabel(system || "Hệ thống")}</option>`;
+				versions.forEach((v) => {
+					const selected = is_custom && v === current ? "selected" : "";
+					html += `<option value="${v}" ${selected}>${formatPhpLabel(v)}</option>`;
+				});
+				selectEl.innerHTML = html;
+				selectEl.disabled = false;
+				if (btn) btn.disabled = false;
+			} else {
+				selectEl.innerHTML =
+					'<option value="">❌ Không tìm thấy phiên bản PHP nào</option>';
+			}
+		} catch (e) {
+			selectEl.innerHTML = `<option value="">❌ Lỗi: ${e.message}</option>`;
+		}
+	},
+
+	async executeLocalPhpSwitch() {
+		const name = document.getElementById("lpp-project-name").value;
+		const category = document.getElementById("lpp-project-category").value;
+		const version = document.getElementById("lpp-php-version").value;
+		const btn = document.getElementById("lpp-submit-btn");
+		if (!name || !version) return;
+
+		const origHtml = btn.innerHTML;
+		btn.disabled = true;
+		btn.innerHTML = "⏳ Đang áp dụng...";
+
+		try {
+			const res = await (
+				await fetch("api.php?action=changePhpVersion", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ name, category, version }),
+				})
+			).json();
+
+			if (res.status === "success") {
+				UI.hideModal("local-php-modal");
+				UI.showToast(
+					res.message || "Đã đổi nóng phiên bản PHP thành công!",
+					"success",
+				);
+				await this.loadProjects(this.currentCategory);
+			} else {
+				UI.showToast(
+					res.message || "Không thể đổi phiên bản PHP",
+					"error",
+				);
+			}
+		} catch (e) {
+			UI.showToast("Lỗi kết nối: " + e.message, "error");
+		} finally {
+			btn.disabled = false;
+			btn.innerHTML = origHtml;
+		}
 	},
 
 	async showChangePhpVersionModal(name, category) {

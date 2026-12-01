@@ -68,7 +68,7 @@
                     <!-- SYSTEM PHP BADGE (Always visible on header) -->
                     <div class="system-php-header-badge php-v84" id="system-php-header-badge" title="Phiên bản PHP máy chủ hệ thống RBWStack">
                         <span class="system-php-header-dot"></span>
-                        <span id="system-php-header-text">PHP 8.5</span>
+                        <span id="system-php-header-text">PHP --</span>
                     </div>
 
                     <span class="badge-php" id="detail-project-php" style="display:none; margin-right: 6px"></span>
@@ -2039,6 +2039,40 @@ Pass: password123..." style="height:200px"></textarea>
                 <div class="modal-footer-actions">
                     <button type="button" class="btn btn-ghost" onclick="UI.hideModal('change-php-modal')">Hủy</button>
                     <button type="submit" class="btn btn-primary" id="cpp-submit-btn" style="display:inline-flex;align-items:center;gap:6px"><i data-fi="rocket" data-size="14"></i> Xác nhận thay đổi</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Local PHP Hot-Switch Modal (RBWStack) -->
+    <div id="local-php-modal" class="modal-overlay">
+        <div class="modal" style="max-width: 450px">
+            <div class="modal-header-flex">
+                <h2>Đổi nóng PHP Local (RBWStack)</h2>
+                <button class="btn btn-close-circle" onclick="UI.hideModal('local-php-modal')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M18 6L6 18M6 6l12 12" />
+                    </svg></button>
+            </div>
+            <form id="local-php-form" onsubmit="event.preventDefault(); App.executeLocalPhpSwitch();">
+                <input type="hidden" id="lpp-project-name">
+                <input type="hidden" id="lpp-project-category">
+                <div style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 14px;">
+                    Dự án: <strong id="lpp-project-label" style="color: var(--text-primary);"></strong>
+                </div>
+                <div class="form-group" style="margin-bottom: 18px">
+                    <label>Chọn phiên bản PHP chạy riêng cho dự án</label>
+                    <select id="lpp-php-version" class="form-control" style="width: 100%; height: 45px; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px">
+                        <option value="">⏳ Đang tải danh sách PHP...</option>
+                    </select>
+                </div>
+                <div style="background:rgba(16, 185, 129, 0.1); padding:13px 15px; border-radius:10px; border:1px solid rgba(16, 185, 129, 0.25); margin-bottom:20px">
+                    <p style="color:#34d399; font-size:0.75rem; margin:0; display:flex; align-items:flex-start; gap:6px">
+                        <i data-fi="alert" data-size="14"></i> <span><strong>Đổi nóng tức thì:</strong> RBWStack sẽ cập nhật VirtualHost, khởi động phiên bản PHP tương ứng và reload Web Server cho riêng dự án này mà không ảnh hưởng các dự án khác.</span>
+                    </p>
+                </div>
+                <div class="modal-footer-actions">
+                    <button type="button" class="btn btn-ghost" onclick="UI.hideModal('local-php-modal')">Hủy</button>
+                    <button type="submit" class="btn btn-primary" id="lpp-submit-btn" style="display:inline-flex;align-items:center;gap:6px"><i data-fi="rocket" data-size="14"></i> Áp dụng ngay</button>
                 </div>
             </form>
         </div>

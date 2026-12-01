@@ -610,12 +610,15 @@ header {
     display: flex;
     align-items: center;
     gap: 16px;
+    flex: 1;
+    min-width: 0;
 }
 
 .header-right {
     display: flex;
     align-items: center;
     gap: 12px;
+    flex-shrink: 0;
 }
 
 .flex-center-gap {
@@ -6817,11 +6820,18 @@ input:checked+.sb-slider:before {
 }
 
 /* ===== RESPONSIVE & COMPACT TOP NAVBAR HEADER ===== */
+#project-detail-header {
+    flex: 1;
+    min-width: 0;
+}
+
 .detail-title {
-    max-width: 320px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: none;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    word-break: break-word;
+    line-height: 1.25;
 }
 
 .theme-toggle-btn {
@@ -6856,10 +6866,6 @@ input:checked+.sb-slider:before {
     .btn-header-refresh {
         padding: 0 11px;
     }
-
-    .detail-title {
-        max-width: 260px;
-    }
 }
 
 @media (max-width:1250px) {
@@ -6879,10 +6885,6 @@ input:checked+.sb-slider:before {
         padding: 0 11px;
     }
 
-    .detail-title {
-        max-width: 200px;
-    }
-
     .header-right {
         gap: 7px;
     }
@@ -6894,7 +6896,6 @@ input:checked+.sb-slider:before {
     }
 
     .detail-title {
-        max-width: 150px;
         font-size: 1rem !important;
     }
 

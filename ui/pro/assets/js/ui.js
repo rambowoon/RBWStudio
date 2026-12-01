@@ -275,8 +275,8 @@ const UI = {
 					? p.php_version.replace(/^php-?/i, "PHP ")
 					: "PHP");
 			const phpTitle = isCustomPhp
-				? `Phiên bản PHP riêng: ${p.php_version} (Cấu hình riêng trong sites.json)`
-				: `Phiên bản PHP mặc định hệ thống: ${p.php_version || "Hệ thống"}`;
+				? `Phiên bản PHP riêng: ${p.php_version} (Click để đổi nóng PHP)`
+				: `Phiên bản PHP mặc định hệ thống: ${p.php_version || "Hệ thống"} (Click để đổi nóng PHP)`;
 
 			// Phân loại màu theo phiên bản: >= 8.4 (php-v84), 8.3 (php-v83), 7.4 / < 8.0 (php-v74)
 			const vNum = parseFloat(
@@ -291,7 +291,9 @@ const UI = {
 			}
 
 			const customClass = isCustomPhp ? "is-custom" : "";
-			const phpBadge = `<span class="badge-php ${vClass} ${customClass}" title="${phpTitle}">${isCustomPhp ? '<span class="badge-php-dot"></span>' : ""}${phpDisplay}</span>`;
+			const safePhpName = String(p.name || "").replace(/'/g, "\\'");
+			const safePhpCat = String(category || "").replace(/'/g, "\\'");
+			const phpBadge = `<span class="badge-php ${vClass} ${customClass}" style="cursor: pointer;" title="${phpTitle}" onclick="event.stopPropagation(); App.showLocalPhpModal('${safePhpName}', '${safePhpCat}')">${isCustomPhp ? '<span class="badge-php-dot"></span>' : ""}${phpDisplay}</span>`;
 
 			// Badge Deadline & Design từ Nasani Project Management
 			let deadlineRowHtml =

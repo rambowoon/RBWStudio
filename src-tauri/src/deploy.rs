@@ -220,7 +220,7 @@ pub fn run_deploy_demo(
 
         // 4. Generate bridge.php and upload via FTP
         let bridge_path = tmp_dir.join("bridge.php");
-        let bridge_code = generate_bridge_php(&init.target_db_name, &demo_cfg.da_user, &demo_cfg.ftp_pass);
+        let bridge_code = crate::bridge_security::render_secure_lite_deploy_bridge_php(&init.target_db_name, &demo_cfg.ftp_pass);
         let _ = fs::write(&bridge_path, bridge_code);
 
         emit_log(&app, "☁️ Đang tải gói dữ liệu lên Hosting qua FTP...", 75, false, false);
@@ -237,12 +237,17 @@ pub fn run_deploy_demo(
         emit_log(&app, "⚙️ Đang kích hoạt giải nén & nạp Database trên Server...", 90, false, false);
         let action = if db_only { "deployDb" } else { "deploy" };
         let trigger_url = format!("{}bridge.php?action={}", init.target_url, action);
+        let bridge_secret = crate::bridge_security::get_or_create_bridge_secret();
         if let Ok(client) = reqwest::blocking::Client::builder()
             .danger_accept_invalid_certs(true)
             .timeout(std::time::Duration::from_secs(60))
             .build()
         {
-            match client.get(&trigger_url).send() {
+            match client
+                .get(&trigger_url)
+                .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &bridge_secret)
+                .send()
+            {
                 Ok(resp) => {
                     let body = resp.text().unwrap_or_default();
                     emit_log(&app, &format!("📡 Phản hồi từ Server: {}", body.trim()), 95, false, false);
@@ -260,7 +265,10 @@ pub fn run_deploy_demo(
             .timeout(std::time::Duration::from_secs(10))
             .build()
         {
-            let _ = client.get(&clean_url).send();
+            let _ = client
+                .get(&clean_url)
+                .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &bridge_secret)
+                .send();
         }
 
         let mut status_map = config::load_string_map("demo_deploy_status.json");
@@ -349,17 +357,21 @@ pub fn delete_demo_project(app: AppHandle, site_name: String) {
         let tmp_dir = config::get_base_dir().join("tmp/deploy_work");
         let _ = fs::create_dir_all(&tmp_dir);
         let bridge_path = tmp_dir.join("bridge.php");
-        let bridge_code = generate_bridge_php(&init.target_db_name, &demo_cfg.da_user, &demo_cfg.ftp_pass);
+        let bridge_code = crate::bridge_security::render_secure_lite_deploy_bridge_php(&init.target_db_name, &demo_cfg.ftp_pass);
         let _ = fs::write(&bridge_path, bridge_code);
 
         if let Ok(_) = ftp_upload_file(&demo_cfg, &site_name, &bridge_path, "bridge.php") {
             let url = format!("{}bridge.php?action=destroyAll", init.target_url);
+            let bridge_secret = crate::bridge_security::get_or_create_bridge_secret();
             if let Ok(client) = reqwest::blocking::Client::builder()
                 .danger_accept_invalid_certs(true)
                 .timeout(std::time::Duration::from_secs(25))
                 .build()
             {
-                let _ = client.get(&url).send();
+                let _ = client
+                    .get(&url)
+                    .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &bridge_secret)
+                    .send();
             }
         }
 
@@ -614,64 +626,4 @@ pub fn ftp_upload_file(
     Ok(())
 }
 
-fn generate_bridge_php(db_name: &str, _da_user: &str, db_pass: &str) -> String {
-    format!(
-        r#"<?php
-error_reporting(0);
-set_time_limit(300);
-$action = $_GET['action'] ?? 'deploy';
-$dbHost = 'localhost';
-$dbName = '{db_name}';
-$dbUser = '{db_name}';
-$dbPass = '{db_pass}';
-
-if ($action === 'deploy' && file_exists('payload.zip')) {{
-    $zip = new ZipArchive();
-    if ($zip->open('payload.zip') === TRUE) {{
-        $zip->extractTo(__DIR__);
-        $zip->close();
-        @unlink('payload.zip');
-        echo "Unzipped OK. ";
-    }}
-}}
-
-if (($action === 'deploy' || $action === 'deployDb') && file_exists('database.sql')) {{
-    if ($action === 'deployDb' && file_exists('payload.zip')) {{
-        $zip = new ZipArchive();
-        if ($zip->open('payload.zip') === TRUE) {{
-            $zip->extractTo(__DIR__);
-            $zip->close();
-            @unlink('payload.zip');
-        }}
-    }}
-    $mysqli = @new mysqli($dbHost, $dbUser, $dbPass, $dbName);
-    if (!$mysqli->connect_errno) {{
-        $mysqli->set_charset("utf8mb4");
-        $sql = file_get_contents('database.sql');
-        $mysqli->multi_query($sql);
-        do {{
-            if ($res = $mysqli->store_result()) {{ $res->free(); }}
-        }} while ($mysqli->more_results() && $mysqli->next_result());
-        $mysqli->close();
-        @unlink('database.sql');
-        echo "DB Imported OK.";
-    }} else {{
-        echo "DB Connect Error: " . $mysqli->connect_error;
-    }}
-}}
-
-if ($action === 'cleanup') {{
-    @unlink('payload.zip');
-    @unlink('database.sql');
-    @unlink(__FILE__);
-    echo "Cleaned.";
-}}
-
-if ($action === 'destroyAll') {{
-    @unlink(__FILE__);
-    echo "Removed.";
-}}
-"#
-    )
-}
 

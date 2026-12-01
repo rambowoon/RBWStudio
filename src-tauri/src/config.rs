@@ -146,10 +146,6 @@ pub fn get_data_file_path(filename: &str) -> PathBuf {
 
 const EMBEDDED_ASSETS: &[(&str, &[u8])] = &[
     (
-        "config/rbwmanager/bridge.php",
-        include_bytes!("../../config/rbwmanager/bridge.php"),
-    ),
-    (
         "config/rbwmanager/rbw_autologin.template.php",
         include_bytes!("../../config/rbwmanager/rbw_autologin.template.php"),
     ),
@@ -226,6 +222,8 @@ pub fn ensure_directories() {
             let _ = fs::write(&dest, bytes);
         }
     }
+
+    crate::bridge_security::sync_protected_bridge_files_on_disk();
 }
 
 pub fn sync_embedded_extension_assets() -> Result<usize, String> {

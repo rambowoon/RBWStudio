@@ -613,7 +613,15 @@ async function loadProSettingsToForm() {
       if (document.getElementById("cfgEditorPath")) document.getElementById("cfgEditorPath").value = cfg.editor_path || "";
       if (document.getElementById("cfgFontSourcePath")) document.getElementById("cfgFontSourcePath").value = cfg.font_source_path || appState.demoConfig?.FontFolderPath || "";
       if (document.getElementById("cfgImagesPoolPath")) document.getElementById("cfgImagesPoolPath").value = cfg.images_pool_path || "";
-      if (document.getElementById("cfgMonthFolderFormat")) document.getElementById("cfgMonthFolderFormat").value = cfg.month_folder_format || "YYYY_MM";
+      if (document.getElementById("cfgMonthFolderFormat")) {
+        document.getElementById("cfgMonthFolderFormat").value = cfg.month_folder_format || "YYYY_MM";
+      }
+      if (document.getElementById("cfgMonthFolderCustom")) {
+        document.getElementById("cfgMonthFolderCustom").value = cfg.month_folder_custom_pattern || "thang{MM}-{YYYY}";
+      }
+      if (typeof updateMainMonthFolderFormatUi === "function") {
+        updateMainMonthFolderFormatUi();
+      }
       if (document.getElementById("cfgGeminiKey")) document.getElementById("cfgGeminiKey").value = cfg.gemini_api_key || cfg.gemini_key || "";
 
       // Card 2: Demo Servers
@@ -1033,6 +1041,60 @@ function renderDemoServersSettingsList() {
   });
 }
 
+function formatMainMonthFolderPreview(patternOrPreset) {
+  const now = new Date();
+  const year = now.getFullYear();
+  const mRaw = now.getMonth() + 1;
+  const month = String(mRaw).padStart(2, "0");
+  const shortYear = String(year).slice(-2);
+  let pat = String(patternOrPreset || "YYYY_MM").trim();
+  if (pat === "YYYY_MM" || !pat) pat = "{YYYY}_{MM}";
+  else if (pat === "YYYY/thangMM") pat = "{YYYY}/thang{MM}";
+  else if (pat === "thangMM") pat = "thang{MM}";
+  else if (pat === "thangMM-YYYY") pat = "thang{MM}-{YYYY}";
+  else if (pat === "YYYY/YYtMM") pat = "{YYYY}/{YY}t{MM}";
+  return pat
+    .replace(/\{YYYY\}/g, String(year))
+    .replace(/\{YY\}/g, shortYear)
+    .replace(/\{MM\}/g, month)
+    .replace(/\{M\}/g, String(mRaw));
+}
+
+async function updateMainMonthFolderFormatUi() {
+  const sel = document.getElementById("cfgMonthFolderFormat");
+  const wrap = document.getElementById("cfgMonthFolderCustomWrap");
+  const customInp = document.getElementById("cfgMonthFolderCustom");
+  const prevEl = document.getElementById("cfgMonthFolderPreview");
+  if (!sel) return;
+  const fmt = sel.value || "YYYY_MM";
+  if (wrap) wrap.style.display = fmt === "custom" ? "block" : "none";
+  if (!prevEl) return;
+  if (fmt === "auto") {
+    prevEl.textContent = "Đang nhận diện định dạng từ thư mục www/...";
+    try {
+      const res = await tauriInvoke("rbw_pro_dispatch", {
+        req: {
+          endpoint: "api.php",
+          method: "GET",
+          query: { action: "detectMonthFolderFormat" },
+          bodyType: "none",
+          body: null,
+        },
+      });
+      const pat = (res && res.pattern) || "{YYYY}_{MM}";
+      const ex = (res && res.preview) || formatMainMonthFolderPreview(pat);
+      prevEl.innerHTML = `Nhận diện mẫu: <code>${pat}</code> → Tháng hiện tại: <strong>${ex}</strong>`;
+    } catch (_) {
+      prevEl.textContent = `Tháng hiện tại sẽ tạo: ${formatMainMonthFolderPreview("YYYY_MM")}`;
+    }
+  } else if (fmt === "custom") {
+    const pat = (customInp ? customInp.value.trim() : "") || "{YYYY}_{MM}";
+    prevEl.innerHTML = `Tháng hiện tại sẽ tạo: <strong>${formatMainMonthFolderPreview(pat)}</strong>`;
+  } else {
+    prevEl.innerHTML = `Tháng hiện tại sẽ tạo: <strong>${formatMainMonthFolderPreview(fmt)}</strong>`;
+  }
+}
+
 function bindGeneralEvents() {
   // Add Demo Server Button
   document.getElementById("btnAddDemoServer")?.addEventListener("click", () => {
@@ -1107,6 +1169,13 @@ function bindGeneralEvents() {
     e.target.value = parts.join("+");
   });
 
+  document.getElementById("cfgMonthFolderFormat")?.addEventListener("change", () => {
+    updateMainMonthFolderFormatUi();
+  });
+  document.getElementById("cfgMonthFolderCustom")?.addEventListener("input", () => {
+    updateMainMonthFolderFormatUi();
+  });
+
   // Save General & RBW Pro Settings
   document.getElementById("btnSaveGeneral")?.addEventListener("click", async () => {
     const newSettings = {
@@ -1173,6 +1242,7 @@ function bindGeneralEvents() {
       font_source_path: document.getElementById("cfgFontSourcePath")?.value.trim() || "",
       images_pool_path: document.getElementById("cfgImagesPoolPath")?.value.trim() || "",
       month_folder_format: document.getElementById("cfgMonthFolderFormat")?.value || "YYYY_MM",
+      month_folder_custom_pattern: document.getElementById("cfgMonthFolderCustom")?.value.trim() || "",
       gemini_api_key: document.getElementById("cfgGeminiKey")?.value.trim() || "",
       gemini_key: document.getElementById("cfgGeminiKey")?.value.trim() || "",
     };

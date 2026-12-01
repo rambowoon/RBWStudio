@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bridge_security;
 mod color_picker;
 mod config;
 mod db;

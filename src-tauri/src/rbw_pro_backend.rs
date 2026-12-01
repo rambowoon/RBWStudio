@@ -2464,7 +2464,291 @@ pub fn get_fonts_db_path() -> PathBuf {
     get_manager_data_root().join("data").join("fonts_db.json")
 }
 
+fn resolve_font_source_dir() -> Option<PathBuf> {
+    let settings = get_settings_data();
+    let legacy_cfg = read_legacy_demo_config();
+    let raw = get_setting_str_with_fallback(&settings, "font_source_path", legacy_cfg.as_ref());
+    let trimmed = raw.trim();
+    if !trimmed.is_empty() {
+        let p = PathBuf::from(trimmed);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    let fallback = get_www_base_dir().join("fonts");
+    if fallback.is_dir() {
+        return Some(fallback);
+    }
+    None
+}
+
+fn remove_vietnamese_diacritics(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' => 'a',
+            'Á' | 'À' | 'Ả' | 'Ã' | 'Ạ' | 'Ă' | 'Ắ' | 'Ằ' | 'Ẳ' | 'Ẵ' | 'Ặ' | 'Â' | 'Ấ' | 'Ầ' | 'Ẩ' | 'Ẫ' | 'Ậ' => 'A',
+            'đ' => 'd',
+            'Đ' => 'D',
+            'é' | 'è' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => 'e',
+            'É' | 'È' | 'Ẻ' | 'Ẽ' | 'Ẹ' | 'Ê' | 'Ế' | 'Ề' | 'Ể' | 'Ễ' | 'Ệ' => 'E',
+            'í' | 'ì' | 'ỉ' | 'ĩ' | 'ị' => 'i',
+            'Í' | 'Ì' | 'Ỉ' | 'Ĩ' | 'Ị' => 'I',
+            'ó' | 'ò' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => 'o',
+            'Ó' | 'Ò' | 'Ỏ' | 'Õ' | 'Ọ' | 'Ô' | 'Ố' | 'Ồ' | 'Ổ' | 'Ỗ' | 'Ộ' | 'Ơ' | 'Ớ' | 'Ờ' | 'Ở' | 'Ỡ' | 'Ợ' => 'O',
+            'ú' | 'ù' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => 'u',
+            'Ú' | 'Ù' | 'Ủ' | 'Ũ' | 'Ụ' | 'Ư' | 'Ứ' | 'Ừ' | 'Ử' | 'Ữ' | 'Ự' => 'U',
+            'ý' | 'ỳ' | 'ỷ' | 'ỹ' | 'ỵ' => 'y',
+            'Ý' | 'Ỳ' | 'Ỷ' | 'Ỹ' | 'Ỵ' => 'Y',
+            other => other,
+        })
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_lowercase()
+}
+
+fn parse_font_filename(stem: &str) -> (String, String, String) {
+    let lower = stem.to_lowercase();
+    let weight = if lower.contains("thin") || lower.contains("100") {
+        "100"
+    } else if lower.contains("extralight") || lower.contains("200") {
+        "200"
+    } else if lower.contains("light") || lower.contains("300") {
+        "300"
+    } else if lower.contains("medium") || lower.contains("500") {
+        "500"
+    } else if lower.contains("semibold") || lower.contains("demibold") || lower.contains("600") {
+        "600"
+    } else if lower.contains("extrabold") || lower.contains("800") || lower.contains("heavy") {
+        "800"
+    } else if lower.contains("bold") || lower.contains("700") {
+        "700"
+    } else if lower.contains("black") || lower.contains("900") {
+        "900"
+    } else {
+        "400"
+    };
+    let style = if lower.contains("italic") { "italic" } else { "normal" };
+    let re_strip = Regex::new(
+        r"(?i)[-_]?\b(extrabold|800|semibold|demibold|600|bold|700|extralight|200|light|300|thin|100|medium|500|black|heavy|900|regular|italic|normal|it|rg)\b",
+    )
+    .unwrap();
+    let cleaned = re_strip.replace_all(stem, "").to_string();
+    let trimmed = cleaned.trim_matches(|c: char| c == '-' || c == '_' || c.is_whitespace()).to_string();
+    let fam = if trimmed.is_empty() { stem.to_string() } else { trimmed };
+    (fam, weight.to_string(), style.to_string())
+}
+
+struct FontGroupEntry {
+    id: String,
+    family: String,
+    variants: Vec<String>,
+    convert_variants: Vec<Value>,
+    file_map: Map<String, Value>,
+}
+
+fn add_font_file_to_group(
+    groups: &mut std::collections::BTreeMap<String, FontGroupEntry>,
+    parent_folder: &str,
+    file_name: &str,
+    rel_path: &str,
+) {
+    let p = Path::new(file_name);
+    let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+    let is_woff = ext == "woff" || ext == "woff2";
+    let is_convert = ext == "otf" || ext == "ttf";
+    if !is_woff && !is_convert {
+        return;
+    }
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or(file_name);
+    let (family_prefix, weight, style) = parse_font_filename(stem);
+    let v_key = if style == "italic" {
+        format!("{}i", weight)
+    } else {
+        weight
+    };
+    let font_id = if parent_folder.is_empty() || parent_folder == "." {
+        family_prefix
+    } else {
+        format!("{}/{}", parent_folder, family_prefix)
+    };
+    let display_family = font_id.replace('/', " > ").replace(['-', '_'], " ");
+
+    let entry = groups.entry(font_id.clone()).or_insert_with(|| FontGroupEntry {
+        id: font_id,
+        family: display_family,
+        variants: Vec::new(),
+        convert_variants: Vec::new(),
+        file_map: Map::new(),
+    });
+
+    if is_woff {
+        if !entry.variants.contains(&v_key) {
+            entry.variants.push(v_key.clone());
+        }
+        // Prefer woff2 over woff when both exist for same variant
+        let key_woff = format!("{}|{}", v_key, ext);
+        entry.file_map.insert(key_woff, json!(rel_path));
+        if ext == "woff2" || !entry.file_map.contains_key(&v_key) {
+            entry.file_map.insert(v_key.clone(), json!(rel_path));
+        }
+    } else {
+        let exists = entry
+            .convert_variants
+            .iter()
+            .any(|cv| cv.get("variant").and_then(|v| v.as_str()) == Some(&v_key));
+        if !exists {
+            entry.convert_variants.push(json!({
+                "variant": v_key,
+                "ext": ext,
+                "filename": stem
+            }));
+        }
+        let key_conv = format!("{}|{}", v_key, ext);
+        entry.file_map.insert(key_conv, json!(rel_path));
+    }
+}
+
+fn scan_font_source_to_groups(font_source: &Path) -> std::collections::BTreeMap<String, FontGroupEntry> {
+    let mut groups: std::collections::BTreeMap<String, FontGroupEntry> = std::collections::BTreeMap::new();
+
+    // 1. Thử đọc tree.md nếu có (nhanh hơn nhiều cho thư viện lớn)
+    let tree_file = font_source.join("tree.md");
+    if tree_file.is_file() {
+        if let Ok(content) = fs::read_to_string(&tree_file) {
+            let mut dir_stack: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
+            for raw_line in content.lines() {
+                let line = raw_line.trim_end_matches(['\r', '\n']);
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let (depth, name) = if let Some((prefix_len_chars, rest)) = {
+                    let mut chars = line.char_indices().peekable();
+                    let mut p_chars = 0usize;
+                    let mut byte_idx = 0usize;
+                    while let Some(&(idx, ch)) = chars.peek() {
+                        if matches!(ch, '│' | '├' | '└' | '─') || ch.is_whitespace() {
+                            p_chars += 1;
+                            byte_idx = idx + ch.len_utf8();
+                            chars.next();
+                        } else {
+                            break;
+                        }
+                    }
+                    if p_chars > 0 {
+                        Some((p_chars, line[byte_idx..].trim()))
+                    } else {
+                        None
+                    }
+                } {
+                    (prefix_len_chars / 4, rest)
+                } else {
+                    (0usize, line.trim())
+                };
+
+                if name.ends_with('/') {
+                    let dname = name.trim_end_matches('/').to_string();
+                    dir_stack.insert(depth, dname);
+                    dir_stack.retain(|&k, _| k <= depth);
+                } else {
+                    let rel_parts: Vec<String> = (1..depth)
+                        .filter_map(|i| dir_stack.get(&i).filter(|s| !s.is_empty()).cloned())
+                        .collect();
+                    let parent_folder = rel_parts.join("/");
+                    let rel_path = if parent_folder.is_empty() {
+                        name.to_string()
+                    } else {
+                        format!("{}/{}", parent_folder, name)
+                    };
+                    add_font_file_to_group(&mut groups, &parent_folder, name, &rel_path);
+                }
+            }
+        }
+    }
+
+    // 2. Fallback quét trực tiếp thư mục trên đĩa nếu chưa có tree.md hoặc tree.md rỗng
+    if groups.is_empty() && font_source.is_dir() {
+        let mut stack = vec![font_source.to_path_buf()];
+        while let Some(curr) = stack.pop() {
+            let Ok(entries) = fs::read_dir(&curr) else { continue };
+            for entry in entries.flatten() {
+                let ep = entry.path();
+                let Ok(ft) = entry.file_type() else { continue };
+                if ft.is_dir() {
+                    stack.push(ep);
+                } else if ft.is_file() {
+                    let fname = entry.file_name().to_string_lossy().to_string();
+                    let rel_path = ep
+                        .strip_prefix(font_source)
+                        .map(|r| r.to_string_lossy().replace('\\', "/"))
+                        .unwrap_or_else(|_| fname.clone());
+                    let parent_folder = rel_path
+                        .rsplit_once('/')
+                        .map(|(p, _)| p.to_string())
+                        .unwrap_or_default();
+                    add_font_file_to_group(&mut groups, &parent_folder, &fname, &rel_path);
+                }
+            }
+        }
+    }
+
+    groups
+}
+
+pub fn build_local_fonts_index(force_reindex: bool) -> Vec<Value> {
+    let Some(font_source) = resolve_font_source_dir() else {
+        return Vec::new();
+    };
+    let source_str = font_source.to_string_lossy().to_string();
+    let tree_mtime = file_mtime_secs(&font_source.join("tree.md"));
+
+    if !force_reindex {
+        let meta = crate::db::get_json_setting("local_fonts_source_meta").unwrap_or(Value::Null);
+        let cached_src = meta.get("source").and_then(|v| v.as_str()).unwrap_or("");
+        let cached_mtime = meta.get("tree_mtime").and_then(|v| v.as_u64()).unwrap_or(0);
+        if cached_src == source_str && (tree_mtime == 0 || tree_mtime <= cached_mtime) {
+            if let Some(val) = crate::db::get_json_setting("local_fonts_cache.json") {
+                if let Some(arr) = val.as_array() {
+                    if !arr.is_empty() {
+                        return arr.clone();
+                    }
+                }
+            }
+        }
+    }
+
+    let groups = scan_font_source_to_groups(&font_source);
+    let mut items = Vec::with_capacity(groups.len());
+    for (_, mut entry) in groups {
+        entry.variants.sort();
+        entry.convert_variants.sort_by(|a, b| {
+            let va = a.get("variant").and_then(|v| v.as_str()).unwrap_or("");
+            let vb = b.get("variant").and_then(|v| v.as_str()).unwrap_or("");
+            va.cmp(vb)
+        });
+        items.push(json!({
+            "id": entry.id,
+            "family": entry.family,
+            "category": "Local Library",
+            "source": "local",
+            "variants": entry.variants,
+            "convert_variants": entry.convert_variants,
+            "file_map": Value::Object(entry.file_map)
+        }));
+    }
+
+    let _ = crate::db::set_json_setting("local_fonts_cache.json", &Value::Array(items.clone()));
+    let _ = crate::db::set_json_setting(
+        "local_fonts_source_meta",
+        &json!({ "source": source_str, "tree_mtime": tree_mtime }),
+    );
+    items
+}
+
 pub fn get_local_fonts_list() -> Vec<Value> {
+    let indexed = build_local_fonts_index(false);
+    if !indexed.is_empty() {
+        return indexed;
+    }
     for key in ["local_fonts_cache.json", "fonts_db.json"] {
         if let Some(val) = crate::db::get_json_setting(key) {
             if let Some(arr) = val.as_array() {
@@ -2530,7 +2814,7 @@ fn get_google_fonts_list() -> Vec<Value> {
 pub fn handle_search_fonts(query_str: &str) -> Value {
     let local_fonts = get_local_fonts_list();
     let q = query_str.trim().to_lowercase();
-    let q_clean = q.replace(['-', '_', ' '], "");
+    let q_clean = remove_vietnamese_diacritics(query_str);
     let mut results = Vec::new();
 
     for mut item in local_fonts {
@@ -2541,9 +2825,9 @@ pub fn handle_search_fonts(query_str: &str) -> Value {
         let n_lower = name.to_lowercase();
         let f_lower = family.to_lowercase();
         let id_lower = id.to_lowercase();
-        let f_clean = f_lower.replace(['-', '_', ' '], "");
+        let f_clean = remove_vietnamese_diacritics(family);
 
-        if q.is_empty() || n_lower.contains(&q) || f_lower.contains(&q) || id_lower.contains(&q) || f_clean.contains(&q_clean) {
+        if q.is_empty() || n_lower.contains(&q) || f_lower.contains(&q) || id_lower.contains(&q) || (!q_clean.is_empty() && f_clean.contains(&q_clean)) {
             let score = if f_lower == q || id_lower == q || f_clean == q_clean {
                 3000
             } else if f_lower.starts_with(&q) || f_clean.starts_with(&q_clean) {
@@ -2613,11 +2897,75 @@ pub fn handle_search_fonts(query_str: &str) -> Value {
     })
 }
 
-pub fn handle_get_font_file(path_param: &str) -> Value {
-    let p = Path::new(path_param);
-    if !p.is_file() {
-        return json!({ "status": "error", "message": "Font file not found" });
+fn resolve_local_font_file_path(font_id: &str, variant: &str, ext: &str) -> Option<PathBuf> {
+    let font_source = resolve_font_source_dir()?;
+    let list = get_local_fonts_list();
+    let lookup_key = if !ext.is_empty() {
+        format!("{}|{}", variant, ext.to_lowercase())
+    } else {
+        variant.to_string()
+    };
+
+    for item in &list {
+        if item.get("id").and_then(|v| v.as_str()) == Some(font_id) {
+            if let Some(fmap) = item.get("file_map").and_then(|v| v.as_object()) {
+                if let Some(rel) = fmap
+                    .get(&lookup_key)
+                    .or_else(|| fmap.get(variant))
+                    .and_then(|v| v.as_str())
+                {
+                    let candidate = font_source.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+                    if candidate.is_file() {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
     }
+
+    // Fallback: tìm trực tiếp trong thư mục con của font_source theo font_id
+    let rel_dir = font_id.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+    let search_dir = if rel_dir.is_empty() {
+        font_source
+    } else {
+        font_source.join(rel_dir.replace('/', std::path::MAIN_SEPARATOR_STR))
+    };
+    if search_dir.is_dir() {
+        if let Ok(entries) = fs::read_dir(&search_dir) {
+            for entry in entries.flatten() {
+                let ep = entry.path();
+                if !ep.is_file() {
+                    continue;
+                }
+                let fext = ep.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
+                if !ext.is_empty() && fext != ext.to_lowercase() {
+                    continue;
+                }
+                let stem = ep.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+                let (_, w, st) = parse_font_filename(stem);
+                let vk = if st == "italic" { format!("{}i", w) } else { w };
+                if vk == variant {
+                    return Some(ep);
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn handle_get_font_file(path_param: &str, font_id: &str, variant: &str, ext_param: &str) -> Value {
+    let resolved = if !path_param.trim().is_empty() {
+        let p = PathBuf::from(path_param.trim());
+        if p.is_file() { Some(p) } else { None }
+    } else if !font_id.trim().is_empty() {
+        resolve_local_font_file_path(font_id.trim(), variant.trim(), ext_param.trim())
+    } else {
+        None
+    };
+
+    let Some(p) = resolved else {
+        return json!({ "status": "error", "message": "Font file not found" });
+    };
     let ext = p.extension().and_then(|s| s.to_str()).unwrap_or("ttf").to_lowercase();
     let mime = match ext.as_str() {
         "woff2" => "font/woff2",
@@ -2625,7 +2973,7 @@ pub fn handle_get_font_file(path_param: &str) -> Value {
         "otf" => "font/otf",
         _ => "font/ttf",
     };
-    match fs::read(p) {
+    match fs::read(&p) {
         Ok(bytes) => json!({
             "__binary_b64": general_purpose::STANDARD.encode(bytes),
             "__mime": mime
@@ -2696,23 +3044,21 @@ pub fn handle_get_fonts_css(project_name: &str, category: &str) -> Value {
     })
 }
 
-pub fn handle_install_font(project_name: &str, category: &str, font_path: &str, font_family: &str) -> Value {
+pub fn handle_install_font(
+    project_name: &str,
+    category: &str,
+    font_path: &str,
+    font_family: &str,
+    font_id: &str,
+    variants: &[String],
+) -> Value {
     let proj = match find_project(project_name, Some(category)) {
         Some(p) => p,
         None => return json!({ "status": "error", "message": "Dự án không tồn tại" }),
     };
-    let src = Path::new(font_path);
-    if !src.is_file() {
-        return json!({ "status": "error", "message": "File font nguồn không tồn tại" });
-    }
     let p_root = Path::new(&proj.path);
     let fonts_dir = p_root.join("assets/fonts");
     let _ = fs::create_dir_all(&fonts_dir);
-    let fname = src.file_name().and_then(|s| s.to_str()).unwrap_or("font.ttf");
-    let dest = fonts_dir.join(fname);
-    if let Err(e) = fs::copy(src, &dest) {
-        return json!({ "status": "error", "message": format!("Không thể copy font: {}", e) });
-    }
     let css_file = if p_root.join("assets/css/font.css").is_file() {
         p_root.join("assets/css/font.css")
     } else {
@@ -2720,17 +3066,78 @@ pub fn handle_install_font(project_name: &str, category: &str, font_path: &str, 
     };
     let _ = fs::create_dir_all(p_root.join("assets/css"));
     let mut css = fs::read_to_string(&css_file).unwrap_or_default();
-    let rule = format!(
-        "\n@font-face {{\n    font-family: '{}';\n    src: url('../fonts/{}');\n    font-display: swap;\n}}\n",
-        font_family, fname
-    );
-    if !css.contains(fname) {
-        css.push_str(&rule);
-        let _ = fs::write(&css_file, css);
+
+    if !font_path.trim().is_empty() {
+        let src = Path::new(font_path);
+        if !src.is_file() {
+            return json!({ "status": "error", "message": "File font nguồn không tồn tại" });
+        }
+        let fname = src.file_name().and_then(|s| s.to_str()).unwrap_or("font.ttf");
+        let dest = fonts_dir.join(fname);
+        if let Err(e) = fs::copy(src, &dest) {
+            return json!({ "status": "error", "message": format!("Không thể copy font: {}", e) });
+        }
+        let rule = format!(
+            "\n@font-face {{\n    font-family: '{}';\n    src: url('../fonts/{}');\n    font-display: swap;\n}}\n",
+            font_family, fname
+        );
+        if !css.contains(fname) {
+            css.push_str(&rule);
+            let _ = fs::write(&css_file, css);
+        }
+        return json!({
+            "status": "success",
+            "message": format!("Đã cài đặt font '{}' vào dự án!", font_family)
+        });
     }
+
+    if font_id.trim().is_empty() || variants.is_empty() {
+        return json!({ "status": "error", "message": "Thiếu thông tin fontId hoặc biến thể cần cài" });
+    }
+
+    let mut installed_count = 0usize;
+    let clean_family = font_family
+        .split('>')
+        .last()
+        .unwrap_or(font_family)
+        .trim()
+        .to_string();
+
+    for v in variants {
+        let mut src_urls = Vec::new();
+        for ext in ["woff2", "woff"] {
+            if let Some(src) = resolve_local_font_file_path(font_id.trim(), v, ext) {
+                let fname = src.file_name().and_then(|s| s.to_str()).unwrap_or("font.woff2").to_string();
+                let dest = fonts_dir.join(&fname);
+                if fs::copy(&src, &dest).is_ok() {
+                    src_urls.push(format!("url('../fonts/{}') format('{}')", fname, ext));
+                }
+            }
+        }
+        if src_urls.is_empty() {
+            continue;
+        }
+        let weight = v.trim_end_matches(['i', 'I']);
+        let weight = if weight.is_empty() { "400" } else { weight };
+        let style = if v.to_lowercase().ends_with('i') { "italic" } else { "normal" };
+        let rule = format!(
+            "\n@font-face {{\n    font-family: '{}';\n    src: {};\n    font-weight: {};\n    font-style: {};\n    font-display: swap;\n}}\n",
+            clean_family,
+            src_urls.join(", "),
+            weight,
+            style
+        );
+        css.push_str(&rule);
+        installed_count += 1;
+    }
+
+    if installed_count == 0 {
+        return json!({ "status": "error", "message": "Không tìm thấy tệp font nguồn (.woff/.woff2) cho các biến thể đã chọn" });
+    }
+    let _ = fs::write(&css_file, css);
     json!({
         "status": "success",
-        "message": format!("Đã cài đặt font '{}' vào dự án!", font_family)
+        "message": format!("Đã cài đặt {} biến thể font '{}' vào dự án!", installed_count, clean_family)
     })
 }
 
@@ -7268,6 +7675,8 @@ fn copy_dir_fast(src: &Path, dst: &Path) -> Result<(), String> {
     // Quan trọng trên Windows GUI (#![windows_subsystem = "windows"]):
     // Cần chỉ định Stdio::null()/piped() tường minh cho robocopy, nếu không .status() truyền NULL handle
     // khiến robocopy thoát ngay với code 16 (Invalid handle) và bị rơi sang copy đơn luồng cực chậm.
+    // Lưu ý: Không dùng /MT:16 vì trên Windows NTFS + Defender real-time scan,
+    // 16 luồng tạo file đồng thời gây nghẽn lock (~86s), trong khi chạy tuần tự chỉ mất ~7s.
     let mut cmd = create_hidden_command("robocopy");
     cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -7276,8 +7685,6 @@ fn copy_dir_fast(src: &Path, dst: &Path) -> Result<(), String> {
             &src_str,
             &dst_str,
             "/E",
-            "/COPY:DAT",
-            "/DCOPY:DA",
             "/R:1",
             "/W:0",
             "/XJ",
@@ -7288,7 +7695,6 @@ fn copy_dir_fast(src: &Path, dst: &Path) -> Result<(), String> {
             "/NC",
             "/NS",
             "/NP",
-            "/MT:16",
         ]);
     if let Ok(out) = cmd.output() {
         if out.status.code().unwrap_or(16) < 8 {
@@ -7504,6 +7910,8 @@ pub fn handle_deploy_new_project(
                     final_source_folder.display()
                 ));
             }
+
+            let _ = fs::create_dir_all(target_dir.join("assets").join("images").join("images"));
 
             let target_agents = target_dir.join(".agents");
             if !target_agents.is_dir() {
@@ -8736,6 +9144,52 @@ fn remote_mkdir(cfg: &DeployServerCfg, abs_dir: &str) -> Result<(), String> {
     ftp_exec_quote(cfg, &format!("MKD {}", abs_dir))
 }
 
+fn ftp_exec_quotes_batch(cfg: &DeployServerCfg, quote_cmds: &[String]) -> Result<(), String> {
+    if quote_cmds.is_empty() {
+        return Ok(());
+    }
+    let url = format!("ftp://{}/", cfg.ftp_host);
+    let user_pass = format!("{}:{}", cfg.ftp_user, cfg.ftp_pass);
+    let mut last_err = String::new();
+
+    for chunk in quote_cmds.chunks(25) {
+        let mut chunk_ok = false;
+        for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
+            let mut args: Vec<&str> = vec![
+                "-s", "-S", "--connect-timeout", "5", "--max-time", "25", "--disable-epsv",
+            ];
+            if use_ssl {
+                args.extend(["--ssl", "--insecure", "--no-sessionid"]);
+            }
+            args.extend(["--user", &user_pass]);
+            for q in chunk {
+                args.push("-Q");
+                args.push(q.as_str());
+            }
+            args.push(&url);
+            if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe").args(&args).output() {
+                if o.status.success() {
+                    remember_ftp_ssl(&cfg.ftp_host, use_ssl);
+                    chunk_ok = true;
+                    break;
+                }
+                let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                if !err.is_empty() {
+                    last_err = err;
+                }
+            }
+        }
+        if !chunk_ok {
+            return Err(if last_err.is_empty() {
+                "Lệnh FTP batch thất bại".to_string()
+            } else {
+                last_err
+            });
+        }
+    }
+    Ok(())
+}
+
 fn remote_delete_entry(
     cfg: &DeployServerCfg,
     base_root: &str,
@@ -8753,36 +9207,76 @@ fn remote_delete_entry(
         .rsplit_once('/')
         .map(|(p, _)| if p.is_empty() { "/" } else { p })
         .unwrap_or("/");
-    if let Ok(raw) = da_post_form(
-        cfg,
-        "CMD_API_FILE_MANAGER",
-        &[
-            ("action", "multiple"),
-            ("button", "delete"),
-            ("path", parent),
-            ("select0", abs_target),
-        ],
-    ) {
-        let dec = url_decode_simple(&raw).to_lowercase();
-        if dec.contains("error=0") {
-            return Ok(());
+    let clean_domain = cfg
+        .web_domain
+        .trim()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let da_candidates: Vec<(String, String)> = if !clean_domain.is_empty() && abs_target.starts_with("/public_html/") {
+        vec![
+            (
+                format!("/domains/{}{}", clean_domain, parent),
+                format!("/domains/{}{}", clean_domain, abs_target),
+            ),
+            (parent.to_string(), abs_target.to_string()),
+        ]
+    } else {
+        vec![(parent.to_string(), abs_target.to_string())]
+    };
+    if !cfg.da_user.trim().is_empty() && !cfg.da_port.trim().is_empty() {
+        for (da_parent, da_target) in &da_candidates {
+            if let Ok(raw) = da_post_form(
+                cfg,
+                "CMD_API_FILE_MANAGER",
+                &[
+                    ("action", "multiple"),
+                    ("button", "delete"),
+                    ("path", da_parent.as_str()),
+                    ("select0", da_target.as_str()),
+                ],
+            ) {
+                let dec = url_decode_simple(&raw).to_lowercase();
+                if dec.contains("error=0") {
+                    return Ok(());
+                }
+            }
         }
     }
 
-    // Attempt 2: FTP DELE / recursive RMD
+    // Attempt 2: FTP DELE / recursive RMD (batch files in single FTP connection)
     if !is_dir {
         return ftp_exec_quote(cfg, &format!("DELE {}", abs_target));
     }
 
     if let Ok(children) = ftp_list_detailed(cfg, abs_target, "") {
-        for ch in children {
+        let mut file_quotes: Vec<String> = Vec::new();
+        for ch in &children {
             let cname = ch.get("name").and_then(|v| v.as_str()).unwrap_or("");
             let cdir = ch.get("is_dir").and_then(|v| v.as_bool()).unwrap_or(false);
             if cname.is_empty() || cname == "." || cname == ".." {
                 continue;
             }
             let child_abs = format!("{}/{}", abs_target.trim_end_matches('/'), cname);
-            remote_delete_entry(cfg, base_root, &child_abs, cdir)?;
+            if cdir {
+                remote_delete_entry(cfg, base_root, &child_abs, true)?;
+            } else {
+                file_quotes.push(format!("DELE {}", child_abs));
+            }
+        }
+        if !file_quotes.is_empty() {
+            if ftp_exec_quotes_batch(cfg, &file_quotes).is_err() {
+                for q in &file_quotes {
+                    ftp_exec_quote(cfg, q)?;
+                }
+            }
         }
     }
     ftp_exec_quote(cfg, &format!("RMD {}", abs_target))
@@ -9440,10 +9934,16 @@ fn call_remote_bridge_get(
 ) -> Result<Value, String> {
     let client = shared_http_client();
     let req_timeout = Duration::from_secs(timeout_secs);
+    let secret = crate::bridge_security::get_or_create_bridge_secret();
     let urls = build_remote_bridge_urls(cfg, sub_path, query);
     let mut last_err = String::new();
     for url in &urls {
-        match client.get(url).timeout(req_timeout).send() {
+        match client
+            .get(url)
+            .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &secret)
+            .timeout(req_timeout)
+            .send()
+        {
             Ok(resp) => {
                 let code = resp.status().as_u16();
                 let raw = resp.text().unwrap_or_default();
@@ -9488,6 +9988,7 @@ fn call_remote_bridge_json_or_form(
 ) -> Result<Value, String> {
     let client = shared_http_client();
     let req_timeout = Duration::from_secs(timeout_secs);
+    let secret = crate::bridge_security::get_or_create_bridge_secret();
     let urls = build_remote_bridge_urls(cfg, sub_path, query);
     let mut last_err = String::new();
     let mut last_val: Option<(String, Value)> = None;
@@ -9497,6 +9998,7 @@ fn call_remote_bridge_json_or_form(
             .post(url)
             .timeout(req_timeout)
             .header("Accept", "application/json")
+            .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &secret)
             .json(json_payload)
             .send();
 
@@ -9514,7 +10016,11 @@ fn call_remote_bridge_json_or_form(
             resp_opt = client
                 .post(url)
                 .timeout(req_timeout)
-                .form(&[("payload_b64", b64_payload)])
+                .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &secret)
+                .form(&[
+                    ("payload_b64", b64_payload),
+                    (crate::bridge_security::BRIDGE_POST_TOKEN_FIELD, secret.as_str()),
+                ])
                 .send();
         }
 
@@ -10191,7 +10697,7 @@ pub fn handle_fm_sync_center_compare(
     });
 
     if allow_upload_bridge {
-        let bp = match find_bridge_php_path() {
+        let bp = match crate::bridge_security::write_secure_pro_bridge_temp_file() {
             Ok(p) => p,
             Err(e) => return json!({ "status": "error", "message": e }),
         };
@@ -10250,16 +10756,17 @@ pub fn handle_fm_sync_center_compare(
         });
     }
 
+    let remote_answered = remote_data.is_ok();
     let needs_upgrade = match &remote_data {
         Ok(v) => {
             v.get("status").and_then(|s| s.as_str()) != Some("success")
-                || v.get("version").and_then(|s| s.as_str()) != Some("v7_sql_schema_sync")
+                || v.get("version").and_then(|s| s.as_str()) != Some("v8_secure_bridge")
         }
         Err(_) => true,
     };
 
-    if needs_upgrade && allow_upload_bridge {
-        if let Ok(bp) = find_bridge_php_path() {
+    if needs_upgrade && (allow_upload_bridge || remote_answered) {
+        if let Ok(bp) = crate::bridge_security::write_secure_pro_bridge_temp_file() {
             if ftp_upload_file_to_rel(&srv, &rel_sub, &bp, "bridge.php").is_ok() {
                 std::thread::sleep(Duration::from_millis(250));
                 let (r_files, r_db) = std::thread::scope(|s| {
@@ -10601,14 +11108,30 @@ pub fn handle_fm_sync_center_execute_db(
         let b64_payload = general_purpose::STANDARD.encode(
             serde_json::to_string(&json!({ "queries": queries })).unwrap_or_default(),
         );
-        let sync_res = call_remote_bridge_json_or_form(
+        let payload_json = json!({ "payload_b64": b64_payload, "queries": queries });
+        let mut sync_res = call_remote_bridge_json_or_form(
             &srv,
             &rel_sub,
             "action=syncDbSchema",
-            &json!({ "payload_b64": b64_payload, "queries": queries }),
+            &payload_json,
             &b64_payload,
             90,
         );
+        if sync_res.is_err() {
+            if let Ok(bp) = crate::bridge_security::write_secure_pro_bridge_temp_file() {
+                if ftp_upload_file_to_rel(&srv, &rel_sub, &bp, "bridge.php").is_ok() {
+                    std::thread::sleep(Duration::from_millis(250));
+                    sync_res = call_remote_bridge_json_or_form(
+                        &srv,
+                        &rel_sub,
+                        "action=syncDbSchema",
+                        &payload_json,
+                        &b64_payload,
+                        90,
+                    );
+                }
+            }
+        }
         let res_val = match sync_res {
             Ok(v) => v,
             Err(e) => {
@@ -11467,10 +11990,20 @@ fn build_remote_bridge_urls(cfg: &DeployServerCfg, sub_path: &str, query: &str) 
 fn call_remote_bridge_post(cfg: &DeployServerCfg, sub_path: &str, query: &str, form: &[(&str, String)]) -> Result<Value, String> {
     let client = shared_http_client();
     let req_timeout = Duration::from_secs(300);
+    let secret = crate::bridge_security::get_or_create_bridge_secret();
+    let mut form_with_token: Vec<(&str, String)> = Vec::with_capacity(form.len() + 1);
+    form_with_token.extend_from_slice(form);
+    form_with_token.push((crate::bridge_security::BRIDGE_POST_TOKEN_FIELD, secret.clone()));
     let urls = build_remote_bridge_urls(cfg, sub_path, query);
     let mut last_err = String::new();
     for url in &urls {
-        match client.post(url).timeout(req_timeout).form(form).send() {
+        match client
+            .post(url)
+            .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &secret)
+            .timeout(req_timeout)
+            .form(&form_with_token)
+            .send()
+        {
             Ok(resp) => {
                 let status_code = resp.status().as_u16();
                 let raw = resp.text().unwrap_or_default();
@@ -11632,19 +12165,6 @@ fn pack_project_for_deploy(proj_path: &Path, zip_path: &Path, use_7zip: bool) ->
     Ok(sz)
 }
 
-fn find_bridge_php_path() -> Result<PathBuf, String> {
-    let base = config::get_base_dir();
-    for p in [
-        get_manager_data_root().join("bridge.php"),
-        base.join("www").join("RBWManager").join("bridge.php"),
-    ] {
-        if p.is_file() {
-            return Ok(p);
-        }
-    }
-    Err("Không tìm thấy tệp bridge.php trong config/rbwmanager/ hoặc www/RBWManager/".to_string())
-}
-
 pub fn handle_pre_check_deploy_demo(body_obj: &Map<String, Value>) -> Value {
     let project_name = body_obj.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
     let category = body_obj.get("category").and_then(|v| v.as_str()).unwrap_or("").trim();
@@ -11707,7 +12227,7 @@ pub fn handle_pre_check_deploy_demo(body_obj: &Map<String, Value>) -> Value {
         db_pass = read_local_db_pass_or_default(Path::new(&proj.path), &proj_cfg);
     }
 
-    let bridge_path = match find_bridge_php_path() {
+    let bridge_path = match crate::bridge_security::write_secure_pro_bridge_temp_file() {
         Ok(p) => p,
         Err(e) => return json!({ "status": "error", "message": e }),
     };
@@ -12002,7 +12522,7 @@ pub fn handle_deploy_demo_or_prod(
 
     let mut uploads: Vec<(&str, PathBuf)> = Vec::new();
     if extract_setup {
-        match find_bridge_php_path() {
+        match crate::bridge_security::write_secure_pro_bridge_temp_file() {
             Ok(bp) => uploads.push(("bridge.php", bp)),
             Err(e) => {
                 let _ = fs::remove_dir_all(&tmp_dir);
@@ -12178,6 +12698,12 @@ pub fn handle_deploy_demo_or_prod(
         &format!("Thành công ({})", app_url),
     );
 
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 3, "progress": 96, "log": "📸 Đang tự động chụp ảnh website..." }),
+    );
+    let _ = handle_capture_screenshot(project_name, category);
+
     let ok_msg = format!("Deploy {} thành công! URL: {}", project_name, app_url);
     write_job_log(
         job_id,
@@ -12188,6 +12714,590 @@ pub fn handle_deploy_demo_or_prod(
         "message": ok_msg,
         "url": app_url
     })
+}
+
+fn generate_strong_password() -> String {
+    use rand::Rng;
+    const UPPER: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ";
+    const LOWER: &[u8] = b"abcdefghjkmnpqrstuvwxyz";
+    const DIGIT: &[u8] = b"23456789";
+    let mut rng = rand::thread_rng();
+    let mut chars: Vec<char> = Vec::with_capacity(10);
+    for _ in 0..2 {
+        chars.push(UPPER[rng.gen_range(0..UPPER.len())] as char);
+    }
+    for _ in 0..4 {
+        chars.push(LOWER[rng.gen_range(0..LOWER.len())] as char);
+    }
+    for _ in 0..4 {
+        chars.push(DIGIT[rng.gen_range(0..DIGIT.len())] as char);
+    }
+    for i in (1..chars.len()).rev() {
+        let j = rng.gen_range(0..=i);
+        chars.swap(i, j);
+    }
+    chars.into_iter().collect()
+}
+
+fn is_strong_password(p: &str) -> bool {
+    !p.is_empty()
+        && p.chars().any(|c| c.is_ascii_uppercase())
+        && p.chars().any(|c| c.is_ascii_lowercase())
+        && p.chars().any(|c| c.is_ascii_digit())
+}
+
+fn create_directadmin_email(
+    cfg: &DeployServerCfg,
+    domain: &str,
+    email_user: &str,
+    email_pass: &str,
+) -> Result<String, String> {
+    let res = da_post_form(
+        cfg,
+        "CMD_API_POP",
+        &[
+            ("action", "create"),
+            ("domain", domain),
+            ("user", email_user),
+            ("passwd", email_pass),
+            ("passwd2", email_pass),
+            ("quota", "0"),
+        ],
+    )?;
+    let decoded = url_decode_simple(&res).to_lowercase();
+    if decoded.contains("already exists") {
+        let _ = da_post_form(
+            cfg,
+            "CMD_API_POP",
+            &[
+                ("action", "passwd"),
+                ("domain", domain),
+                ("user", email_user),
+                ("passwd", email_pass),
+                ("passwd2", email_pass),
+            ],
+        );
+        return Ok("ok_already_exists".to_string());
+    }
+    if decoded.contains("error=1") {
+        return Err(decoded);
+    }
+    Ok(res)
+}
+
+fn create_cloudflare_turnstile_widget(
+    domain: &str,
+    cf_account_id: &str,
+    cf_api_token: &str,
+    cf_auth_email: &str,
+) -> Result<(String, String), String> {
+    let url = format!(
+        "https://api.cloudflare.com/client/v4/accounts/{}/challenges/widgets",
+        cf_account_id.trim()
+    );
+    let token = cf_api_token.trim().trim_start_matches("Bearer ").trim();
+    let client = shared_http_client();
+    let mut req = client
+        .post(&url)
+        .timeout(Duration::from_secs(20))
+        .header("Content-Type", "application/json");
+    if !cf_auth_email.trim().is_empty() {
+        req = req
+            .header("X-Auth-Email", cf_auth_email.trim())
+            .header("X-Auth-Key", token);
+    } else {
+        req = req.header("Authorization", format!("Bearer {}", token));
+    }
+    let body = json!({
+        "name": format!("RamboWoon - {}", domain),
+        "domains": [domain],
+        "mode": "managed"
+    });
+    let resp = req
+        .json(&body)
+        .send()
+        .map_err(|e| format!("Lỗi kết nối Cloudflare: {}", e))?;
+    let status_code = resp.status().as_u16();
+    let raw = resp.text().unwrap_or_default();
+    let parsed = serde_json::from_str::<Value>(&raw).unwrap_or_default();
+    let ok = parsed.get("success").and_then(|v| v.as_bool()).unwrap_or(false);
+    if ok {
+        let res = parsed.get("result").cloned().unwrap_or_default();
+        let sitekey = res.get("sitekey").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let secret = res.get("secret").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if !sitekey.is_empty() && !secret.is_empty() {
+            return Ok((sitekey, secret));
+        }
+    }
+    let cf_msg = parsed
+        .get("errors")
+        .and_then(|e| e.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|err| err.get("message"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(&raw);
+    Err(format!("HTTP {}: {}", status_code, cf_msg))
+}
+
+pub fn handle_download_package(project_name: &str, category: &str, job_id: &str) -> Value {
+    let cat_opt = if category.trim().is_empty() { None } else { Some(category.trim()) };
+    let proj = match find_project(project_name, cat_opt) {
+        Some(p) => p,
+        None => {
+            let msg = "Dự án không tồn tại";
+            write_job_log(job_id, json!({ "status": "error", "message": msg }));
+            return json!({ "status": "error", "message": msg });
+        }
+    };
+
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 1, "progress": 15, "log": "📦 Bắt đầu tiến trình tải mã nguồn từ Demo..." }),
+    );
+
+    let proj_cfg = get_project_config_entry(project_name, &proj.category);
+    let srv = match resolve_demo_server_cfg(&proj_cfg, "", "") {
+        Ok(c) => c,
+        Err(e) => {
+            write_job_log(job_id, json!({ "status": "error", "message": e }));
+            return json!({ "status": "error", "message": e });
+        }
+    };
+    let rel_sub = resolve_bridge_sub_path(&proj, &proj_cfg, "demo");
+    let (_, base_root) = resolve_fm_target(project_name, &proj.category, "demo").unwrap_or((srv.clone(), String::new()));
+
+    if !base_root.is_empty()
+        && ftp_list_items_checked(&srv, &base_root).map(|l| l.is_empty()).unwrap_or(false)
+    {
+        let msg = format!(
+            "Dự án chưa tồn tại trên Demo Server (thư mục '{}' chưa được triển khai). Vui lòng Deploy Demo trước khi đóng gói!",
+            rel_sub
+        );
+        write_job_log(job_id, json!({ "status": "error", "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 1, "progress": 30, "log": "🔐 Đang đồng bộ Bridge bảo mật lên Server Demo..." }),
+    );
+    let bp = match crate::bridge_security::write_secure_pro_bridge_temp_file() {
+        Ok(p) => p,
+        Err(e) => {
+            write_job_log(job_id, json!({ "status": "error", "message": e }));
+            return json!({ "status": "error", "message": e });
+        }
+    };
+    if let Err(e) = ftp_upload_file_to_rel(&srv, &rel_sub, &bp, "bridge.php") {
+        let msg = format!("Không thể tải bridge.php lên Demo: {}", e);
+        write_job_log(job_id, json!({ "status": "error", "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+
+    let mut form: Vec<(&str, String)> = vec![("project_name", project_name.to_string())];
+    if let Some(demo_dep) = proj_cfg.get("deployed").and_then(|d| d.get("demo")) {
+        let db_n = demo_dep.get("db_name").and_then(|v| v.as_str()).unwrap_or("");
+        let db_p = demo_dep.get("db_pass").and_then(|v| v.as_str()).unwrap_or("");
+        let db_u = demo_dep.get("db_user").and_then(|v| v.as_str()).unwrap_or(db_n);
+        if !db_n.is_empty() && !db_p.is_empty() {
+            let db_json = json!({
+                "host": "localhost",
+                "name": db_n,
+                "user": db_u,
+                "pass": db_p
+            })
+            .to_string();
+            form.push(("db_config", db_json));
+        }
+    }
+
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 2, "progress": 55, "log": "☁️ Đang yêu cầu Demo đóng gói Source + Database..." }),
+    );
+    let pkg_res = match call_remote_bridge_post(&srv, &rel_sub, "action=package", &form) {
+        Ok(v) => v,
+        Err(e) => {
+            write_job_log(job_id, json!({ "status": "error", "message": e }));
+            return json!({ "status": "error", "message": e });
+        }
+    };
+
+    if pkg_res.get("status").and_then(|v| v.as_str()) != Some("success") {
+        let msg = pkg_res
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Không thể đóng gói mã nguồn trên Demo")
+            .to_string();
+        write_job_log(job_id, json!({ "status": "error", "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+
+    let zip_url = pkg_res.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let fallback_url = pkg_res.get("fallback_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let zip_name = pkg_res
+        .get("file")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("{}_{}.zip", project_name, now_unix()));
+
+    let proj_parent = Path::new(&proj.path)
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(get_www_base_dir);
+    let download_dir = proj_parent.join("download");
+    if let Err(e) = fs::create_dir_all(&download_dir) {
+        let msg = format!("Không thể tạo thư mục download '{}': {}", download_dir.display(), e);
+        write_job_log(job_id, json!({ "status": "error", "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+    let local_zip_path = download_dir.join(&zip_name);
+
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 2, "progress": 75, "log": format!("⬇️ Đang tải {} về máy...", zip_name) }),
+    );
+
+    let client = shared_http_client();
+    let secret = crate::bridge_security::get_or_create_bridge_secret();
+    let mut downloaded_bytes: Option<Vec<u8>> = None;
+    let mut dl_err = String::new();
+    for u in [&zip_url, &fallback_url] {
+        if u.trim().is_empty() {
+            continue;
+        }
+        match client
+            .get(u)
+            .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &secret)
+            .timeout(Duration::from_secs(600))
+            .send()
+        {
+            Ok(resp) if resp.status().is_success() => {
+                if let Ok(bytes) = resp.bytes() {
+                    if bytes.len() >= 4 && &bytes[..2] == b"PK" {
+                        downloaded_bytes = Some(bytes.to_vec());
+                        break;
+                    }
+                    dl_err = format!("Tệp tải về từ {} không đúng định dạng ZIP", u);
+                }
+            }
+            Ok(resp) => dl_err = format!("HTTP {} khi tải {}", resp.status().as_u16(), u),
+            Err(e) => dl_err = format!("Lỗi tải {}: {}", u, e),
+        }
+    }
+
+    let Some(bytes) = downloaded_bytes else {
+        let msg = if dl_err.is_empty() {
+            "Không thể tải file gói mã nguồn từ Demo".to_string()
+        } else {
+            dl_err
+        };
+        write_job_log(job_id, json!({ "status": "error", "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    };
+
+    if let Err(e) = fs::write(&local_zip_path, &bytes) {
+        let msg = format!("Không thể lưu file ZIP xuống '{}': {}", local_zip_path.display(), e);
+        write_job_log(job_id, json!({ "status": "error", "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+
+    let _ = call_remote_bridge_post(&srv, &rel_sub, "action=cleanupTemp", &[("file", zip_name.clone())]);
+
+    let abs_str = local_zip_path.to_string_lossy().to_string();
+    add_project_history(project_name, &proj.category, "Download Package", &format!("Đã tải {}", zip_name));
+    let ok_msg = format!("Tải package thành công! Lưu tại: {}", abs_str);
+    write_job_log(
+        job_id,
+        json!({ "status": "success", "progress": 100, "message": ok_msg }),
+    );
+    json!({ "status": "success", "message": ok_msg, "path": abs_str })
+}
+
+pub fn handle_publish_to_production(project_name: &str, category: &str, job_id: &str) -> Value {
+    let cat_opt = if category.trim().is_empty() { None } else { Some(category.trim()) };
+    let proj = match find_project(project_name, cat_opt) {
+        Some(p) => p,
+        None => {
+            let msg = "Dự án không tồn tại";
+            write_job_log(job_id, json!({ "status": "error", "message": msg }));
+            return json!({ "status": "error", "message": msg });
+        }
+    };
+
+    let mut proj_cfg = get_project_config_entry(project_name, &proj.category);
+    let demo_srv = match resolve_demo_server_cfg(&proj_cfg, "", "") {
+        Ok(c) => c,
+        Err(e) => {
+            write_job_log(job_id, json!({ "status": "error", "message": e }));
+            return json!({ "status": "error", "message": e });
+        }
+    };
+
+    let prod_map = match proj_cfg.get("prod").and_then(|v| v.as_object()) {
+        Some(m) => m.clone(),
+        None => {
+            let msg = "Chưa cấu hình Hosting Production cho dự án này.";
+            write_job_log(job_id, json!({ "status": "error", "message": msg }));
+            return json!({ "status": "error", "message": msg });
+        }
+    };
+    let ps = |k: &str| {
+        prod_map
+            .get(k)
+            .and_then(|v| v.as_str())
+            .or_else(|| {
+                proj_cfg
+                    .get("deployed")
+                    .and_then(|d| d.get("production"))
+                    .and_then(|p| p.get(k))
+                    .and_then(|v| v.as_str())
+            })
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+
+    let ftp_host = ps("ftp_host");
+    let ftp_user = ps("ftp_user");
+    let ftp_pass = ps("ftp_pass");
+    if ftp_host.is_empty() || ftp_user.is_empty() || ftp_pass.is_empty() {
+        let msg = "Thiếu thông tin FTP Host / User / Pass Production.";
+        write_job_log(job_id, json!({ "status": "error", "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+
+    let da_user = {
+        let d = ps("da_user");
+        if d.is_empty() { ftp_user.clone() } else { d }
+    };
+    let web_domain = ps("web_domain")
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_end_matches('/')
+        .to_string();
+    let ftp_root = {
+        let r = ps("ftp_root");
+        if r.is_empty() { "/public_html".to_string() } else { r }
+    };
+    let ssl = prod_map
+        .get("ssl")
+        .and_then(|v| v.as_bool())
+        .unwrap_or_else(|| ps("web_domain").starts_with("https://"));
+    let skip_lock = prod_map.get("skip_lock").and_then(|v| v.as_bool()).unwrap_or(false);
+
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 1, "progress": 18, "log": "🛠️ Khởi tạo cấu hình bảo mật & Turnstile..." }),
+    );
+
+    let db_name = format!("{}_nasani", da_user);
+    let mut random_key = ps("random_key");
+    if random_key.is_empty() {
+        let raw_rk = format!("$$#*d*934FD546{}$$#fdsDFDsfd84348fDF8f*d*", db_name);
+        random_key = format!("{:x}", md5::compute(raw_rk.as_bytes()));
+    }
+
+    let settings = get_settings_data();
+    let cf_api_token = settings.get("cf_api_token").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let cf_account_id = settings.get("cf_account_id").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let cf_auth_email = settings.get("cf_auth_email").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+
+    let mut turnstile_sitekey = ps("turnstile_sitekey");
+    let mut turnstile_secretkey = ps("turnstile_secretkey");
+    if !web_domain.is_empty() && !cf_api_token.is_empty() && !cf_account_id.is_empty() {
+        write_job_log(
+            job_id,
+            json!({ "status": "info", "step": 1, "progress": 26, "log": format!("☁️ Đang khởi tạo Cloudflare Turnstile cho {}...", web_domain) }),
+        );
+        match create_cloudflare_turnstile_widget(&web_domain, &cf_account_id, &cf_api_token, &cf_auth_email) {
+            Ok((sk, sec)) => {
+                turnstile_sitekey = sk.clone();
+                turnstile_secretkey = sec;
+                write_job_log(
+                    job_id,
+                    json!({ "status": "info", "step": 1, "progress": 34, "log": format!("✅ Turnstile sẵn sàng: {}", sk) }),
+                );
+            }
+            Err(e) => {
+                write_job_log(
+                    job_id,
+                    json!({ "status": "info", "step": 1, "progress": 34, "log": format!("⚠️ Bỏ qua Cloudflare Turnstile: {}", e) }),
+                );
+            }
+        }
+    }
+
+    let mut db_pass = ps("db_pass");
+    if !is_strong_password(&db_pass) {
+        db_pass = generate_strong_password();
+    }
+    let mut email_pass = ps("email_pass");
+    if !is_strong_password(&email_pass) {
+        email_pass = generate_strong_password();
+    }
+    let email_user = format!("noreply@{}", web_domain);
+
+    let prod_srv = DeployServerCfg {
+        id: "production".to_string(),
+        ftp_host: ftp_host.clone(),
+        ftp_user,
+        ftp_pass,
+        ftp_root: ftp_root.clone(),
+        web_domain: web_domain.clone(),
+        da_user: da_user.clone(),
+        da_port: {
+            let p = ps("da_port");
+            if p.is_empty() { "1111".to_string() } else { p }
+        },
+        db_name: db_name.clone(),
+        db_user: db_name.clone(),
+        db_pass: db_pass.clone(),
+        ssl,
+        clear_db: true,
+        turnstile_sitekey: turnstile_sitekey.clone(),
+        turnstile_secretkey: turnstile_secretkey.clone(),
+        email_user: email_user.clone(),
+        email_pass: email_pass.clone(),
+    };
+
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 2, "progress": 45, "log": "🗄️ Khởi tạo Database & Email trên DirectAdmin Production..." }),
+    );
+    if let Err(e) = create_directadmin_db(&prod_srv, "nasani", &db_pass) {
+        let msg = format!("DirectAdmin tạo Database Production thất bại: {}", e);
+        write_job_log(job_id, json!({ "status": "error", "step": 2, "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+    if !web_domain.is_empty() {
+        let _ = create_directadmin_email(&prod_srv, &web_domain, "noreply", &email_pass);
+    }
+
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 2, "progress": 58, "log": "🔐 Đồng bộ Bridge bảo mật lên Demo & Production..." }),
+    );
+    let bp = match crate::bridge_security::write_secure_pro_bridge_temp_file() {
+        Ok(p) => p,
+        Err(e) => {
+            write_job_log(job_id, json!({ "status": "error", "step": 2, "message": e }));
+            return json!({ "status": "error", "message": e });
+        }
+    };
+    let rel_demo = resolve_bridge_sub_path(&proj, &proj_cfg, "demo");
+    if let Err(e) = ftp_upload_file_to_rel(&demo_srv, &rel_demo, &bp, "bridge.php") {
+        let msg = format!("Không thể tải bridge.php lên Demo: {}", e);
+        write_job_log(job_id, json!({ "status": "error", "step": 2, "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+    if let Err(e) = ftp_upload_file_to_rel(&prod_srv, "", &bp, "bridge.php") {
+        let msg = format!("Không thể tải bridge.php lên Production: {}", e);
+        write_job_log(job_id, json!({ "status": "error", "step": 2, "message": msg }));
+        return json!({ "status": "error", "message": msg });
+    }
+
+    let prod_web_sub = get_web_sub_path(&ftp_root);
+    let prod_host = if !web_domain.is_empty() {
+        web_domain.clone()
+    } else {
+        ftp_host.trim_start_matches("ftp.").trim_start_matches("www.").to_string()
+    };
+    let prod_app_url = format!(
+        "{}{}{}",
+        if ssl { "https://" } else { "http://" },
+        prod_host,
+        if prod_web_sub.is_empty() { String::new() } else { format!("/{}", prod_web_sub) }
+    );
+
+    let prod_payload = json!({
+        "ftp_host": prod_srv.ftp_host,
+        "ftp_user": prod_srv.ftp_user,
+        "ftp_pass": prod_srv.ftp_pass,
+        "ftp_root": prod_srv.ftp_root,
+        "web_domain": prod_srv.web_domain,
+        "da_user": prod_srv.da_user,
+        "da_port": prod_srv.da_port,
+        "db_name": db_name,
+        "db_user": db_name,
+        "db_pass": db_pass,
+        "email_user": email_user,
+        "email_pass": email_pass,
+        "random_key": random_key,
+        "turnstile_sitekey": turnstile_sitekey,
+        "turnstile_secretkey": turnstile_secretkey,
+        "demo_domain": demo_srv.web_domain,
+        "prod_domain": prod_srv.web_domain,
+        "is_production": true,
+        "ssl": ssl,
+        "skip_lock": skip_lock,
+        "app_url": prod_app_url,
+    });
+    let encoded_payload = general_purpose::STANDARD.encode(serde_json::to_string(&prod_payload).unwrap_or_default());
+
+    write_job_log(
+        job_id,
+        json!({ "status": "info", "step": 2, "progress": 72, "log": "☁️ Đang chuyển giao mã nguồn & DB từ Demo sang Production..." }),
+    );
+    let res_val = match call_remote_bridge_post(
+        &demo_srv,
+        &rel_demo,
+        "action=cloudDeploy",
+        &[("prod_config_b64", encoded_payload)],
+    ) {
+        Ok(v) => v,
+        Err(e) => {
+            write_job_log(job_id, json!({ "status": "error", "step": 2, "message": e }));
+            return json!({ "status": "error", "message": e });
+        }
+    };
+
+    if res_val.get("status").and_then(|v| v.as_str()) != Some("success") {
+        let err_msg = res_val
+            .get("final")
+            .and_then(|f| f.get("message"))
+            .and_then(|v| v.as_str())
+            .or_else(|| res_val.get("message").and_then(|v| v.as_str()))
+            .unwrap_or("Cloud Transfer thất bại")
+            .to_string();
+        write_job_log(job_id, json!({ "status": "error", "step": 2, "message": err_msg }));
+        return json!({ "status": "error", "message": err_msg });
+    }
+
+    if !proj_cfg.is_object() {
+        proj_cfg = json!({});
+    }
+    if let Some(map) = proj_cfg.as_object_mut() {
+        let mut deployed = map.get("deployed").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+        deployed.insert(
+            "production".to_string(),
+            json!({
+                "db_name": db_name,
+                "db_user": db_name,
+                "db_pass": db_pass,
+                "email_user": email_user,
+                "email_pass": email_pass,
+                "random_key": random_key,
+                "turnstile_sitekey": turnstile_sitekey,
+                "turnstile_secretkey": turnstile_secretkey,
+                "deploy_time": Local::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+                "url": prod_app_url,
+            }),
+        );
+        map.insert("deployed".to_string(), Value::Object(deployed));
+        map.insert("lock_production".to_string(), Value::Bool(true));
+    }
+    save_project_config_entry(project_name, &proj.category, proj_cfg);
+    add_project_history(project_name, &proj.category, "Publish Production", "Cloud Transfer hoàn tất");
+
+    let _ = handle_capture_screenshot(project_name, &proj.category);
+    let ok_msg = format!("Cloud Transfer & Publish Production thành công! ({})", prod_app_url);
+    write_job_log(
+        job_id,
+        json!({ "status": "success", "step": 3, "progress": 100, "message": ok_msg }),
+    );
+    json!({ "status": "success", "message": ok_msg, "url": prod_app_url })
 }
 
 pub fn handle_push_tools(project_name: &str, category: &str, job_id: &str) -> Value {
@@ -12207,7 +13317,7 @@ pub fn handle_push_tools(project_name: &str, category: &str, job_id: &str) -> Va
             return json!({ "status": "error", "message": e });
         }
     };
-    let bridge_path = match find_bridge_php_path() {
+    let bridge_path = match crate::bridge_security::write_secure_pro_bridge_temp_file() {
         Ok(p) => p,
         Err(e) => {
             write_job_log(job_id, json!({ "status": "error", "message": e }));
@@ -12229,21 +13339,70 @@ pub fn handle_push_tools(project_name: &str, category: &str, job_id: &str) -> Va
     json!({ "status": "success", "message": ok_msg })
 }
 
-pub fn handle_cleanup_tools(project_name: &str, category: &str) -> Value {
-    let proj = match find_project(project_name, Some(category)) {
+pub fn handle_cleanup_tools(project_name: &str, category: &str, env_type: &str) -> Value {
+    let target_env = if env_type.trim().eq_ignore_ascii_case("prod")
+        || env_type.trim().eq_ignore_ascii_case("production")
+    {
+        "prod"
+    } else {
+        "demo"
+    };
+    let cat_opt = if category.trim().is_empty() { None } else { Some(category.trim()) };
+    let proj = match find_project(project_name, cat_opt) {
         Some(p) => p,
         None => return json!({ "status": "error", "message": "Dự án không tồn tại" }),
     };
-    let proj_cfg = get_project_config_entry(project_name, category);
-    let srv = match resolve_demo_server_cfg(&proj_cfg, "", "") {
-        Ok(c) => c,
+    let (srv, base_root) = match resolve_fm_target(project_name, category, target_env) {
+        Ok(v) => v,
         Err(e) => return json!({ "status": "error", "message": e }),
     };
-    let rel_path = proj.rel_path.replace('\\', "/");
-    match call_remote_bridge_post(&srv, &rel_path, "action=cleanup", &[]) {
-        Ok(v) => v,
-        Err(_) => json!({ "status": "success", "message": "Đã gửi lệnh dọn dẹp Bridge trên Server!" }),
+    let proj_cfg = get_project_config_entry(project_name, &proj.category);
+    let rel_sub = resolve_bridge_sub_path(&proj, &proj_cfg, target_env);
+    let query = if target_env == "demo" {
+        "action=cleanup&clear_images=1"
+    } else {
+        "action=cleanup"
+    };
+
+    let bridge_res = call_remote_bridge_get(&srv, &rel_sub, query, 15);
+    let bridge_ok = matches!(
+        &bridge_res,
+        Ok(v) if v.get("status").and_then(|s| s.as_str()) == Some("success")
+    );
+
+    if !bridge_ok {
+        for fname in ["bridge.php", "dist.zip", "dist.sql"] {
+            let abs_f = join_remote_path(&base_root, fname);
+            let _ = remote_delete_entry(&srv, &base_root, &abs_f, false);
+        }
     }
+
+    if target_env == "demo" {
+        let images_abs = join_remote_path(&base_root, "assets/images/images");
+        let _ = remote_delete_entry(&srv, &base_root, &images_abs, true);
+    }
+
+    add_project_history(
+        project_name,
+        &proj.category,
+        &format!("Dọn dẹp Bridge ({})", target_env),
+        "Hoàn tất",
+    );
+
+    if let Ok(v) = bridge_res {
+        if v.get("status").and_then(|s| s.as_str()) == Some("success") {
+            return v;
+        }
+    }
+
+    json!({
+        "status": "success",
+        "message": if target_env == "demo" {
+            "Đã dọn dẹp Bridge và xóa thư mục assets/images/images trên Demo!"
+        } else {
+            "Đã dọn dẹp Bridge trên Production!"
+        }
+    })
 }
 
 pub fn handle_check_category_deploy_status(category: &str, target_name: &str) -> Value {
@@ -13347,12 +14506,15 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
             handle_search_fonts(&q)
         }
         "reindexFonts" => {
-            let count = get_local_fonts_list().len();
-            json!({ "status": "success", "message": format!("Đã đồng bộ {} font chữ!", count), "count": count })
+            let count = build_local_fonts_index(true).len();
+            json!({ "status": "success", "message": format!("Đã đồng bộ {} họ font từ thư viện Local!", count), "count": count })
         }
         "getFontFile" => {
             let path = get_param("path");
-            handle_get_font_file(&path)
+            let font_id = get_param("fontId");
+            let variant = get_param("variant");
+            let ext = get_param("ext");
+            handle_get_font_file(&path, &font_id, &variant, &ext)
         }
         "getFontsCss" => handle_get_fonts_css(&project, &category),
         "installFont" => {
@@ -13361,7 +14523,17 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
             if font_family.is_empty() {
                 font_family = get_param("fontFamily");
             }
-            handle_install_font(&project, &category, &font_path, &font_family)
+            let font_id = get_param("fontId");
+            let variants: Vec<String> = body_obj
+                .get("variants")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            handle_install_font(&project, &category, &font_path, &font_family, &font_id, &variants)
         }
         "installConvertedFonts" => handle_install_converted_fonts(&project, &category, &body_obj),
         "removeFont" => {
@@ -13476,24 +14648,52 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
         "fmGetDiff" => {
             let path = get_param("path");
             let env = get_param("env");
-            let remote_res = handle_fm_get(&project, &category, &path, &env);
-            let remote_content = remote_res.get("content").and_then(|v| v.as_str()).unwrap_or("");
-            let local_content = find_project(&project, Some(&category))
-                .and_then(|proj| {
-                    sanitize_remote_rel(&path).ok().and_then(|rel| {
-                        if rel.is_empty() {
-                            None
-                        } else {
-                            fs::read_to_string(Path::new(&proj.path).join(rel)).ok()
-                        }
-                    })
-                })
-                .unwrap_or_default();
+            let clean_rel = match sanitize_remote_rel(&path) {
+                Ok(r) if !r.is_empty() => r,
+                _ => return json!({ "status": "error", "message": "Đường dẫn file không hợp lệ" }),
+            };
+            let cat_opt = if category.trim().is_empty() { None } else { Some(category.as_str()) };
+            let Some(proj) = find_project(&project, cat_opt) else {
+                return json!({ "status": "error", "message": "Dự án không tồn tại ở Local" });
+            };
+            let local_file = Path::new(&proj.path).join(&clean_rel);
+            let (local_exists, local_content, local_mtime, local_size) = if local_file.is_file() {
+                let bytes = fs::read(&local_file).unwrap_or_default();
+                let sz = bytes.len() as u64;
+                let mt = file_mtime_secs(&local_file) as i64;
+                (true, String::from_utf8_lossy(&bytes).to_string(), Some(mt), sz)
+            } else {
+                (false, String::new(), None, 0u64)
+            };
+
+            let remote_res = handle_fm_get(&project, &category, &clean_rel, &env);
+            let remote_exists = remote_res.get("status").and_then(|v| v.as_str()) == Some("success");
+            let remote_content = if remote_exists {
+                remote_res
+                    .get("content")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            } else {
+                String::new()
+            };
+            let remote_size = remote_content.len() as u64;
+
             json!({
                 "status": "success",
-                "local": local_content,
-                "remote": remote_content,
-                "identical": local_content == remote_content
+                "path": clean_rel,
+                "local": {
+                    "exists": local_exists,
+                    "content": local_content,
+                    "mtime": local_mtime,
+                    "size": local_size
+                },
+                "remote": {
+                    "exists": remote_exists,
+                    "content": remote_content,
+                    "size": remote_size
+                },
+                "identical": local_exists && remote_exists && local_content == remote_content
             })
         }
         "fmListBackups" => handle_fm_list_backups(&project, &category),
@@ -13910,7 +15110,18 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
                 "projectName": project_out
             })
         }
-        "cleanupTools" => handle_cleanup_tools(&project, &category),
+        "cleanupTools" => {
+            let env_type = get_param("type");
+            handle_cleanup_tools(&project, &category, &env_type)
+        }
+        "downloadPackage" => {
+            let job_id = get_param("jobId");
+            handle_download_package(&project, &category, &job_id)
+        }
+        "publishToProduction" => {
+            let job_id = get_param("jobId");
+            handle_publish_to_production(&project, &category, &job_id)
+        }
         "deploy" | "deployDemo" => handle_deploy_demo_or_prod(&action, &project, &category, &body_obj),
         _ => json!({
             "status": "success",

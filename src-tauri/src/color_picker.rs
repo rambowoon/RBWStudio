@@ -124,6 +124,7 @@ mod win {
             hmod: isize,
             dw_thread_id: u32,
         ) -> isize;
+        pub fn UnhookWindowsHookEx(hhk: isize) -> i32;
         pub fn CallNextHookEx(hhk: isize, n_code: i32, w_param: usize, l_param: isize) -> isize;
         pub fn GetAsyncKeyState(v_key: i32) -> i16;
         pub fn OpenClipboard(h_wnd_new_owner: isize) -> i32;
@@ -464,10 +465,22 @@ unsafe extern "system" fn ll_keyboard_proc(n_code: i32, w_param: usize, l_param:
 }
 
 #[cfg(target_os = "windows")]
+fn uninstall_ll_keyboard_hook() {
+    let prev = HOOK_HANDLE.swap(0, Ordering::Relaxed);
+    if prev != 0 {
+        unsafe {
+            let _ = win::UnhookWindowsHookEx(prev);
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn register_current_hotkey() {
     unsafe {
         let _ = win::UnregisterHotKey(0, 1);
     }
+    uninstall_ll_keyboard_hook();
+
     let settings = crate::config::load_app_settings();
     let hk = settings.color_picker_hotkey.trim().to_string();
     if hk.is_empty() {
@@ -482,17 +495,24 @@ fn register_current_hotkey() {
             if let Ok(mut guard) = TARGET_HOTKEY.lock() {
                 *guard = Some(parsed);
             }
-            let hook_ok = HOOK_HANDLE.load(Ordering::Relaxed) != 0;
             let rhk_ok = unsafe { win::RegisterHotKey(0, 1, parsed.mods, parsed.vk) != 0 };
-            if hook_ok || rhk_ok {
+            if rhk_ok {
+                // RegisterHotKey succeeded: avoid installing WH_KEYBOARD_LL so Vietnamese IME (UniKey/EVKey) is never interfered with
                 update_status(&hk, true, None);
             } else {
-                let err_code = unsafe { win::GetLastError() };
-                update_status(
-                    &hk,
-                    false,
-                    Some(format!("Không thể đăng ký phím tắt '{}' (mã lỗi {})", hk, err_code)),
-                );
+                // Only fall back to WH_KEYBOARD_LL if RegisterHotKey failed
+                let hook = unsafe { win::SetWindowsHookExW(win::WH_KEYBOARD_LL, ll_keyboard_proc, 0, 0) };
+                HOOK_HANDLE.store(hook, Ordering::Relaxed);
+                if hook != 0 {
+                    update_status(&hk, true, None);
+                } else {
+                    let err_code = unsafe { win::GetLastError() };
+                    update_status(
+                        &hk,
+                        false,
+                        Some(format!("Không thể đăng ký phím tắt '{}' (mã lỗi {})", hk, err_code)),
+                    );
+                }
             }
         }
         Err(e) => {
@@ -556,9 +576,6 @@ pub fn start_hotkey_listener(app: AppHandle) {
             let tid = unsafe { win::GetCurrentThreadId() };
             TARGET_TID_ATOM.store(tid, Ordering::Relaxed);
             let _ = LISTENER_THREAD_ID.set(tid);
-
-            let hook = unsafe { win::SetWindowsHookExW(win::WH_KEYBOARD_LL, ll_keyboard_proc, 0, 0) };
-            HOOK_HANDLE.store(hook, Ordering::Relaxed);
 
             register_current_hotkey();
             let _ = app.emit("color-picker-status", get_status());
