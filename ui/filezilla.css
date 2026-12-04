@@ -836,10 +836,13 @@ body.fz-is-dragging * {
 }
 
 .fz-st-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+  padding: 1px 8px;
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 600;
@@ -1410,6 +1413,10 @@ body.fz-is-dragging * {
 
 .fz-dir-pill.is-down {
   color: var(--success-text);
+}
+
+.fz-dir-pill.is-del {
+  color: var(--danger-text);
 }
 
 .fz-engine-badge {

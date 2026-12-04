@@ -11560,7 +11560,7 @@ fn directadmin_db_exists(cfg: &DeployServerCfg, db_suffix: &str) -> Result<bool,
 
 fn change_directadmin_db_password(cfg: &DeployServerCfg, db_suffix: &str, db_pass: &str) -> Result<String, String> {
     let full_db = format!("{}_{}", cfg.da_user, db_suffix);
-    da_post_form(
+    let res = da_post_form(
         cfg,
         "CMD_API_DB_USER",
         &[
@@ -11570,7 +11570,46 @@ fn change_directadmin_db_password(cfg: &DeployServerCfg, db_suffix: &str, db_pas
             ("passwd", db_pass),
             ("passwd2", db_pass),
         ],
-    )
+    )?;
+    let decoded = url_decode_simple(&res);
+    let lower = decoded.to_lowercase();
+    if lower.contains("error=0") || (!lower.contains("error=1") && !lower.contains("unable")) {
+        return Ok(decoded);
+    }
+
+    // If DB user does not exist yet on this existing DB, create the user with full privileges
+    if lower.contains("not exist") || lower.contains("not found") || lower.contains("cannot find") || lower.contains("no such") {
+        let create_res = da_post_form(
+            cfg,
+            "CMD_API_DB_USER",
+            &[
+                ("action", "create"),
+                ("name", &full_db),
+                ("user", db_suffix),
+                ("passwd", db_pass),
+                ("passwd2", db_pass),
+                ("select_privileges", "yes"),
+                ("insert_privileges", "yes"),
+                ("update_privileges", "yes"),
+                ("delete_privileges", "yes"),
+                ("create_privileges", "yes"),
+                ("drop_privileges", "yes"),
+                ("alter_privileges", "yes"),
+                ("index_privileges", "yes"),
+                ("grant_privileges", "no"),
+                ("references_privileges", "yes"),
+                ("create_tmp_table_privileges", "yes"),
+                ("lock_tables_privileges", "yes"),
+            ],
+        )?;
+        let dec2 = url_decode_simple(&create_res);
+        if dec2.to_lowercase().contains("error=1") {
+            return Err(dec2);
+        }
+        return Ok(dec2);
+    }
+
+    Err(decoded)
 }
 
 fn create_directadmin_db(cfg: &DeployServerCfg, db_suffix: &str, db_pass: &str) -> Result<String, String> {
@@ -11588,7 +11627,7 @@ fn create_directadmin_db(cfg: &DeployServerCfg, db_suffix: &str, db_pass: &str) 
     )?;
     let decoded = url_decode_simple(&res).to_lowercase();
     if decoded.contains("already exists") || decoded.contains("already user") {
-        let _ = change_directadmin_db_password(cfg, db_suffix, db_pass);
+        change_directadmin_db_password(cfg, db_suffix, db_pass)?;
         return Ok("ok_already_exists".to_string());
     }
     if decoded.contains("error=1") {
@@ -12620,7 +12659,12 @@ pub fn handle_deploy_demo_or_prod(
                     job_id,
                     json!({ "status": "info", "step": 3, "progress": 88, "log": "🔄 Đồng bộ lại mật khẩu DB trên DirectAdmin & thử lại..." }),
                 );
-                let _ = change_directadmin_db_password(&srv, &db_suffix, &srv.db_pass);
+                if let Err(da_err) = change_directadmin_db_password(&srv, &db_suffix, &srv.db_pass) {
+                    write_job_log(
+                        job_id,
+                        json!({ "status": "info", "step": 3, "progress": 89, "log": format!("⚠️ DirectAdmin trả về lỗi đồng bộ DB user: {}", da_err) }),
+                    );
+                }
                 std::thread::sleep(std::time::Duration::from_secs(2));
                 bridge_res = call_remote_bridge_post(
                     &srv,

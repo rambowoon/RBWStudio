@@ -119,6 +119,12 @@ class RamboWoonBridge
             case 'clearCache':
                 $this->clearCompiled();
                 break;
+            case 'extractZip':
+                $this->extractZip();
+                break;
+            case 'deleteItems':
+                $this->deleteItems();
+                break;
             default:
                 echo json_encode(['status' => 'error', 'message' => 'Invalid action']);
                 break;
@@ -835,12 +841,14 @@ class RamboWoonBridge
 
     private function removeRecursive($dir)
     {
-        if (!is_dir($dir)) return @unlink($dir);
-        foreach (scandir($dir) as $item) {
-            if ($item == '.' || $item == '..') continue;
+        if (is_link($dir) || !is_dir($dir)) return @unlink($dir);
+        $list = @scandir($dir);
+        if (!is_array($list)) return false;
+        foreach ($list as $item) {
+            if ($item === '.' || $item === '..') continue;
             if (!$this->removeRecursive($dir . DIRECTORY_SEPARATOR . $item)) return false;
         }
-        return rmdir($dir);
+        return @rmdir($dir);
     }
 
     public function deployDb()
@@ -1159,14 +1167,23 @@ class RamboWoonBridge
 
     private function isSystemTable($tableName)
     {
-        $name = strtolower($tableName);
-        $systemKeywords = ['setting', 'user', 'member', 'role', 'permission', 'city', 'district', 'ward', 'province', 'country', 'lang', 'translation'];
-        foreach ($systemKeywords as $kw) {
-            if (strpos($name, $kw) !== false) {
-                return true;
-            }
-        }
-        return false;
+        $name = strtolower(trim($tableName));
+        $preservedTables = [
+            'table_setting',
+            'table_user',
+            'table_lang',
+            'table_order_status',
+            'table_roles',
+            'table_role_has_permissions',
+            'table_user_has_permissions',
+            'table_user_has_roles',
+            'table_properties_list',
+            'table_city',
+            'table_district',
+            'table_ward',
+            'table_wards',
+        ];
+        return in_array($name, $preservedTables, true);
     }
 
     private function exportDatabase($dbConfig, $outputFile, $clean = false)
@@ -1393,10 +1410,27 @@ class RamboWoonBridge
             exit;
         }
 
-        $sqlFile = 'dist.sql';
-        if (!$this->exportDatabase($dbConfig, $sqlFile, true)) {
-            echo json_encode(['status' => 'error', 'message' => 'Không thể export database trên Demo.']);
-            exit;
+        @set_time_limit(0);
+        @ini_set('memory_limit', '512M');
+
+        $requestedSqlName = $_POST['sql_name'] ?? ($_GET['sql_name'] ?? ($inputData['sql_name'] ?? 'dist.sql'));
+        $requestedSqlName = basename(str_replace('\\', '/', (string)$requestedSqlName));
+        $requestedSqlName = preg_replace('/[^a-zA-Z0-9_.-]/', '', $requestedSqlName);
+        if (empty($requestedSqlName) || substr(strtolower($requestedSqlName), -4) !== '.sql') {
+            $requestedSqlName = 'dist.sql';
+        }
+        $sqlFile = $requestedSqlName;
+        @unlink($sqlFile);
+        $dbExported = false;
+        if (!empty($dbConfig['name'])) {
+            $dbExported = $this->exportDatabase($dbConfig, $sqlFile, true);
+            if (!$dbExported) {
+                echo json_encode([
+                    'status' => 'error',
+                    'message' => 'Không thể export database (' . $dbConfig['name'] . ') trên máy chủ.'
+                ]);
+                exit;
+            }
         }
 
         $zipFile = $projectName . '_' . time() . '.zip';
@@ -1404,28 +1438,32 @@ class RamboWoonBridge
 
         if (!$this->packageSource($zipFile, true)) {
             @unlink($sqlFile);
-            echo json_encode(['status' => 'error', 'message' => 'Không thể nén mã nguồn trên Demo.']);
+            echo json_encode(['status' => 'error', 'message' => 'Không thể nén mã nguồn trên máy chủ.']);
             exit;
         }
 
         @unlink($sqlFile);
 
+        $scriptName = basename($_SERVER['SCRIPT_NAME'] ?? 'bridge.php');
         $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
         $host = $_SERVER['HTTP_HOST'];
         $uri = $_SERVER['REQUEST_URI'];
-        $pos = strpos($uri, 'bridge.php');
-        $baseUri = substr($uri, 0, $pos);
+        $pos = strpos($uri, $scriptName);
+        $baseUri = ($pos !== false) ? substr($uri, 0, $pos) : rtrim(dirname($uri), '/') . '/';
         $demoBaseUrl = $scheme . $host . $baseUri;
 
         // Trả về URL file tĩnh tải trực tiếp qua Web Server (tránh hoàn toàn PHP execution timeout và 503)
         $downloadUrl = $demoBaseUrl . urlencode($zipFile);
-        $fallbackUrl = $demoBaseUrl . 'bridge.php?action=downloadTemp&file=' . urlencode($zipFile);
+        $fallbackUrl = $demoBaseUrl . $scriptName . '?action=downloadTemp&file=' . urlencode($zipFile);
 
         echo json_encode([
             'status' => 'success',
             'url' => $downloadUrl,
             'fallback_url' => $fallbackUrl,
-            'file' => $zipFile
+            'file' => $zipFile,
+            'size' => @filesize($zipFile) ?: 0,
+            'db_exported' => $dbExported,
+            'db_name' => $dbConfig['name'] ?? ''
         ]);
         exit;
     }
@@ -1912,6 +1950,155 @@ class RamboWoonBridge
             }
         }
         echo json_encode(['status' => 'success', 'message' => "Đã dọn dẹp $deleted tệp cache compiled.", 'deleted' => $deleted]);
+        exit;
+    }
+
+    public function extractZip()
+    {
+        header('Content-Type: application/json');
+        @set_time_limit(0);
+        @ini_set('memory_limit', '512M');
+
+        $inputData = [];
+        $rawInput = file_get_contents('php://input');
+        if (!empty($rawInput)) {
+            parse_str($rawInput, $inputData);
+        }
+
+        $zipParam = $_POST['file'] ?? ($_GET['file'] ?? ($inputData['file'] ?? ''));
+        $zipFile = basename(str_replace('\\', '/', (string)$zipParam));
+        if (empty($zipFile) || substr(strtolower($zipFile), -4) !== '.zip' || !file_exists($zipFile)) {
+            echo json_encode(['status' => 'error', 'message' => 'Không tìm thấy file ZIP cần giải nén trên máy chủ.']);
+            exit;
+        }
+
+        $extracted = false;
+        $lastErr = '';
+
+        if (function_exists('exec')) {
+            $cmd = 'unzip -o ' . escapeshellarg($zipFile) . ' -d . 2>&1';
+            $out = [];
+            $ret = -1;
+            @exec($cmd, $out, $ret);
+            if ($ret === 0) {
+                $extracted = true;
+            } else {
+                $lastErr = trim(implode("\n", array_slice($out, -5)));
+            }
+        }
+
+        if (!$extracted && class_exists('ZipArchive')) {
+            $zip = new ZipArchive();
+            $openRes = $zip->open($zipFile);
+            if ($openRes === true) {
+                if ($zip->extractTo('.')) {
+                    $extracted = true;
+                } else {
+                    $lastErr = 'ZipArchive extractTo thất bại.';
+                }
+                $zip->close();
+            } else {
+                $lastErr = 'Không thể mở file ZIP (ZipArchive code ' . $openRes . ').';
+            }
+        }
+
+        if ($extracted) {
+            @unlink($zipFile);
+            echo json_encode(['status' => 'success', 'message' => 'Đã giải nén thành công.']);
+        } else {
+            echo json_encode([
+                'status' => 'error',
+                'message' => !empty($lastErr) ? $lastErr : 'Máy chủ không hỗ trợ unzip hoặc ZipArchive.'
+            ]);
+        }
+        exit;
+    }
+
+    public function deleteItems()
+    {
+        header('Content-Type: application/json');
+        @set_time_limit(0);
+        @ini_set('memory_limit', '512M');
+
+        $baseDir = realpath(__DIR__);
+        if ($baseDir === false || $baseDir === '') {
+            echo json_encode(['status' => 'error', 'message' => 'Không xác định được thư mục gốc của bridge.']);
+            exit;
+        }
+
+        $inputData = [];
+        $rawInput = file_get_contents('php://input');
+        if (!empty($rawInput)) {
+            parse_str($rawInput, $inputData);
+        }
+
+        $expectedParent = (string)($_POST['expected_parent'] ?? ($inputData['expected_parent'] ?? ''));
+        if ($expectedParent !== '' && basename($baseDir) !== $expectedParent) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Từ chối xóa: thư mục thực thi không khớp (' . basename($baseDir) . ' != ' . $expectedParent . ').'
+            ]);
+            exit;
+        }
+
+        $itemsRaw = $_POST['items'] ?? ($inputData['items'] ?? '[]');
+        $names = is_array($itemsRaw) ? $itemsRaw : json_decode((string)$itemsRaw, true);
+        if (!is_array($names) || empty($names)) {
+            echo json_encode(['status' => 'error', 'message' => 'Danh sách mục cần xóa không hợp lệ.']);
+            exit;
+        }
+
+        $selfName = basename(__FILE__);
+        $deleted = 0;
+        $failed = [];
+
+        foreach ($names as $rawName) {
+            $name = (string)$rawName;
+            if ($name === '' || $name === '.' || $name === '..' || strpos($name, '/') !== false || strpos($name, '\\') !== false || strpos($name, "\0") !== false || $name === $selfName) {
+                $failed[] = $name;
+                continue;
+            }
+            $target = $baseDir . DIRECTORY_SEPARATOR . $name;
+            if (!file_exists($target) && !is_link($target)) {
+                continue;
+            }
+            if (is_link($target)) {
+                if (@unlink($target)) {
+                    $deleted++;
+                } else {
+                    $failed[] = $name;
+                }
+                continue;
+            }
+            $realTarget = realpath($target);
+            if ($realTarget === false || $realTarget === $baseDir || dirname($realTarget) !== $baseDir) {
+                $failed[] = $name;
+                continue;
+            }
+            if (is_dir($realTarget) && function_exists('exec')) {
+                $cmd = 'rm -rf -- ' . escapeshellarg($realTarget) . ' 2>&1';
+                $out = [];
+                $ret = -1;
+                @exec($cmd, $out, $ret);
+            }
+            if (file_exists($realTarget) || is_link($realTarget)) {
+                $this->removeRecursive($realTarget);
+            }
+            if (file_exists($target) || is_link($target)) {
+                $failed[] = $name;
+            } else {
+                $deleted++;
+            }
+        }
+
+        if (!empty($failed)) {
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Không thể xóa: ' . implode(', ', $failed)
+            ]);
+        } else {
+            echo json_encode(['status' => 'success', 'deleted' => $deleted]);
+        }
         exit;
     }
 }

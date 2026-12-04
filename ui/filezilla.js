@@ -7,6 +7,7 @@
   const PAGE_BATCH_SIZE = 250;
   const LS_QUEUE_HEIGHT = "rbw_fz_queue_height";
   const LS_SELECTED_SITE = "rbw_fz_selected_site";
+  const LS_EXT_AUTO_SAVE = "rbw_fz_ext_auto_save";
 
   function getInvoke() {
     return window.__TAURI__?.core?.invoke || null;
@@ -174,6 +175,7 @@
     suppressClickUntil: 0,
     extChangeQueue: [],
     activeExtPrompt: null,
+    autoSaveExt: localStorage.getItem(LS_EXT_AUTO_SAVE) === "1",
     history: [],
     historySeq: 0,
   };
@@ -216,6 +218,11 @@
             <label class="fz-toggle-chip" title="Tự nén 1 file Zip khi upload từ 15 file trở lên lên host có DirectAdmin (nhanh gấp 10-30 lần)">
               <input type="checkbox" id="fzChkAutoZip" checked />
               <span style="display:inline-flex;align-items:center;gap:4px">${FZ_ICONS.zap} Auto-Zip</span>
+            </label>
+
+            <label class="fz-toggle-chip" title="Tự động lưu đè lên Host ngay khi bạn Ctrl+S trong Code Editor ngoài mà không cần hỏi xác nhận (Mặc định tắt)">
+              <input type="checkbox" id="fzChkAutoSaveExt" />
+              <span>Auto-Lưu Host</span>
             </label>
 
             <div class="fz-field-inline" title="Cách xử lý khi file đích đã tồn tại">
@@ -364,12 +371,12 @@
             <table class="fz-queue-table">
               <thead>
                 <tr>
-                  <th style="width:118px">Hướng</th>
-                  <th style="width:155px">Tên tệp</th>
+                  <th style="width:106px">Hướng</th>
+                  <th style="width:170px">Tên tệp</th>
                   <th>Đích đến</th>
-                  <th style="width:76px">Size</th>
-                  <th style="width:118px">Trạng thái</th>
-                  <th style="width:96px">Thao tác</th>
+                  <th style="width:74px">Size</th>
+                  <th style="width:255px">Trạng thái</th>
+                  <th style="width:88px">Thao tác</th>
                 </tr>
               </thead>
               <tbody id="fzQueueTbody">
@@ -535,10 +542,16 @@
               Tệp <b id="fzExtSaveFileName"></b> vừa có sự thay đổi khi chỉnh sửa bằng ứng dụng ngoài. Bạn có muốn lưu (tải đè) lên Máy chủ không?
             </div>
             <div id="fzExtSaveRemotePath" style="background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--text-2);word-break:break-all;margin-bottom:10px"></div>
-            <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2);cursor:pointer">
-              <input type="checkbox" id="fzExtSaveStopWatch" />
-              <span>Hoàn tất chỉnh sửa và dừng theo dõi tệp này</span>
-            </label>
+            <div style="display:flex;flex-direction:column;gap:7px">
+              <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2);cursor:pointer">
+                <input type="checkbox" id="fzExtSaveStopWatch" />
+                <span>Hoàn tất chỉnh sửa và dừng theo dõi tệp này</span>
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--primary-text);font-weight:600;cursor:pointer">
+                <input type="checkbox" id="fzExtSaveAutoFuture" />
+                <span>Tự động lưu lên Host cho các lần sau (không cần hỏi xác nhận)</span>
+              </label>
+            </div>
           </div>
           <div class="modal-footer">
             <button class="btn btn-ghost" id="fzExtSaveNoBtn">Không</button>
@@ -2326,11 +2339,12 @@
     }
   }
 
-  async function triggerDownloadFullProjectZip(remoteDirPath) {
+  async function triggerDownloadFullProjectZip(remoteDirPath, cleanMode = false) {
     if (!state.connected || !state.activeServer) {
-      showToast("Hãy kết nối máy chủ trước khi tải Full Source!", "error");
+      showToast("Hãy kết nối máy chủ trước khi tải Source!", "error");
       return;
     }
+    const modeLabel = cleanMode ? "Source + SQL rỗng" : "Full Source + SQL";
     const dlg = getDialog();
     let chosenDir = state.local.path || "";
     if (dlg?.open) {
@@ -2339,7 +2353,7 @@
           directory: true,
           multiple: false,
           defaultPath: state.local.path || undefined,
-          title: "Chọn thư mục lưu file ZIP Full Source + SQL",
+          title: `Chọn thư mục lưu file ZIP ${modeLabel}`,
         });
         if (!picked) return; // user cancelled
         chosenDir = Array.isArray(picked) ? picked[0] : picked;
@@ -2349,7 +2363,7 @@
     } else {
       const typed = await askInAppPrompt({
         title: "Chọn thư mục lưu ZIP",
-        subtitle: "Nhập đường dẫn thư mục lưu file ZIP Full Source + SQL trên máy:",
+        subtitle: `Nhập đường dẫn thư mục lưu file ZIP ${modeLabel} trên máy:`,
         defaultValue: chosenDir,
         placeholder: "D:\\Backups",
         okText: "Lưu vào đây",
@@ -2366,15 +2380,21 @@
       state.queue.collapsed = false;
     }
 
-    showToast("Đang yêu cầu Host xuất SQL & đóng gói Full Source (.zip)...", "info");
+    showToast(
+      cleanMode
+        ? "Đang yêu cầu Host xuất SQL rỗng & đóng gói Source sạch (.zip)..."
+        : "Đang yêu cầu Host xuất SQL & đóng gói Full Source (.zip)...",
+      "info"
+    );
     try {
       await fzInvoke("fz_download_full_project_zip", {
         server: state.activeServer,
         remoteDir: remoteDirPath,
         localDestDir: chosenDir,
+        clean: !!cleanMode,
       });
     } catch (e) {
-      showToast(`Không thể bắt đầu tải Full ZIP: ${e}`, "error");
+      showToast(`Không thể bắt đầu tải ${modeLabel}: ${e}`, "error");
     }
   }
 
@@ -2457,7 +2477,8 @@
     const activeCount = (q.active || 0) + (q.queued || 0);
     if (navBadge) {
       navBadge.hidden = activeCount === 0;
-      navBadge.textContent = String(activeCount);
+      navBadge.textContent = activeCount > 999 ? "999+" : String(activeCount);
+      navBadge.title = activeCount > 0 ? `${activeCount} tác vụ đang chạy/chờ` : "";
     }
 
     if (statsEl) {
@@ -2560,11 +2581,20 @@
         const dirLabel =
           j.direction === "upload"
             ? `<span class="fz-dir-pill is-up">${FZ_ICONS.upload} Upload</span>`
-            : `<span class="fz-dir-pill is-down">${FZ_ICONS.download} Tải về</span>`;
-        const dest = j.direction === "upload" ? j.remotePath : j.localPath;
+            : j.direction === "delete_remote"
+              ? `<span class="fz-dir-pill is-del">${FZ_ICONS.trash} Xóa (Host)</span>`
+              : j.direction === "delete_local"
+                ? `<span class="fz-dir-pill is-del">${FZ_ICONS.trash} Xóa (Local)</span>`
+                : `<span class="fz-dir-pill is-down">${FZ_ICONS.download} Tải về</span>`;
+        const dest = j.direction === "upload" || j.direction === "delete_remote" ? j.remotePath : j.localPath;
         const pct = j.totalBytes > 0 ? Math.min(100, Math.round((j.transferredBytes / j.totalBytes) * 100)) : 0;
         let stText = j.status;
-        if (j.status === "running") stText = `${j.batchNote ? j.batchNote + " • " : ""}${pct}%`;
+        if (j.status === "running") {
+          stText =
+            j.totalBytes > 0
+              ? `${j.batchNote ? j.batchNote + " • " : ""}${pct}%`
+              : j.batchNote || "Đang xử lý...";
+        }
         else if (j.status === "zipping") stText = j.batchNote || "Đang nén Zip...";
         else if (j.status === "extracting") stText = "Đang giải nén...";
         else if (j.status === "completed") stText = j.batchNote ? `${j.batchNote}` : "Hoàn tất ✓";
@@ -2574,12 +2604,15 @@
         else if (j.status === "failed") stText = `Lỗi: ${j.error || "Thất bại"}`;
 
         const canCancel = isActiveStatus(j.status);
-        const canRetry = isFailedStatus(j.status);
+        const canRetry = isFailedStatus(j.status) && !String(j.direction || "").startsWith("delete_");
+        const canOpenLocal = j.status === "completed" && j.direction === "download" && !!j.localPath;
         const actionHtml = canCancel
           ? `<button type="button" class="fz-icon-btn" style="height:22px" data-cancel-id="${j.id}">Hủy</button>`
           : canRetry
             ? `<button type="button" class="fz-icon-btn fz-btn-retry-one" style="height:22px" data-retry-id="${j.id}" title="Chạy lại mục này">${FZ_ICONS.refresh} Thử lại</button>`
-            : "—";
+            : canOpenLocal
+              ? `<button type="button" class="fz-icon-btn fz-btn-open-local" style="height:22px" data-open-local="${escHtml(j.localPath)}" title="Mở thư mục đích trên máy tính">${FZ_ICONS.folderOpen} Mở</button>`
+              : "—";
         return `
           <tr>
             <td>${dirLabel}</td>
@@ -2646,7 +2679,13 @@
           icon: FZ_ICONS.package,
           label: "Tải Full Source + SQL (.zip)",
           disabled: !state.connected,
-          action: () => triggerDownloadFullProjectZip(single.path),
+          action: () => triggerDownloadFullProjectZip(single.path, false),
+        });
+        items.push({
+          icon: FZ_ICONS.package,
+          label: "Tải Source + SQL rỗng (.zip)",
+          disabled: !state.connected,
+          action: () => triggerDownloadFullProjectZip(single.path, true),
         });
       }
       items.push({
@@ -3034,37 +3073,24 @@
     );
     if (!ok) return;
 
-    const targetPaths = new Set(items.map((e) => e.path));
+    const drawer = getEl("fzQueueDrawer");
+    if (drawer?.classList.contains("is-collapsed")) {
+      drawer.classList.remove("is-collapsed");
+      state.queue.collapsed = false;
+    }
+
+    showToast(`Đang đưa tác vụ xóa ${label} vào hàng đợi...`, "info");
     try {
-      let res;
       if (paneKey === "local") {
-        res = await fzInvoke("fz_local_delete", { paths: items.map((e) => e.path) });
-        await loadLocalDir(state.local.path);
+        await fzInvoke("fz_local_delete", { paths: items.map((e) => e.path) });
       } else {
-        res = await fzInvoke("fz_remote_delete", {
+        await fzInvoke("fz_remote_delete", {
           server: state.activeServer,
           items: items.map((e) => ({ path: e.path, isDir: !!e.isDir })),
         });
-        await loadRemoteDir(state.remote.path, true);
       }
-
-      const stillExists = state[paneKey].entries.filter((e) => targetPaths.has(e.path));
-      if (!res?.verified || stillExists.length > 0) {
-        const leftNames = stillExists.map((e) => e.name).join(", ") || label;
-        showToast(`Chưa xác nhận xóa thành công (${leftNames} vẫn còn)!`, "error");
-        return;
-      }
-      recordHistoryEntry({
-        type: "delete",
-        pane: paneKey,
-        label: paneKey === "remote" ? "Xóa (Host)" : "Xóa (Local)",
-        name: items.length === 1 ? items[0].name : `${items.length} mục`,
-        fromDir: paneKey === "remote" ? state.remote.path : state.local.path,
-        toDir: "Đã xóa khỏi hệ thống",
-      });
-      showToast(`Đã xóa và xác nhận không còn ${label}`, "success");
     } catch (e) {
-      showToast(`Lỗi khi xóa: ${e}`, "error");
+      showToast(`Lỗi khi bắt đầu xóa: ${e}`, "error");
     }
   }
 
@@ -3096,21 +3122,68 @@
       if (res?.mode === "external_local") {
         showToast("Đã mở tệp bằng Code Editor đã cấu hình", "info");
       } else if (res?.mode === "external_remote") {
-        showToast("Đã mở tệp bằng Code Editor — khi bạn Lưu sẽ hỏi cập nhật lên Host", "info");
+        showToast(
+          state.autoSaveExt
+            ? "Đã mở tệp bằng Code Editor (Auto-Lưu Host đang bật)"
+            : "Đã mở tệp bằng Code Editor — khi bạn Lưu sẽ hỏi cập nhật lên Host",
+          "info"
+        );
       }
     } catch (e) {
       showToast(`${e}`, "error");
     }
   }
 
+  function setExtAutoSave(enabled) {
+    state.autoSaveExt = !!enabled;
+    localStorage.setItem(LS_EXT_AUTO_SAVE, state.autoSaveExt ? "1" : "0");
+    const chkToolbar = getEl("fzChkAutoSaveExt");
+    if (chkToolbar) chkToolbar.checked = state.autoSaveExt;
+    const chkModal = getEl("fzExtSaveAutoFuture");
+    if (chkModal) chkModal.checked = state.autoSaveExt;
+  }
+
+  async function autoUploadEditedFile(item) {
+    try {
+      await fzInvoke("fz_confirm_upload_edited", {
+        watchId: item.watchId,
+        stopWatching: false,
+      });
+      recordHistoryEntry({
+        type: "save",
+        pane: "remote",
+        label: "Tự động lưu (Editor)",
+        name: item.fileName || item.remotePath,
+        fromDir: "",
+        toDir: item.remotePath,
+      });
+      showToast(`Đã tự động lưu "${item.fileName}" lên Host!`, "success");
+      if (
+        state.connected &&
+        getParentDirOf("remote", item.remotePath) === normalizePathForCompare("remote", state.remote.path)
+      ) {
+        await loadRemoteDir(state.remote.path, true);
+      }
+    } catch (e) {
+      showToast(`Lỗi tự động lưu lên Host: ${e}`, "error");
+    }
+  }
+
   function processNextExtChangePrompt() {
     if (state.activeExtPrompt || state.extChangeQueue.length === 0) return;
     const item = state.extChangeQueue.shift();
+    if (state.autoSaveExt) {
+      autoUploadEditedFile(item);
+      processNextExtChangePrompt();
+      return;
+    }
     state.activeExtPrompt = item;
     getEl("fzExtSaveFileName").textContent = item.fileName || item.remotePath;
     getEl("fzExtSaveRemotePath").textContent = `${item.remotePath} (${formatBytes(item.size || 0)})`;
     const cb = getEl("fzExtSaveStopWatch");
     if (cb) cb.checked = false;
+    const cbAuto = getEl("fzExtSaveAutoFuture");
+    if (cbAuto) cbAuto.checked = !!state.autoSaveExt;
     getEl("fzModalExternalSave")?.classList.add("open");
     getEl("fzExtSaveYesBtn")?.focus();
   }
@@ -3119,12 +3192,16 @@
     const item = state.activeExtPrompt;
     const modal = getEl("fzModalExternalSave");
     const stopWatching = !!getEl("fzExtSaveStopWatch")?.checked;
+    const autoFuture = !!getEl("fzExtSaveAutoFuture")?.checked;
     if (!item) {
       modal?.classList.remove("open");
       return;
     }
     const yesBtn = getEl("fzExtSaveYesBtn");
     if (saveToHost) {
+      if (autoFuture && !state.autoSaveExt) {
+        setExtAutoSave(true);
+      }
       if (yesBtn) yesBtn.disabled = true;
       try {
         await fzInvoke("fz_confirm_upload_edited", {
@@ -3326,7 +3403,12 @@
         {
           icon: FZ_ICONS.package,
           label: "Tải Full Source + SQL (.zip)",
-          action: () => triggerDownloadFullProjectZip(state.remote.path),
+          action: () => triggerDownloadFullProjectZip(state.remote.path, false),
+        },
+        {
+          icon: FZ_ICONS.package,
+          label: "Tải Source + SQL rỗng (.zip)",
+          action: () => triggerDownloadFullProjectZip(state.remote.path, true),
         },
         { sep: true },
         { icon: FZ_ICONS.folderPlus, label: "Tạo thư mục mới", action: () => promptCreateFolder("remote") },
@@ -3519,6 +3601,16 @@
       if (undoBtn) {
         const id = parseInt(undoBtn.dataset.undoId, 10);
         if (!Number.isNaN(id)) undoHistoryItem(id);
+        return;
+      }
+      const openLocalBtn = ev.target.closest("[data-open-local]");
+      if (openLocalBtn) {
+        const p = openLocalBtn.dataset.openLocal;
+        if (p) {
+          fzInvoke("fz_open_local_in_explorer", { path: p }).catch((e) => {
+            showToast(`Không thể mở thư mục đích: ${e}`, "error");
+          });
+        }
       }
     });
 
@@ -3539,6 +3631,20 @@
     getEl("fzChmodOctal")?.addEventListener("input", syncChmodCheckboxesFromOctal);
     document.querySelectorAll(".fz-perm-cb").forEach((cb) => cb.addEventListener("change", syncOctalFromChmodCheckboxes));
 
+    const chkAutoSave = getEl("fzChkAutoSaveExt");
+    if (chkAutoSave) {
+      chkAutoSave.checked = !!state.autoSaveExt;
+      chkAutoSave.addEventListener("change", (ev) => {
+        setExtAutoSave(!!ev.target.checked);
+        showToast(
+          state.autoSaveExt
+            ? "Đã bật Auto-Lưu lên Host (Ctrl+S trong IDE sẽ tự lưu không hỏi)"
+            : "Đã tắt Auto-Lưu — sẽ hỏi xác nhận trước khi lưu lên Host",
+          "info"
+        );
+      });
+    }
+
     getEl("fzExtSaveYesBtn")?.addEventListener("click", () => resolveExtChangePrompt(true));
     getEl("fzExtSaveNoBtn")?.addEventListener("click", () => resolveExtChangePrompt(false));
     getEl("fzExtSaveCloseBtn")?.addEventListener("click", () => resolveExtChangePrompt(false));
@@ -3558,6 +3664,10 @@
       listen("fz-external-file-changed", (ev) => {
         const p = ev?.payload;
         if (!p || !p.watchId) return;
+        if (state.autoSaveExt) {
+          autoUploadEditedFile(p);
+          return;
+        }
         // Deduplicate queued prompt for same watchId
         state.extChangeQueue = state.extChangeQueue.filter((x) => x.watchId !== p.watchId);
         state.extChangeQueue.push(p);
@@ -3566,12 +3676,42 @@
       listen("fz-fullzip-finished", (ev) => {
         const p = ev?.payload;
         if (!p) return;
+        const isClean = !!p.clean;
         if (p.status === "success") {
-          const sqlNote = p.dbExported ? ` + SQL (${p.dbName})` : " (không có DB)";
-          showToast(`Đã lưu Full Source${sqlNote}: ${p.localPath}`, "success");
+          const sqlNote = p.dbExported
+            ? isClean
+              ? ` + SQL rỗng (${p.dbName})`
+              : ` + SQL (${p.dbName})`
+            : " (không có DB)";
+          const prefix = isClean ? "Source sạch" : "Full Source";
+          showToast(`Đã lưu ${prefix}${sqlNote}: ${p.localPath}`, "success");
           if (state.local.path) loadLocalDir(state.local.path);
         } else if (p.message) {
-          showToast(`Lỗi tải Full ZIP: ${p.message}`, "error");
+          showToast(`Lỗi tải ${isClean ? "Source + SQL rỗng" : "Full ZIP"}: ${p.message}`, "error");
+        }
+      });
+      listen("fz-delete-finished", (ev) => {
+        const p = ev?.payload;
+        if (!p) return;
+        if (p.pane === "remote" && state.connected) {
+          loadRemoteDir(state.remote.path, true);
+        } else if (p.pane === "local" && state.local.path) {
+          loadLocalDir(state.local.path);
+        }
+        if (p.status === "success") {
+          recordHistoryEntry({
+            type: "delete",
+            pane: p.pane,
+            label: p.pane === "remote" ? "Xóa (Host)" : "Xóa (Local)",
+            name: p.label || "Đã xóa",
+            fromDir: p.parentDir || (p.pane === "remote" ? state.remote.path : state.local.path),
+            toDir: "Đã xóa khỏi hệ thống",
+          });
+          showToast(`Đã xóa và xác nhận không còn ${p.label}`, "success");
+        } else if (p.status === "cancelled") {
+          showToast(`Đã hủy xóa ${p.label}`, "info");
+        } else if (p.message) {
+          showToast(`Lỗi khi xóa: ${p.message}`, "error");
         }
       });
       listen("tauri://drag-drop", (ev) => {
