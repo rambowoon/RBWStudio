@@ -1957,15 +1957,15 @@
     }
   }
 
-  function applyFilterAndSort(paneKey) {
+  function applyFilterAndSort(paneKey, renderOpts = null) {
     const pState = state[paneKey];
     const q = (pState.filter || "").trim().toLowerCase();
     const base = q ? pState.entries.filter((e) => e.name.toLowerCase().includes(q)) : pState.entries;
     pState.filtered = sortPaneEntries(base, pState.sortBy, pState.sortAsc);
-    renderPaneTable(paneKey, true);
+    renderPaneTable(paneKey, true, renderOpts);
   }
 
-  function renderPaneTable(paneKey, reset) {
+  function renderPaneTable(paneKey, reset, renderOpts = null) {
     const pState = state[paneKey];
     const tbody = getEl(paneKey === "local" ? "fzLocalTbody" : "fzRemoteTbody");
     const emptyEl = getEl(paneKey === "local" ? "fzLocalEmpty" : "fzRemoteEmpty");
@@ -1976,7 +1976,7 @@
       cancelSpringTimer();
       tbody.innerHTML = "";
       pState.renderedCount = 0;
-      if (wrap) wrap.scrollTop = 0;
+      if (wrap && typeof renderOpts?.preserveScroll !== "number") wrap.scrollTop = 0;
 
       // Top ".." parent directory row (click once to navigate back; drag-hold 1s to auto-back while keeping drag active)
       const parentPath = getPaneParentPath(paneKey);
@@ -2023,8 +2023,12 @@
     emptyEl.style.display = "none";
 
     const start = pState.renderedCount;
-    const end = Math.min(pState.filtered.length, start + PAGE_BATCH_SIZE);
+    const batchSize = reset ? Math.max(PAGE_BATCH_SIZE, renderOpts?.minRenderCount || 0) : PAGE_BATCH_SIZE;
+    const end = Math.min(pState.filtered.length, start + batchSize);
     if (start >= end) {
+      if (reset && wrap && typeof renderOpts?.preserveScroll === "number") {
+        wrap.scrollTop = renderOpts.preserveScroll;
+      }
       updatePaneFooter(paneKey);
       return;
     }
@@ -2070,6 +2074,9 @@
     }
     tbody.appendChild(frag);
     pState.renderedCount = end;
+    if (reset && wrap && typeof renderOpts?.preserveScroll === "number") {
+      wrap.scrollTop = renderOpts.preserveScroll;
+    }
     updatePaneFooter(paneKey);
   }
 
@@ -2166,18 +2173,35 @@
 
   async function loadLocalDir(targetPath) {
     const seq = ++state.local.navSeq;
+    const prevPath = state.local.path;
+    const wrap = getEl("fzLocalTableWrap");
+    const prevScroll = wrap ? wrap.scrollTop : 0;
+    const prevRendered = state.local.renderedCount || 0;
+    const prevSelected = new Set(state.local.selected);
     try {
       const res = await fzInvoke("fz_list_local", { path: targetPath || "" });
       if (seq !== state.local.navSeq) return;
-      state.local.path = res.path || "";
+      const nextPath = res.path || "";
+      const sameDir = !!prevPath && normalizePathForCompare("local", prevPath) === normalizePathForCompare("local", nextPath);
+      state.local.path = nextPath;
       state.local.parent = res.parent || "";
       state.local.entries = res.entries || [];
       state.local.selected.clear();
-      state.local.lastClickedIdx = -1;
+      if (sameDir && prevSelected.size > 0) {
+        const entryPaths = new Set(state.local.entries.map((e) => e.path));
+        for (const sp of prevSelected) {
+          if (entryPaths.has(sp)) state.local.selected.add(sp);
+        }
+      } else {
+        state.local.lastClickedIdx = -1;
+      }
       const inp = getEl("fzLocalPathInput");
       if (inp) inp.value = state.local.path;
       renderPaneBreadcrumbs("local");
-      applyFilterAndSort("local");
+      applyFilterAndSort(
+        "local",
+        sameDir ? { preserveScroll: prevScroll, minRenderCount: prevRendered } : null,
+      );
     } catch (e) {
       if (seq !== state.local.navSeq) return;
       showToast(`Lỗi mở thư mục Local: ${e}`, "error");
@@ -2187,6 +2211,11 @@
   async function loadRemoteDir(path, forceRefresh = false) {
     if (!state.connected || !state.activeServer) return;
     const seq = ++state.remote.navSeq;
+    const prevPath = state.remote.path;
+    const wrap = getEl("fzRemoteTableWrap");
+    const prevScroll = wrap ? wrap.scrollTop : 0;
+    const prevRendered = state.remote.renderedCount || 0;
+    const prevSelected = new Set(state.remote.selected);
     try {
       const res = await fzInvoke("fz_list_remote", {
         server: state.activeServer,
@@ -2194,15 +2223,27 @@
         forceRefresh: !!forceRefresh,
       });
       if (seq !== state.remote.navSeq) return;
-      state.remote.path = res.path || "/";
+      const nextPath = res.path || "/";
+      const sameDir = !!prevPath && normalizePathForCompare("remote", prevPath) === normalizePathForCompare("remote", nextPath);
+      state.remote.path = nextPath;
       state.remote.entries = res.entries || [];
       state.remote.selected.clear();
-      state.remote.lastClickedIdx = -1;
+      if (sameDir && prevSelected.size > 0) {
+        const entryPaths = new Set(state.remote.entries.map((e) => e.path));
+        for (const sp of prevSelected) {
+          if (entryPaths.has(sp)) state.remote.selected.add(sp);
+        }
+      } else {
+        state.remote.lastClickedIdx = -1;
+      }
       state.engineLabel = res.engine || state.engineLabel;
       state.poolIdle = res.poolIdle ?? state.poolIdle;
       getEl("fzRemotePathInput").value = state.remote.path;
       renderPaneBreadcrumbs("remote");
-      applyFilterAndSort("remote");
+      applyFilterAndSort(
+        "remote",
+        sameDir ? { preserveScroll: prevScroll, minRenderCount: prevRendered } : null,
+      );
       if (state.lastConnIssueType === "error") {
         clearRemoteConnIssue();
       } else {
