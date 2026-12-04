@@ -616,6 +616,23 @@ pub fn open_in_file_manager(path: &str) -> Result<(), String> {
 }
 
 pub fn open_in_vscode(path: &str) -> Result<(), String> {
+    let settings = crate::rbw_pro_backend::get_settings_data();
+    let custom_editor = settings
+        .get("editor_path")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_matches('"')
+        .to_string();
+
+    if !custom_editor.is_empty() && Path::new(&custom_editor).exists() {
+        Command::new(&custom_editor)
+            .arg(path)
+            .spawn()
+            .map_err(|e| format!("Không thể mở Code Editor ({}): {}", custom_editor, e))?;
+        return Ok(());
+    }
+
     #[cfg(target_os = "windows")]
     {
         create_hidden_command("cmd")

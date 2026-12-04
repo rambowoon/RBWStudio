@@ -667,8 +667,9 @@ body {
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-3); background-clip: padding-box; border: 2px solid transparent; }
 
-/* ---------------- RBW Pro Suite ---------------- */
+/* ---------------- RBW Pro Suite & Host Explorer ---------------- */
 .content:has(#tab-pro.active),
+.content:has(#tab-filezilla.active),
 body.tab-is-pro .content {
   padding: 0 !important;
   overflow: hidden !important;
@@ -678,7 +679,9 @@ body.tab-is-pro .content {
   width: 100% !important;
 }
 #tab-pro.pro-fullbleed,
-body.tab-is-pro #tab-pro {
+#tab-filezilla.pro-fullbleed,
+body.tab-is-pro #tab-pro,
+body.tab-is-pro #tab-filezilla {
   width: 100% !important;
   height: 100% !important;
   flex: 1 !important;
@@ -687,7 +690,9 @@ body.tab-is-pro #tab-pro {
   overflow: hidden !important;
 }
 #tab-pro.pro-fullbleed.active,
-body.tab-is-pro #tab-pro.active {
+#tab-filezilla.pro-fullbleed.active,
+body.tab-is-pro #tab-pro.active,
+body.tab-is-pro #tab-filezilla.active {
   display: flex !important;
   flex-direction: column !important;
   width: 100% !important;

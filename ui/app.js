@@ -57,6 +57,16 @@ const ICONS = {
   xCircle: `<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>`,
   list: `<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>`,
   alertTriangle: `<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>`,
+  harddrive: `<line x1="22" y1="12" x2="2" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" y1="16" x2="6.01" y2="16"/><line x1="10" y1="16" x2="10.01" y2="16"/>`,
+  upload: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>`,
+  folderPlus: `<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>`,
+  edit: `<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>`,
+  shield: `<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>`,
+  arrowUp: `<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>`,
+  archive: `<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>`,
+  fileText: `<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>`,
+  chevronsRight: `<polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/>`,
+  chevronsLeft: `<polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/>`,
 };
 
 function svgIcon(name, size = 16) {
@@ -201,7 +211,7 @@ function bindNavigation() {
       const panel = document.getElementById(`tab-${tabKey}`);
       if (panel) panel.classList.add("active");
 
-      const isProTab = tabKey === "pro";
+      const isProTab = tabKey === "pro" || tabKey === "filezilla";
       if (isProTab) {
         document.body.classList.add("tab-is-pro");
       } else {
@@ -219,6 +229,7 @@ function bindNavigation() {
         if (appState.settings?.lowSpecMode) pollServiceAndMailStatus(true);
         refreshEmailsList();
       }
+      if (tabKey === "filezilla") window.FileZillaUI?.onTabActivated();
       if (tabKey === "store") refreshStoreItems();
       if (tabKey === "pro") refreshProSuite();
       if (tabKey === "about") checkUpdateInfo();
@@ -1416,6 +1427,9 @@ document.addEventListener("contextmenu", (e) => {
   if (!e.target.closest(".site-card .icon-btn")) {
     closeContextMenu();
   }
+  if (!e.target.closest("input, textarea, [contenteditable='true']")) {
+    e.preventDefault();
+  }
 });
 
 function openSiteContextMenu(btn, x, y) {
@@ -2555,6 +2569,9 @@ function initProSuiteEvents() {
     } else if (event.data && event.data.type === "rbw-open-tab" && event.data.tab) {
       const tabTarget = event.data.tab;
       document.querySelector(`.nav-item[data-tab="${tabTarget}"]`)?.click();
+    } else if (event.data && event.data.type === "rbw-open-filezilla") {
+      document.querySelector(`.nav-item[data-tab="filezilla"]`)?.click();
+      window.FileZillaUI?.openProjectContext(event.data.project || "", event.data.category || "");
     }
   });
 }

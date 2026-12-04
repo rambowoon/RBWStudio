@@ -4166,6 +4166,19 @@ const App = {
 		}
 	},
 
+	openHostExplorer() {
+		const isDetailVisible =
+			document.getElementById("view-project-detail")?.style.display !== "none";
+		const project = isDetailVisible ? (this.currentProjectName || this.currentProject || "") : "";
+		const category = isDetailVisible ? (this.currentCategory || "") : "";
+		if (window.parent && window.parent !== window) {
+			window.parent.postMessage(
+				{ type: "rbw-open-filezilla", project, category },
+				"*",
+			);
+		}
+	},
+
 	async unlinkDemoAccount() {
 		const name = document.getElementById("set_demo_project_name").value;
 		const category = document.getElementById("set_demo_category").value;
@@ -4200,4 +4213,9 @@ const App = {
 	},
 };
 
+document.addEventListener("contextmenu", (e) => {
+	if (!e.target.closest("input, textarea, [contenteditable='true']")) {
+		e.preventDefault();
+	}
+});
 document.addEventListener("DOMContentLoaded", () => App.init());

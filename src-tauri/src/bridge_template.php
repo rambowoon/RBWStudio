@@ -503,26 +503,51 @@ class RamboWoonBridge
     {
         $db = $this->getDbConfigFromEnv();
         if (!empty($db['name'])) return $db;
-        return $this->getDbConfigFromConfigPhp();
+        $db = $this->getDbConfigFromConfigPhp();
+        if (!empty($db['name'])) return $db;
+        return $this->getDbConfigFromWpConfig();
+    }
+
+    private function getDbConfigFromWpConfig()
+    {
+        $db = ['host' => 'localhost', 'name' => '', 'user' => '', 'pass' => ''];
+        if (!file_exists('wp-config.php')) return $db;
+
+        $content = file_get_contents('wp-config.php');
+        $map = [
+            'DB_HOST' => 'host',
+            'DB_NAME' => 'name',
+            'DB_USER' => 'user',
+            'DB_PASSWORD' => 'pass',
+        ];
+        foreach ($map as $const => $dest) {
+            if (preg_match("/define\s*\(\s*['\"]" . $const . "['\"]\s*,\s*['\"]([^'\"]*)['\"]\s*\)/i", $content, $m)) {
+                $db[$dest] = $m[1];
+            }
+        }
+        return $db;
     }
 
     private function getDbConfigFromConfigPhp()
     {
         $db = ['host' => 'localhost', 'name' => '', 'user' => '', 'pass' => ''];
-        $cfgPath = 'libraries/config.php';
-        if (!file_exists($cfgPath)) return $db;
-
-        $content = file_get_contents($cfgPath);
-        $keys = [
-            'host' => 'host',
-            'dbname' => 'name',
-            'username' => 'user',
-            'password' => 'pass',
-        ];
-        foreach ($keys as $k => $dest) {
-            if (preg_match("/['\"]" . preg_quote($k, '/') . "['\"]\s*=>\s*['\"]([^'\"]*)['\"]/", $content, $m)) {
-                $db[$dest] = $m[1];
+        foreach (['libraries/config.php', 'config/config.php'] as $cfgPath) {
+            if (!file_exists($cfgPath)) continue;
+            $content = file_get_contents($cfgPath);
+            $keys = [
+                'host' => 'host',
+                'dbname' => 'name',
+                'username' => 'user',
+                'password' => 'pass',
+            ];
+            foreach ($keys as $k => $dest) {
+                if (preg_match("/['\"]" . preg_quote($k, '/') . "['\"]\s*=>\s*['\"]([^'\"]*)['\"]/", $content, $m)) {
+                    $db[$dest] = $m[1];
+                } else if (preg_match('/\$config\s*\[\s*[\'"]database[\'"]\s*\]\s*\[\s*[\'"]' . preg_quote($k, '/') . '[\'"]\s*\]\s*=\s*[\'"]([^\'"]*)[\'"]/', $content, $m)) {
+                    $db[$dest] = $m[1];
+                }
             }
+            if (!empty($db['name'])) return $db;
         }
         return $db;
     }
@@ -1218,7 +1243,7 @@ class RamboWoonBridge
 
     private function packageSource($zipFile, $clean = false)
     {
-        $excludes = ['.agents', 'bridge.php', 'dist.zip', 'vite.config.js', 'README.md', '.gitignore', 'package_temp.zip', 'backups', basename($zipFile)];
+        $excludes = ['.agents', 'bridge.php', 'rbw_fullpkg_', basename(__FILE__), 'dist.zip', 'vite.config.js', 'README.md', '.gitignore', 'package_temp.zip', 'backups', basename($zipFile)];
         $mediaExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'pdf', 'zip', 'rar', 'docx', 'xlsx'];
         $alwaysEmptyFolders = ['thumbs', 'watermarks', 'caches', 'compiled'];
         
@@ -1304,23 +1329,68 @@ class RamboWoonBridge
     public function package()
     {
         header('Content-Type: application/json');
-        $dbRaw = $_POST['db_config'] ?? null;
-        $projectName = $_POST['project_name'] ?? 'package';
-        $projectName = preg_replace('/[^a-zA-Z0-9_-]/', '', $projectName);
-
-        if (!$dbRaw) {
-            $rawInput = file_get_contents('php://input');
-            if (!empty($rawInput)) {
-                parse_str($rawInput, $inputData);
-                $dbRaw = $inputData['db_config'] ?? null;
-                if (empty($projectName) && !empty($inputData['project_name'])) {
-                    $projectName = preg_replace('/[^a-zA-Z0-9_-]/', '', $inputData['project_name']);
-                }
-            }
+        $inputData = [];
+        $rawInput = file_get_contents('php://input');
+        if (!empty($rawInput)) {
+            parse_str($rawInput, $inputData);
         }
+
+        $dbRaw = $_POST['db_config'] ?? ($inputData['db_config'] ?? null);
+        $projectName = $_POST['project_name'] ?? ($_GET['project_name'] ?? ($inputData['project_name'] ?? 'package'));
+        $projectName = preg_replace('/[^a-zA-Z0-9_-]/', '', $projectName);
+        if (empty($projectName)) $projectName = 'package';
+
+        $isFull = !empty($_POST['full']) || !empty($_GET['full']) || !empty($inputData['full']);
         $dbConfig = json_decode($dbRaw ?? '', true);
         if (empty($dbConfig) || empty($dbConfig['name'])) {
             $dbConfig = $this->getDbConfig();
+        }
+
+        if ($isFull) {
+            @set_time_limit(0);
+            @ini_set('memory_limit', '512M');
+
+            $sqlFile = $projectName . '.sql';
+            @unlink($sqlFile);
+            $dbExported = false;
+            if (!empty($dbConfig['name'])) {
+                $dbExported = $this->exportDatabase($dbConfig, $sqlFile, false);
+                if (!$dbExported) {
+                    echo json_encode([
+                        'status' => 'error',
+                        'message' => 'Không thể xuất Database (' . $dbConfig['name'] . ') trên máy chủ.'
+                    ]);
+                    exit;
+                }
+            }
+
+            $zipFile = $projectName . '_full_' . time() . '.zip';
+            @unlink($zipFile);
+            if (!$this->packageSource($zipFile, false)) {
+                @unlink($sqlFile);
+                echo json_encode(['status' => 'error', 'message' => 'Không thể nén toàn bộ mã nguồn trên máy chủ.']);
+                exit;
+            }
+            @unlink($sqlFile);
+
+            $scriptName = basename($_SERVER['SCRIPT_NAME'] ?? 'bridge.php');
+            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
+            $host = $_SERVER['HTTP_HOST'];
+            $uri = $_SERVER['REQUEST_URI'];
+            $pos = strpos($uri, $scriptName);
+            $baseUri = ($pos !== false) ? substr($uri, 0, $pos) : rtrim(dirname($uri), '/') . '/';
+            $demoBaseUrl = $scheme . $host . $baseUri;
+
+            echo json_encode([
+                'status' => 'success',
+                'url' => $demoBaseUrl . urlencode($zipFile),
+                'fallback_url' => $demoBaseUrl . $scriptName . '?action=downloadTemp&file=' . urlencode($zipFile),
+                'file' => $zipFile,
+                'size' => @filesize($zipFile) ?: 0,
+                'db_exported' => $dbExported,
+                'db_name' => $dbConfig['name'] ?? ''
+            ]);
+            exit;
         }
 
         $sqlFile = 'dist.sql';

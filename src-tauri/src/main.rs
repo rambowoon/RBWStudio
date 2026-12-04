@@ -7,6 +7,7 @@ mod db;
 mod deploy;
 mod downloads;
 mod fonts;
+mod ftp_explorer;
 mod mail;
 mod pro_tools;
 mod rbw_pro_backend;
@@ -614,7 +615,7 @@ async fn check_github_update() -> ReleaseInfo {
                 let tag = val
                     .get("tag_name")
                     .and_then(|v| v.as_str())
-                    .unwrap_or("v1.0.0")
+                    .unwrap_or("v2.0.0")
                     .trim_start_matches('v')
                     .to_string();
                 let notes = val
@@ -1762,7 +1763,39 @@ fn main() {
             rbw_pro_load_image,
             start_color_picker,
             get_color_picker_status,
-            install_macos_homebrew_services
+            install_macos_homebrew_services,
+            ftp_explorer::fz_get_presets,
+            ftp_explorer::fz_get_site_manager_data,
+            ftp_explorer::fz_save_custom_sites,
+            ftp_explorer::fz_download_full_project_zip,
+            ftp_explorer::fz_resolve_project_context,
+            ftp_explorer::fz_local_roots,
+            ftp_explorer::fz_list_local,
+            ftp_explorer::fz_local_mkdir,
+            ftp_explorer::fz_local_rename,
+            ftp_explorer::fz_local_move,
+            ftp_explorer::fz_local_delete,
+            ftp_explorer::fz_open_local_in_explorer,
+            ftp_explorer::fz_connect,
+            ftp_explorer::fz_disconnect,
+            ftp_explorer::fz_diagnose_connection,
+            ftp_explorer::fz_list_remote,
+            ftp_explorer::fz_remote_mkdir,
+            ftp_explorer::fz_remote_rename,
+            ftp_explorer::fz_remote_move,
+            ftp_explorer::fz_remote_delete,
+            ftp_explorer::fz_remote_chmod,
+            ftp_explorer::fz_remote_read_text,
+            ftp_explorer::fz_remote_save_text,
+            ftp_explorer::fz_open_file_in_editor,
+            ftp_explorer::fz_confirm_upload_edited,
+            ftp_explorer::fz_stop_edit_watch,
+            ftp_explorer::fz_remote_extract_zip,
+            ftp_explorer::fz_enqueue_transfer,
+            ftp_explorer::fz_get_queue_status,
+            ftp_explorer::fz_cancel_transfer,
+            ftp_explorer::fz_retry_failed,
+            ftp_explorer::fz_clear_finished
         ])
         .run(tauri::generate_context!())
         .expect("Lỗi khởi chạy ứng dụng RBWStudio");

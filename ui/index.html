@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>RBWStudio</title>
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="filezilla.css" />
 </head>
 <body>
   <!-- ============ HEADER ============ -->
@@ -13,7 +14,7 @@
       <img src="logo.png" alt="RBWStudio" class="brand-logo-img" data-tauri-drag-region />
       <div class="brand-text" data-tauri-drag-region>
         <span class="brand-title" data-tauri-drag-region>RBWStudio</span>
-        <span class="brand-sub" id="osBadge" data-tauri-drag-region>v1.0.0</span>
+        <span class="brand-sub" id="osBadge" data-tauri-drag-region>v2.0.0</span>
       </div>
     </div>
 
@@ -44,6 +45,7 @@
         <button class="nav-item" data-tab="mail"><i data-icon="mail"></i><span>Mail Sandbox</span><span class="nav-count nav-count-alert" id="unreadMailBadge" hidden>0</span></button>
 
         <div class="nav-label">Công cụ</div>
+        <button class="nav-item" data-tab="filezilla"><i data-icon="harddrive"></i><span>Quản lý File Host</span><span class="nav-count" id="fzQueueNavBadge" hidden>0</span></button>
         <button class="nav-item" data-tab="store"><i data-icon="package"></i><span>Kho tải phần mềm</span></button>
         <button class="nav-item" data-tab="settings"><i data-icon="settings"></i><span>Cài đặt chung</span></button>
 
@@ -428,8 +430,11 @@
 
       <!-- PRO SUITE (Full Authentic RBWManager Workspace) -->
       <section class="tab-panel pro-fullbleed" id="tab-pro">
-        <iframe id="rbwProFrame" class="pro-manager-frame" src="pro/index.html?v=2.0.6" allow="clipboard-read; clipboard-write"></iframe>
+        <iframe id="rbwProFrame" class="pro-manager-frame" src="pro/index.html?v=2.0.7" allow="clipboard-read; clipboard-write"></iframe>
       </section>
+
+      <!-- HOST EXPLORER (FILEZILLA DUAL-PANE) -->
+      <section class="tab-panel pro-fullbleed" id="tab-filezilla"></section>
 
       <!-- UPDATE -->
       <section class="tab-panel" id="tab-about">
@@ -446,7 +451,7 @@
           <div class="update-row">
             <span class="tile tile-indigo"><i data-icon="package" data-size="18"></i></span>
             <div class="update-info">
-              <div class="update-ver">Phiên bản hiện tại <span id="lblCurrentVer">v1.0.0</span></div>
+              <div class="update-ver">Phiên bản hiện tại <span id="lblCurrentVer">v2.0.0</span></div>
               <div class="update-status" id="lblLatestVerStatus">Đang dùng kiến trúc Rust + Tauri v2.</div>
             </div>
             <div class="update-actions" style="display:flex;gap:8px;align-items:center;">
@@ -714,5 +719,6 @@
   <div class="toast-stack" id="toastStack"></div>
 
   <script src="app.js"></script>
+  <script src="filezilla.js"></script>
 </body>
 </html>
