@@ -1,0 +1,1402 @@
+import { ScrollView } from "std-widgets.slint";
+import "./fonts/Inter.ttf";
+import { Theme } from "theme.slint";
+import {
+    CacheItemRow, DemoServerRow, EmailRow, FzFileRow, FzQueueItemRow,
+    HostEntryRow, ProBackupItemRow, ProCategoryRow, ProFontItemRow,
+    ProHistoryItemRow, ProHostFileRow, ProImageItemRow, ProMediaGroupRow, ProProjectRow,
+    ProSchemaItemRow, ProSeedSubTypeRow, ProStepItemRow, SiteRow, StoreItemRow
+} from "types.slint";
+import { Btn, IconBtn, SvgIcon, ToastPopup } from "widgets.slint";
+import { DashboardTab } from "dashboard_tab.slint";
+import { SitesTab } from "sites_tab.slint";
+import { MailTab } from "mail_tab.slint";
+import { FilezillaTab } from "filezilla_tab.slint";
+import { StoreTab } from "store_tab.slint";
+import { SettingsTab } from "settings_tab.slint";
+import { ProTab } from "pro_tab.slint";
+import { AboutTab } from "about_tab.slint";
+import { ModalsLayer } from "modals.slint";
+
+export {
+    Theme, SiteRow, EmailRow, StoreItemRow, DemoServerRow, FzFileRow, FzQueueItemRow,
+    ProCategoryRow, ProProjectRow, ProImageItemRow, ProMediaGroupRow, ProSeedSubTypeRow,
+    ProFontItemRow, ProSchemaItemRow, ProHostFileRow, ProBackupItemRow, ProStepItemRow,
+    ProHistoryItemRow, HostEntryRow, CacheItemRow
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <string> badge-text: "";
+    in property <bool> badge-alert: false;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 34px;
+    border-radius: 8px;
+    background: active ? Theme.primary-soft : (ta.has-hover ? Theme.surface-3 : transparent);
+
+    // Exact .nav-item.active::before 3px left gradient indicator bar
+    if active: Rectangle {
+        x: -10px;
+        y: 8px;
+        width: 3px;
+        height: parent.height - 16px;
+        border-top-right-radius: 3px;
+        border-bottom-right-radius: 3px;
+        background: Theme.primary-grad;
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: root.icon;
+                size: 16px;
+                icon-color: root.active ? Theme.primary-text : (ta.has-hover ? Theme.text-secondary : Theme.text-muted);
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: label;
+            font-size: 13px;
+            font-weight: active ? 600 : 500;
+            color: active ? Theme.primary-text : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if badge-text != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                min-width: 20px;
+                border-radius: 9px;
+                background: badge-alert ? Theme.danger : Theme.surface-3;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    Text {
+                        text: badge-text;
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        color: badge-alert ? #FFFFFF : Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "RBWStudio - Portable Web Server Manager";
+    default-font-family: "Inter";
+    icon: @image-url("../icons/icon.png");
+    no-frame: true;
+    min-width: (active-tab == "pro" || active-tab == "filezilla") ? 1280px : 1080px;
+    min-height: (active-tab == "pro" || active-tab == "filezilla") ? 860px : 680px;
+    preferred-width: (active-tab == "pro" || active-tab == "filezilla") ? 1440px : 1080px;
+    preferred-height: (active-tab == "pro" || active-tab == "filezilla") ? 920px : 680px;
+    background: transparent;
+
+    // Global App State
+    in-out property <string> active-tab: "dashboard"; // dashboard|sites|mail|filezilla|store|settings|pro|about
+    in property <string> os-badge: "v2.0.1 · Slint Native";
+    in property <string> header-status-text: "Sẵn sàng";
+    in property <int> sites-count: 0;
+    in property <int> unread-mail-count: 0;
+    in property <int> fz-queue-count: 0;
+    in property <bool> update-badge-visible: false;
+    in property <string> running-count-str: "0/3";
+
+    // Toast
+    in-out property <string> toast-message: "";
+    in-out property <string> toast-kind: "info";
+    in-out property <bool> toast-shown: false;
+
+    // Shared service status (Dashboard + Sidebar)
+    in property <string> web-server-type: "Apache";
+    in property <bool> web-running: false;
+    in property <bool> php-running: false;
+    in property <bool> mysql-running: false;
+    in property <int> web-port: 80;
+    in property <int> php-port: 9000;
+    in property <int> mysql-port: 3306;
+    in property <string> active-web-version: "";
+    in property <string> active-php-version: "";
+    in property <string> active-mysql-version: "";
+    in property <[string]> web-versions: [];
+    in property <[string]> php-versions: [];
+    in property <[string]> mysql-versions: [];
+    in property <string> www-root: "./www";
+
+    // Sites Tab
+    in-out property <string> sites-search-query: "";
+    in property <[SiteRow]> sites-list: [];
+    in property <[string]> site-engine-options: [];
+
+    // Mail Tab
+    in property <[EmailRow]> emails-list: [];
+    in property <string> mail-selected-id: "";
+    in property <string> mail-preview-subject: "Chưa chọn email";
+    in property <string> mail-preview-meta: "";
+    in property <string> mail-preview-body: "";
+
+    // FileZilla Tab
+    in property <[string]> fz-preset-labels: [];
+    in-out property <int> fz-selected-preset-index: -1;
+    in-out property <string> fz-host: "";
+    in-out property <string> fz-port: "21";
+    in-out property <string> fz-username: "";
+    in-out property <string> fz-password: "";
+    in-out property <string> fz-tls-mode: "auto";
+    in property <bool> fz-connected: false;
+    in property <string> fz-conn-badge: "Chưa kết nối";
+    in property <[string]> fz-local-roots: [];
+    in-out property <string> fz-local-path: "";
+    in property <[FzFileRow]> fz-local-entries: [];
+    in-out property <string> fz-local-filter: "";
+    in property <int> fz-local-selected-count: 0;
+    in-out property <string> fz-remote-path: "/";
+    in property <[FzFileRow]> fz-remote-entries: [];
+    in-out property <string> fz-remote-filter: "";
+    in property <int> fz-remote-selected-count: 0;
+    in-out property <bool> fz-auto-zip: true;
+    in-out property <bool> fz-auto-save-ext: false;
+    in-out property <string> fz-conflict-policy: "overwrite";
+    in property <string> fz-active-watch-id: "";
+    in property <string> fz-active-watch-file: "";
+    in property <[FzQueueItemRow]> fz-queue-items: [];
+    in property <string> fz-queue-summary: "Đang chạy: 0 · Chờ: 0 · Xong: 0";
+    in property <int> fz-queue-count-active: 0;
+    in property <int> fz-queue-count-done: 0;
+    in property <int> fz-queue-count-failed: 0;
+    in property <int> fz-queue-count-history: 0;
+    in-out property <bool> fz-text-editor-open: false;
+    in property <string> fz-text-editor-title: "";
+    in-out property <string> fz-text-editor-content: "";
+
+    // Store Tab
+    in-out property <string> store-active-category: "php";
+    in property <string> store-sync-subtitle: "Tải bản chính chủ, tự động giải nén và cấu hình sẵn sàng sử dụng";
+    in property <string> os-platform: "windows";
+    in property <[StoreItemRow]> store-items: [];
+
+    // Settings Tab
+    in-out property <string> cfg-default-web-server: "Apache";
+    in-out property <string> cfg-vhost-suffix: ".local";
+    in-out property <string> cfg-web-port: "80";
+    in-out property <string> cfg-mysql-port: "3306";
+    in-out property <string> cfg-php-port: "9000";
+    in-out property <string> cfg-color-hotkey: "Ctrl+Shift+C";
+    in property <string> cfg-color-hotkey-status: "";
+    in-out property <bool> cfg-auto-start: false;
+    in-out property <bool> cfg-minimize-to-tray: true;
+    in-out property <bool> cfg-auto-optimize-php: true;
+    in-out property <bool> cfg-admin-vhost-mode: false;
+    in-out property <bool> cfg-low-spec-mode: false;
+    in-out property <int> cfg-db-naming-mode: 0;
+    in property <[DemoServerRow]> cfg-demo-servers: [];
+    in-out property <int> cfg-active-server-index: -1;
+    in-out property <string> cfg-srv-name: "";
+    in-out property <string> cfg-srv-domain: "";
+    in-out property <string> cfg-srv-ftp-host: "";
+    in-out property <string> cfg-srv-ftp-port: "21";
+    in-out property <string> cfg-srv-ftp-user: "";
+    in-out property <string> cfg-srv-ftp-pass: "";
+    in-out property <string> cfg-srv-da-url: "";
+    in-out property <string> cfg-srv-da-user: "";
+    in-out property <string> cfg-srv-da-pass: "";
+    in-out property <string> cfg-srv-root-path: "/domains/{domain}/public_html";
+    in-out property <string> cfg-source-path: "";
+    in-out property <string> cfg-source-db-name: "";
+    in-out property <string> cfg-editor-path: "";
+    in-out property <string> cfg-font-library-path: "";
+    in-out property <string> cfg-images-pool-path: "";
+    in-out property <string> cfg-month-folder-format: "auto";
+    in-out property <string> cfg-month-folder-custom: "";
+    in-out property <string> cfg-gemini-api-key: "";
+
+    // Pro Tab
+    in-out property <bool> pro-in-detail: false;
+    in-out property <string> pro-active-sub-tab: "config";
+    in property <string> pro-sys-php-label: "PHP --";
+    in-out property <string> pro-active-category: "all";
+    in-out property <string> pro-search-query: "";
+    in-out property <string> pro-sort-mode: "Mới nhất trước";
+    in-out property <string> pro-view-mode: "grid";
+    in property <[ProCategoryRow]> pro-categories: [];
+    in property <[ProProjectRow]> pro-projects: [];
+    in property <string> pro-stat-total: "0";
+    in property <string> pro-stat-configured: "0";
+    in property <string> pro-stat-demo: "0";
+    in property <string> pro-stat-storage: "0 B";
+    in property <string> pro-detail-name: "";
+    in property <string> pro-detail-category: "";
+    in property <string> pro-detail-php: "";
+    in property <[string]> pro-available-phps: [];
+    in property <bool> pro-detail-has-demo: false;
+    in property <string> pro-detail-demo-url: "";
+    in property <string> pro-detail-local-url: "";
+    in property <string> pro-detail-size: "";
+    in property <string> pro-detail-contract-code: "";
+    in property <string> pro-detail-contract-name: "";
+    in property <string> pro-detail-deadline: "";
+    in property <string> pro-detail-days-left: "";
+    in property <string> pro-detail-hours: "";
+    in property <string> pro-detail-design-url: "";
+    in property <[ProHistoryItemRow]> pro-detail-history: [];
+    in-out property <string> pro-cfg-demo-server-name: "";
+    in property <[string]> pro-cfg-demo-server-names: [];
+    in-out property <string> pro-cfg-domain: "";
+    in-out property <string> pro-cfg-subfolder: "";
+    in-out property <string> pro-cfg-db-name: "";
+    in-out property <string> pro-cfg-db-user: "";
+    in-out property <string> pro-cfg-db-pass: "";
+    in-out property <string> pro-cfg-prod-ftp-host: "";
+    in-out property <string> pro-cfg-prod-ftp-user: "";
+    in-out property <string> pro-cfg-prod-ftp-pass: "";
+    in-out property <string> pro-cfg-prod-ftp-root: "/public_html";
+    in-out property <string> pro-cfg-prod-web-domain: "";
+    in-out property <string> pro-cfg-prod-da-user: "";
+    in-out property <string> pro-cfg-prod-da-port: "2222";
+    in-out property <string> pro-schema-module: "type-photo";
+    in property <[ProSchemaItemRow]> pro-schema-items: [];
+    in-out property <string> pro-schema-editor-json: "";
+    in property <[string]> pro-schema-preset-names: [];
+    in-out property <string> pro-font-source-mode: "local";
+    in-out property <string> pro-font-search-query: "";
+    in property <[ProFontItemRow]> pro-font-results: [];
+    in property <[ProFontItemRow]> pro-installed-fonts: [];
+    in property <string> pro-fonts-css-preview: "";
+    in-out property <float> pro-webp-quality: 100.0;
+    in-out property <bool> pro-webp-replace-orig: false;
+    in property <[ProImageItemRow]> pro-webp-images: [];
+    in-out property <float> pro-trim-tolerance: 12.0;
+    in property <[ProImageItemRow]> pro-trim-images: [];
+    in property <int> pro-trim-selected-count: 0;
+    in-out property <string> pro-am-main-key: "type-photo";
+    in property <[ProMediaGroupRow]> pro-am-groups: [];
+    in property <int> pro-am-selected-count: 0;
+    in property <int> pro-am-total-count: 0;
+    in-out property <string> pro-seed-main-key: "type-photo";
+    in-out property <string> pro-seed-record-count: "5";
+    in-out property <string> pro-seed-cat-count: "3";
+    in-out property <string> pro-seed-folder: "project_images";
+    in property <[ProSeedSubTypeRow]> pro-seed-subtypes: [];
+    in-out property <string> pro-seed-active-subtype: "";
+    in property <[ProImageItemRow]> pro-seed-images: [];
+    in-out property <string> pro-fm-env: "demo";
+    in-out property <string> pro-fm-search-query: "";
+    in-out property <string> pro-fm-current-path: "/";
+    in property <[ProHostFileRow]> pro-fm-entries: [];
+    in-out property <string> pro-fm-editor-path: "";
+    in-out property <string> pro-fm-editor-content: "";
+    in-out property <string> pro-sync-env: "demo";
+    in-out property <bool> pro-sync-clear-data: false;
+    in property <[ProHostFileRow]> pro-sync-diff-entries: [];
+    in property <[ProBackupItemRow]> pro-backup-items: [];
+    in property <string> pro-backup-preview-content: "";
+
+    // About Tab
+    in property <string> current-version: "2.0.1";
+    in property <string> latest-update-status: "Đang dùng kiến trúc Rust + Slint Native — Siêu nhẹ RAM/CPU.";
+    in property <bool> has-update: false;
+    in property <bool> update-ready-restart: false;
+    in property <bool> is-updating: false;
+    in property <float> update-percent: 0.0;
+    in property <string> update-progress-status: "";
+    in property <string> release-notes: "";
+    in property <string> release-url: "https://github.com/rambowoon/RBWStudio/releases";
+    in property <string> asset-download-url: "";
+
+    // Modals State
+    in-out property <string> active-modal: "";
+    in property <string> modal-cfg-title: "";
+    in property <string> modal-cfg-path: "";
+    in-out property <string> modal-cfg-content: "";
+    in property <string> modal-vhost-site: "";
+    in-out property <string> modal-vhost-domain: "";
+    in property <string> modal-node-site: "";
+    in-out property <string> modal-node-cmd: "npm start";
+    in-out property <bool> modal-node-autostart: false;
+    in-out property <string> modal-quick-paste-text: "";
+    in property <string> modal-step-title: "";
+    in property <[ProStepItemRow]> modal-step-items: [];
+    in property <float> modal-step-progress: 0.0;
+    in property <string> modal-step-status-text: "";
+    in property <string> modal-step-log-text: "";
+    in-out property <string> modal-new-proj-name: "";
+    in-out property <string> modal-new-proj-cat: "";
+    in-out property <string> modal-new-proj-db: "";
+    in-out property <bool> modal-new-proj-vscode: true;
+    in-out property <string> modal-set-demo-server: "";
+    in-out property <string> modal-set-demo-domain: "";
+    in-out property <string> modal-set-demo-subfolder: "";
+    in-out property <string> modal-set-demo-url: "";
+    in-out property <string> modal-set-demo-db: "";
+    in-out property <string> modal-set-demo-db-user: "";
+    in-out property <string> modal-set-demo-db-pass: "";
+    in property <string> modal-set-demo-test-result: "";
+    in-out property <string> modal-pro-quick-paste: "";
+    in-out property <string> modal-change-type-module: "Sản phẩm";
+    in-out property <string> modal-change-type-old: "";
+    in-out property <string> modal-change-type-new: "";
+    in property <string> modal-check-status-report: "";
+    in-out property <string> modal-host-add-ip: "127.0.0.1";
+    in-out property <string> modal-host-add-domain: "";
+    in-out property <string> modal-host-add-comment: "";
+    in property <[HostEntryRow]> modal-host-entries: [];
+    in-out property <string> modal-host-raw-content: "";
+    in property <[CacheItemRow]> modal-cache-items: [];
+    in-out property <string> modal-seed-ai-image-path: "";
+    in-out property <string> modal-fz-sites-json: "[]";
+
+    // Window & Nav Callbacks
+    callback tab-changed(string);
+    callback toggle-theme();
+    callback minimize-window();
+    callback maximize-window();
+    callback drag-window(float, float);
+    callback resize-window(float, float, float, float); // dx_pos, dy_pos, dw, dh
+    callback hide-to-tray();
+    callback exit-app();
+
+    // Dashboard & Services
+    callback refresh-services();
+    callback toggle-service(string, string);
+    callback switch-service-version(string, string);
+    callback edit-service-config(string);
+    callback save-service-config();
+    callback start-all-services();
+    callback stop-all-services();
+    callback open-phpmyadmin();
+    callback open-localhost();
+    callback open-www-folder();
+
+    // Sites
+    callback search-sites(string);
+    callback change-sites-root();
+    callback refresh-sites();
+    callback open-browser(string);
+    callback open-folder(string);
+    callback open-vscode(string);
+    callback open-terminal(string);
+    callback change-site-engine(string, string);
+    callback toggle-site-ssl(string, bool);
+    callback open-vhost-modal(SiteRow);
+    callback save-site-vhost(bool);
+    callback set-root-project(string);
+    callback toggle-node-site(string);
+    callback open-node-modal(SiteRow);
+    callback save-node-config();
+
+    // Mail
+    callback refresh-emails();
+    callback clear-all-emails();
+    callback select-email(string);
+    callback open-mail-browser(string);
+    callback delete-email(string);
+
+    // FileZilla
+    callback fz-preset-selected(int);
+    callback fz-open-site-manager();
+    callback fz-save-sites();
+    callback fz-connect();
+    callback fz-disconnect();
+    callback fz-diagnose();
+    callback fz-download-full-zip();
+    callback fz-local-root-selected(string);
+    callback fz-local-navigate(string);
+    callback fz-local-filter-changed(string);
+    callback fz-local-up();
+    callback fz-local-refresh();
+    callback fz-local-mkdir(string);
+    callback fz-local-new-file(string);
+    callback fz-local-rename(string);
+    callback fz-local-delete();
+    callback fz-local-open-explorer();
+    callback fz-toggle-local-select(int);
+    callback fz-upload-selected();
+    callback fz-remote-navigate(string);
+    callback fz-remote-home();
+    callback fz-remote-filter-changed(string);
+    callback fz-remote-up();
+    callback fz-remote-refresh();
+    callback fz-remote-mkdir(string);
+    callback fz-remote-new-file(string);
+    callback fz-remote-rename(string);
+    callback fz-remote-delete();
+    callback fz-remote-chmod(string);
+    callback fz-remote-open-editor(string);
+    callback fz-remote-read-text(string);
+    callback fz-remote-extract-zip(string);
+    callback fz-toggle-remote-select(int);
+    callback fz-download-selected();
+    callback fz-save-inline-text();
+    callback fz-confirm-upload-edited();
+    callback fz-stop-edit-watch();
+    callback fz-cancel-queue();
+    callback fz-retry-failed();
+    callback fz-clear-finished();
+
+    // Store
+    callback store-select-category(string);
+    callback store-sync-online();
+    callback store-install-item(string);
+    callback store-brew-install();
+
+    // Settings
+    callback settings-save();
+    callback settings-pick-color();
+    callback settings-add-demo-server();
+    callback settings-select-demo-server(int);
+    callback settings-update-demo-server();
+    callback settings-delete-demo-server(int);
+    callback settings-apply-quick-paste();
+    callback settings-test-demo-server();
+    callback settings-browse-folder(string);
+    callback settings-browse-editor();
+    callback settings-check-ai-key();
+
+    // Pro
+    callback pro-select-accent(string);
+    callback pro-open-hosts();
+    callback pro-hosts-add();
+    callback pro-hosts-toggle(int);
+    callback pro-hosts-delete(int);
+    callback pro-hosts-save-raw();
+    callback pro-open-cache();
+    callback pro-cache-scan();
+    callback pro-cache-clean(string);
+    callback pro-check-deploy-status();
+    callback pro-create-new-project();
+    callback pro-refresh-dashboard();
+    callback pro-select-category(string);
+    callback pro-create-month(string);
+    callback pro-search-projects(string);
+    callback pro-sort-projects(string);
+    callback pro-batch-screenshots();
+    callback pro-open-detail(string, string);
+    callback pro-back-dashboard();
+    callback pro-auto-login(string, string);
+    callback pro-capture-screenshot(string, string);
+    callback pro-toggle-lock-demo(string, string);
+    callback pro-change-php(string);
+    callback pro-clear-project-cache();
+    callback pro-open-editor();
+    callback pro-trigger-report();
+    callback pro-sync-nasani();
+    callback pro-switch-sub-tab(string);
+    callback pro-save-config();
+    callback pro-deploy-demo(bool);
+    callback pro-publish-prod();
+    callback pro-install-ssl();
+    callback pro-integrate-amp();
+    callback pro-change-db-type();
+    callback pro-execute-change-db-type();
+    callback pro-save-set-demo();
+    callback pro-open-set-demo();
+    callback pro-set-demo-server-changed(string);
+    callback pro-test-demo-conn();
+    callback pro-unlink-demo();
+    callback pro-open-hosting-config();
+    callback pro-parse-quick-config();
+    callback pro-step-done();
+    callback pro-push-tools();
+    callback pro-cleanup-tools();
+    callback pro-download-package();
+    callback pro-schema-select-module(string);
+    callback pro-schema-add-subtype(string);
+    callback pro-schema-apply-preset(string);
+    callback pro-schema-save();
+    callback pro-font-mode-changed(string);
+    callback pro-font-search(string);
+    callback pro-font-reindex();
+    callback pro-font-install(int);
+    callback pro-font-remove(string);
+    callback pro-webp-scan();
+    callback pro-webp-toggle-all();
+    callback pro-webp-toggle-item(int);
+    callback pro-webp-convert();
+    callback pro-webp-convert-single(string);
+    callback pro-webp-undo();
+    callback pro-webp-undo-single(string);
+    callback pro-trim-scan();
+    callback pro-trim-toggle-all();
+    callback pro-trim-toggle-item(int);
+    callback pro-trim-run();
+    callback pro-trim-undo();
+    callback pro-am-scan(string);
+    callback pro-am-toggle-group(int);
+    callback pro-am-toggle-all();
+    callback pro-am-execute();
+    callback pro-seed-load-types(string, bool);
+    callback pro-seed-select-subtype(string);
+    callback pro-seed-scan-folder(string, bool);
+    callback pro-seed-toggle-image(int);
+    callback pro-seed-run(bool);
+    callback pro-seed-ai-browse();
+    callback pro-fm-set-env(string);
+    callback pro-fm-search(string);
+    callback pro-fm-list(string);
+    callback pro-fm-up();
+    callback pro-fm-open-file(string);
+    callback pro-fm-save-file();
+    callback pro-fm-delete-file(string);
+    callback pro-fm-create-dir(string);
+    callback pro-fm-upload-file();
+    callback pro-fm-clear-compiled();
+    callback pro-fm-open-vscode(string);
+    callback pro-sync-set-env(string);
+    callback pro-sync-compare();
+    callback pro-sync-execute-files();
+    callback pro-sync-execute-db();
+    callback pro-backup-load();
+    callback pro-backup-view(string);
+    callback pro-backup-restore(string);
+    callback pro-backup-delete(string);
+
+    // About / Update
+    callback update-check();
+    callback update-install(string);
+    callback update-restart();
+
+    // Outer Window Shell with border & border-radius
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.bg;
+        clip: true;
+
+    VerticalLayout {
+        // TOP BAR (.app-header: height 46px, glass bg, 1px bottom border)
+        Rectangle {
+            height: 46px;
+            background: Theme.glass;
+
+            // Drag region for frameless window
+            TouchArea {
+                moved => {
+                    if (self.pressed) {
+                        root.drag-window((self.mouse-x - self.pressed-x) / 1px, (self.mouse-y - self.pressed-y) / 1px);
+                    }
+                }
+                double-clicked => {
+                    root.maximize-window();
+                }
+            }
+
+            // Bottom hairline divider
+            Rectangle {
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.border;
+            }
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                alignment: space-between;
+
+                // Brand Left
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 7px;
+                            background: Theme.surface;
+                            clip: true;
+                            drop-shadow-blur: 8px;
+                            drop-shadow-offset-y: 2px;
+                            drop-shadow-color: #00000059;
+                            Image {
+                                source: @image-url("../icons/32x32.png");
+                                width: 28px;
+                                height: 28px;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        Text { text: "RBWStudio"; font-size: 13.5px; font-weight: 700; color: Theme.text-primary; }
+                        Text { text: root.os-badge; font-size: 10.5px; color: Theme.text-muted; }
+                    }
+                }
+
+                // Status Pill Center
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 26px;
+                        border-radius: 13px;
+                        background: Theme.surface-2;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 7px;
+                                    height: 7px;
+                                    border-radius: 3.5px;
+                                    background: Theme.success;
+                                    drop-shadow-blur: 6px;
+                                    drop-shadow-color: Theme.success;
+                                }
+                            }
+                            Text {
+                                text: root.header-status-text;
+                                font-size: 11.5px;
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // Right Controls (.hbtn + .hdivider matching index.html:28-35)
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    alignment: end;
+                    spacing: 2px;
+                    VerticalLayout {
+                        alignment: center;
+                        IconBtn {
+                            variant: "window";
+                            icon-size: 15px;
+                            icon: Theme.dark-mode ? @image-url("icons/sun.svg") : @image-url("icons/moon.svg");
+                            clicked => { root.toggle-theme(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 1px;
+                            height: 16px;
+                            background: Theme.border;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconBtn {
+                            variant: "window";
+                            icon-size: 15px;
+                            icon: @image-url("icons/minus.svg");
+                            clicked => { root.minimize-window(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconBtn {
+                            variant: "window";
+                            icon-size: 13px;
+                            icon: @image-url("icons/square.svg");
+                            clicked => { root.maximize-window(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconBtn {
+                            variant: "window";
+                            icon-size: 15px;
+                            icon: @image-url("icons/x.svg");
+                            clicked => { root.hide-to-tray(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconBtn {
+                            variant: "window-close";
+                            icon-size: 14px;
+                            icon: @image-url("icons/power.svg");
+                            clicked => { root.exit-app(); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // MAIN BODY (.app-body)
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            // SIDEBAR (.sidebar: width 216px, glass bg, right border)
+            Rectangle {
+                width: 216px;
+                background: Theme.glass;
+
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    height: parent.height;
+                    background: Theme.border;
+                }
+
+                VerticalLayout {
+                    padding: 0px;
+                    spacing: 0px;
+
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 2px;
+                            alignment: start;
+                            Text { text: "TỔNG QUAN"; font-size: 10.5px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
+                            Rectangle { height: 4px; }
+                            NavItem { icon: @image-url("icons/dashboard.svg"); label: "Dịch vụ"; active: active-tab == "dashboard"; clicked => { root.active-tab = "dashboard"; root.tab-changed("dashboard"); } }
+                            NavItem { icon: @image-url("icons/globe.svg"); label: "Dự án"; badge-text: root.sites-count + ""; active: active-tab == "sites"; clicked => { root.active-tab = "sites"; root.tab-changed("sites"); } }
+                            NavItem { icon: @image-url("icons/mail.svg"); label: "Mail Sandbox"; badge-text: root.unread-mail-count > 0 ? (root.unread-mail-count + "") : ""; badge-alert: true; active: active-tab == "mail"; clicked => { root.active-tab = "mail"; root.tab-changed("mail"); } }
+
+                            Rectangle { height: 10px; }
+                            Text { text: "CÔNG CỤ"; font-size: 10.5px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
+                            Rectangle { height: 4px; }
+                            NavItem { icon: @image-url("icons/harddrive.svg"); label: "Host Explorer"; badge-text: root.fz-queue-count > 0 ? (root.fz-queue-count + "") : ""; active: active-tab == "filezilla"; clicked => { root.active-tab = "filezilla"; root.tab-changed("filezilla"); } }
+                            NavItem { icon: @image-url("icons/package.svg"); label: "Kho tải phần mềm"; active: active-tab == "store"; clicked => { root.active-tab = "store"; root.tab-changed("store"); } }
+                            NavItem { icon: @image-url("icons/settings.svg"); label: "Cài đặt chung"; active: active-tab == "settings"; clicked => { root.active-tab = "settings"; root.tab-changed("settings"); } }
+
+                            Rectangle { height: 10px; }
+                            Text { text: "HỆ THỐNG"; font-size: 10.5px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
+                            Rectangle { height: 4px; }
+                            NavItem { icon: @image-url("icons/crown.svg"); label: "RBW Pro"; active: active-tab == "pro"; clicked => { root.active-tab = "pro"; root.tab-changed("pro"); } }
+                            NavItem { icon: @image-url("icons/refresh.svg"); label: "Cập nhật"; badge-text: root.update-badge-visible ? "NEW" : ""; badge-alert: true; active: active-tab == "about"; clicked => { root.active-tab = "about"; root.tab-changed("about"); } }
+                        }
+                    }
+
+                    // Bottom Sidebar Status Widget (.sb-widget)
+                    Rectangle {
+                        vertical-stretch: 0;
+                        height: self.preferred-height;
+                        VerticalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            padding-bottom: 10px;
+                            alignment: start;
+                            Rectangle {
+                                height: self.preferred-height;
+                                border-radius: 12px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: Theme.surface;
+                                drop-shadow-blur: 3px;
+                                drop-shadow-offset-y: 1px;
+                                drop-shadow-color: Theme.shadow-sm;
+
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 5px;
+                                    alignment: start;
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        Text { text: "TRẠNG THÁI"; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
+                                        Text { text: root.running-count-str; font-size: 11px; font-weight: 600; color: Theme.text-secondary; }
+                                    }
+                                    Rectangle { height: 2px; }
+                                    Rectangle {
+                                        height: 22px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: start;
+                                            Rectangle {
+                                                width: 7px; height: 7px; border-radius: 3.5px; y: 7.5px;
+                                                background: root.web-running ? Theme.success : Theme.text-muted;
+                                                opacity: root.web-running ? 1.0 : 0.6;
+                                                drop-shadow-blur: root.web-running ? 6px : 0px;
+                                                drop-shadow-color: root.web-running ? Theme.success : transparent;
+                                            }
+                                            Text { text: root.web-server-type; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 22px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: start;
+                                            Rectangle {
+                                                width: 7px; height: 7px; border-radius: 3.5px; y: 7.5px;
+                                                background: root.php-running ? Theme.success : Theme.text-muted;
+                                                opacity: root.php-running ? 1.0 : 0.6;
+                                                drop-shadow-blur: root.php-running ? 6px : 0px;
+                                                drop-shadow-color: root.php-running ? Theme.success : transparent;
+                                            }
+                                            Text { text: "PHP FastCGI"; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                                        }
+                                    }
+                                    Rectangle {
+                                        height: 22px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            alignment: start;
+                                            Rectangle {
+                                                width: 7px; height: 7px; border-radius: 3.5px; y: 7.5px;
+                                                background: root.mysql-running ? Theme.success : Theme.text-muted;
+                                                opacity: root.mysql-running ? 1.0 : 0.6;
+                                                drop-shadow-blur: root.mysql-running ? 6px : 0px;
+                                                drop-shadow-color: root.mysql-running ? Theme.success : transparent;
+                                            }
+                                            Text { text: "MySQL / MariaDB"; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                                        }
+                                    }
+                                    Rectangle { height: 2px; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Btn {
+                                            horizontal-stretch: 1;
+                                            has-icon: true;
+                                            icon: @image-url("icons/play.svg");
+                                            label: "Start";
+                                            small: true;
+                                            variant: "success";
+                                            clicked => { root.start-all-services(); }
+                                        }
+                                        Btn {
+                                            horizontal-stretch: 1;
+                                            has-icon: true;
+                                            icon: @image-url("icons/square.svg");
+                                            label: "Stop";
+                                            small: true;
+                                            variant: "ghost";
+                                            clicked => { root.stop-all-services(); }
+                                        }
+                                    }
+                                    Btn {
+                                        has-icon: true;
+                                        icon: @image-url("icons/power.svg");
+                                        label: "Thoát ứng dụng";
+                                        small: true;
+                                        variant: "danger-ghost";
+                                        clicked => { root.exit-app(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // CONTENT STACK
+            Rectangle {
+                horizontal-stretch: 1;
+
+                if active-tab == "dashboard": DashboardTab {
+                    width: parent.width; height: parent.height;
+                    web-server-type: root.web-server-type;
+                    web-running: root.web-running;
+                    php-running: root.php-running;
+                    mysql-running: root.mysql-running;
+                    web-port: root.web-port;
+                    php-port: root.php-port;
+                    mysql-port: root.mysql-port;
+                    active-web-version: root.active-web-version;
+                    active-php-version: root.active-php-version;
+                    active-mysql-version: root.active-mysql-version;
+                    web-versions: root.web-versions;
+                    php-versions: root.php-versions;
+                    mysql-versions: root.mysql-versions;
+                    www-root: root.www-root;
+                    refresh-services => { root.refresh-services(); }
+                    toggle-service(s, v) => { root.toggle-service(s, v); }
+                    switch-version(s, v) => { root.switch-service-version(s, v); }
+                    edit-service-config(t) => { root.edit-service-config(t); }
+                    start-all => { root.start-all-services(); }
+                    stop-all => { root.stop-all-services(); }
+                    open-phpmyadmin => { root.open-phpmyadmin(); }
+                    open-localhost => { root.open-localhost(); }
+                    open-www-folder => { root.open-www-folder(); }
+                }
+
+                if active-tab == "sites": SitesTab {
+                    width: parent.width; height: parent.height;
+                    search-query <=> root.sites-search-query;
+                    sites: root.sites-list;
+                    engine-options: root.site-engine-options;
+                    search-changed(q) => { root.search-sites(q); }
+                    change-sites-root => { root.change-sites-root(); }
+                    refresh-sites => { root.refresh-sites(); }
+                    open-browser(u) => { root.open-browser(u); }
+                    open-folder(p) => { root.open-folder(p); }
+                    open-vscode(p) => { root.open-vscode(p); }
+                    open-terminal(p) => { root.open-terminal(p); }
+                    change-engine(n, e) => { root.change-site-engine(n, e); }
+                    toggle-ssl(n, b) => { root.toggle-site-ssl(n, b); }
+                    open-vhost-modal(s) => { root.open-vhost-modal(s); }
+                    set-root-project(n) => { root.set-root-project(n); }
+                    toggle-node(n) => { root.toggle-node-site(n); }
+                    open-node-modal(s) => { root.open-node-modal(s); }
+                }
+
+                if active-tab == "mail": MailTab {
+                    width: parent.width; height: parent.height;
+                    emails: root.emails-list;
+                    selected-mail-id: root.mail-selected-id;
+                    preview-subject: root.mail-preview-subject;
+                    preview-meta: root.mail-preview-meta;
+                    preview-body: root.mail-preview-body;
+                    refresh-emails => { root.refresh-emails(); }
+                    clear-all-emails => { root.clear-all-emails(); }
+                    select-email(id) => { root.select-email(id); }
+                    open-mail-browser(id) => { root.open-mail-browser(id); }
+                    delete-email(id) => { root.delete-email(id); }
+                }
+
+                if active-tab == "filezilla": FilezillaTab {
+                    width: parent.width; height: parent.height;
+                    preset-labels: root.fz-preset-labels;
+                    selected-preset-index <=> root.fz-selected-preset-index;
+                    host <=> root.fz-host;
+                    port <=> root.fz-port;
+                    username <=> root.fz-username;
+                    password <=> root.fz-password;
+                    tls-mode <=> root.fz-tls-mode;
+                    is-connected: root.fz-connected;
+                    conn-badge: root.fz-conn-badge;
+                    local-roots: root.fz-local-roots;
+                    local-path <=> root.fz-local-path;
+                    local-entries: root.fz-local-entries;
+                    local-filter <=> root.fz-local-filter;
+                    local-selected-count: root.fz-local-selected-count;
+                    remote-path <=> root.fz-remote-path;
+                    remote-entries: root.fz-remote-entries;
+                    remote-filter <=> root.fz-remote-filter;
+                    remote-selected-count: root.fz-remote-selected-count;
+                    auto-zip <=> root.fz-auto-zip;
+                    auto-save-ext <=> root.fz-auto-save-ext;
+                    conflict-policy <=> root.fz-conflict-policy;
+                    active-watch-id: root.fz-active-watch-id;
+                    active-watch-file: root.fz-active-watch-file;
+                    queue-items: root.fz-queue-items;
+                    queue-summary: root.fz-queue-summary;
+                    queue-count-active: root.fz-queue-count-active;
+                    queue-count-done: root.fz-queue-count-done;
+                    queue-count-failed: root.fz-queue-count-failed;
+                    queue-count-history: root.fz-queue-count-history;
+                    text-editor-open <=> root.fz-text-editor-open;
+                    text-editor-title: root.fz-text-editor-title;
+                    text-editor-content <=> root.fz-text-editor-content;
+                    preset-selected(i) => { root.fz-preset-selected(i); }
+                    open-site-manager => { root.fz-open-site-manager(); }
+                    connect-server => { root.fz-connect(); }
+                    disconnect-server => { root.fz-disconnect(); }
+                    diagnose-server => { root.fz-diagnose(); }
+                    download-full-zip => { root.fz-download-full-zip(); }
+                    local-root-selected(r) => { root.fz-local-root-selected(r); }
+                    local-navigate(p) => { root.fz-local-navigate(p); }
+                    local-filter-changed(f) => { root.fz-local-filter-changed(f); }
+                    local-up => { root.fz-local-up(); }
+                    local-refresh => { root.fz-local-refresh(); }
+                    local-mkdir(n) => { root.fz-local-mkdir(n); }
+                    local-new-file(n) => { root.fz-local-new-file(n); }
+                    local-rename(n) => { root.fz-local-rename(n); }
+                    local-delete => { root.fz-local-delete(); }
+                    local-open-explorer => { root.fz-local-open-explorer(); }
+                    toggle-local-select(i) => { root.fz-toggle-local-select(i); }
+                    upload-selected => { root.fz-upload-selected(); }
+                    remote-navigate(p) => { root.fz-remote-navigate(p); }
+                    remote-home => { root.fz-remote-home(); }
+                    remote-filter-changed(f) => { root.fz-remote-filter-changed(f); }
+                    remote-up => { root.fz-remote-up(); }
+                    remote-refresh => { root.fz-remote-refresh(); }
+                    remote-mkdir(n) => { root.fz-remote-mkdir(n); }
+                    remote-new-file(n) => { root.fz-remote-new-file(n); }
+                    remote-rename(n) => { root.fz-remote-rename(n); }
+                    remote-delete => { root.fz-remote-delete(); }
+                    remote-chmod(m) => { root.fz-remote-chmod(m); }
+                    remote-open-editor(p) => { root.fz-remote-open-editor(p); }
+                    remote-read-text(p) => { root.fz-remote-read-text(p); }
+                    remote-extract-zip(p) => { root.fz-remote-extract-zip(p); }
+                    toggle-remote-select(i) => { root.fz-toggle-remote-select(i); }
+                    download-selected => { root.fz-download-selected(); }
+                    save-inline-text => { root.fz-save-inline-text(); }
+                    confirm-upload-edited => { root.fz-confirm-upload-edited(); }
+                    stop-edit-watch => { root.fz-stop-edit-watch(); }
+                    cancel-queue => { root.fz-cancel-queue(); }
+                    retry-failed => { root.fz-retry-failed(); }
+                    clear-finished => { root.fz-clear-finished(); }
+                }
+
+                if active-tab == "store": StoreTab {
+                    width: parent.width; height: parent.height;
+                    active-category: root.store-active-category;
+                    sync-subtitle: root.store-sync-subtitle;
+                    os-platform: root.os-platform;
+                    items: root.store-items;
+                    select-category(c) => { root.store-active-category = c; root.store-select-category(c); }
+                    sync-online => { root.store-sync-online(); }
+                    install-item(id) => { root.store-install-item(id); }
+                    brew-install-macos => { root.store-brew-install(); }
+                }
+
+                if active-tab == "settings": SettingsTab {
+                    width: parent.width; height: parent.height;
+                    default-web-server <=> root.cfg-default-web-server;
+                    vhost-suffix <=> root.cfg-vhost-suffix;
+                    web-port <=> root.cfg-web-port;
+                    mysql-port <=> root.cfg-mysql-port;
+                    php-port <=> root.cfg-php-port;
+                    color-hotkey <=> root.cfg-color-hotkey;
+                    color-hotkey-status: root.cfg-color-hotkey-status;
+                    auto-start <=> root.cfg-auto-start;
+                    minimize-to-tray <=> root.cfg-minimize-to-tray;
+                    auto-optimize-php <=> root.cfg-auto-optimize-php;
+                    admin-vhost-mode <=> root.cfg-admin-vhost-mode;
+                    low-spec-mode <=> root.cfg-low-spec-mode;
+                    db-naming-mode <=> root.cfg-db-naming-mode;
+                    demo-servers: root.cfg-demo-servers;
+                    active-server-index <=> root.cfg-active-server-index;
+                    srv-name <=> root.cfg-srv-name;
+                    srv-domain <=> root.cfg-srv-domain;
+                    srv-ftp-host <=> root.cfg-srv-ftp-host;
+                    srv-ftp-port <=> root.cfg-srv-ftp-port;
+                    srv-ftp-user <=> root.cfg-srv-ftp-user;
+                    srv-ftp-pass <=> root.cfg-srv-ftp-pass;
+                    srv-da-url <=> root.cfg-srv-da-url;
+                    srv-da-user <=> root.cfg-srv-da-user;
+                    srv-da-pass <=> root.cfg-srv-da-pass;
+                    srv-root-path <=> root.cfg-srv-root-path;
+                    source-path <=> root.cfg-source-path;
+                    source-db-name <=> root.cfg-source-db-name;
+                    editor-path <=> root.cfg-editor-path;
+                    font-library-path <=> root.cfg-font-library-path;
+                    images-pool-path <=> root.cfg-images-pool-path;
+                    month-folder-format <=> root.cfg-month-folder-format;
+                    month-folder-custom <=> root.cfg-month-folder-custom;
+                    gemini-api-key <=> root.cfg-gemini-api-key;
+                    open-deploy-guide => { root.active-modal = "deploy-guide"; }
+                    save-settings => { root.settings-save(); }
+                    pick-color-now => { root.settings-pick-color(); }
+                    add-demo-server => { root.settings-add-demo-server(); }
+                    select-demo-server(i) => { root.settings-select-demo-server(i); }
+                    update-active-demo-server => { root.settings-update-demo-server(); }
+                    delete-demo-server(i) => { root.settings-delete-demo-server(i); }
+                    open-quick-paste => { root.active-modal = "quick-paste-server"; }
+                    test-demo-server-conn => { root.settings-test-demo-server(); }
+                    browse-folder(k) => { root.settings-browse-folder(k); }
+                    browse-editor => { root.settings-browse-editor(); }
+                    check-ai-key => { root.settings-check-ai-key(); }
+                }
+
+                if active-tab == "pro": ProTab {
+                    width: parent.width; height: parent.height;
+                    in-project-detail <=> root.pro-in-detail;
+                    active-sub-tab <=> root.pro-active-sub-tab;
+                    system-php-label: root.pro-sys-php-label;
+                    active-category <=> root.pro-active-category;
+                    search-query <=> root.pro-search-query;
+                    sort-mode <=> root.pro-sort-mode;
+                    view-mode <=> root.pro-view-mode;
+                    categories: root.pro-categories;
+                    projects: root.pro-projects;
+                    stat-total: root.pro-stat-total;
+                    stat-configured: root.pro-stat-configured;
+                    stat-demo: root.pro-stat-demo;
+                    stat-storage: root.pro-stat-storage;
+                    detail-name: root.pro-detail-name;
+                    detail-category: root.pro-detail-category;
+                    detail-php: root.pro-detail-php;
+                    available-phps: root.pro-available-phps;
+                    detail-has-demo: root.pro-detail-has-demo;
+                    detail-demo-url: root.pro-detail-demo-url;
+                    detail-local-url: root.pro-detail-local-url;
+                    detail-size: root.pro-detail-size;
+                    detail-contract-code: root.pro-detail-contract-code;
+                    detail-contract-name: root.pro-detail-contract-name;
+                    detail-deadline: root.pro-detail-deadline;
+                    detail-days-left: root.pro-detail-days-left;
+                    detail-hours: root.pro-detail-hours;
+                    detail-design-url: root.pro-detail-design-url;
+                    detail-history: root.pro-detail-history;
+                    cfg-demo-server-name <=> root.pro-cfg-demo-server-name;
+                    cfg-demo-server-names: root.pro-cfg-demo-server-names;
+                    cfg-domain <=> root.pro-cfg-domain;
+                    cfg-subfolder <=> root.pro-cfg-subfolder;
+                    cfg-db-name <=> root.pro-cfg-db-name;
+                    cfg-db-user <=> root.pro-cfg-db-user;
+                    cfg-db-pass <=> root.pro-cfg-db-pass;
+                    cfg-prod-ftp-host <=> root.pro-cfg-prod-ftp-host;
+                    cfg-prod-ftp-user <=> root.pro-cfg-prod-ftp-user;
+                    cfg-prod-ftp-pass <=> root.pro-cfg-prod-ftp-pass;
+                    cfg-prod-ftp-root <=> root.pro-cfg-prod-ftp-root;
+                    cfg-prod-web-domain <=> root.pro-cfg-prod-web-domain;
+                    cfg-prod-da-user <=> root.pro-cfg-prod-da-user;
+                    cfg-prod-da-port <=> root.pro-cfg-prod-da-port;
+                    schema-module <=> root.pro-schema-module;
+                    schema-items: root.pro-schema-items;
+                    schema-editor-json <=> root.pro-schema-editor-json;
+                    schema-preset-names: root.pro-schema-preset-names;
+                    font-source-mode <=> root.pro-font-source-mode;
+                    font-search-query <=> root.pro-font-search-query;
+                    font-results: root.pro-font-results;
+                    installed-fonts: root.pro-installed-fonts;
+                    fonts-css-preview: root.pro-fonts-css-preview;
+                    webp-quality <=> root.pro-webp-quality;
+                    webp-replace-orig <=> root.pro-webp-replace-orig;
+                    webp-images: root.pro-webp-images;
+                    trim-tolerance <=> root.pro-trim-tolerance;
+                    trim-images: root.pro-trim-images;
+                    trim-selected-count: root.pro-trim-selected-count;
+                    am-main-key <=> root.pro-am-main-key;
+                    am-groups: root.pro-am-groups;
+                    am-selected-count: root.pro-am-selected-count;
+                    am-total-count: root.pro-am-total-count;
+                    seed-main-key <=> root.pro-seed-main-key;
+                    seed-record-count <=> root.pro-seed-record-count;
+                    seed-cat-count <=> root.pro-seed-cat-count;
+                    seed-folder <=> root.pro-seed-folder;
+                    seed-subtypes: root.pro-seed-subtypes;
+                    seed-active-subtype <=> root.pro-seed-active-subtype;
+                    seed-images: root.pro-seed-images;
+                    fm-env <=> root.pro-fm-env;
+                    fm-search-query <=> root.pro-fm-search-query;
+                    fm-current-path <=> root.pro-fm-current-path;
+                    fm-entries: root.pro-fm-entries;
+                    fm-editor-path <=> root.pro-fm-editor-path;
+                    fm-editor-content <=> root.pro-fm-editor-content;
+                    sync-env <=> root.pro-sync-env;
+                    sync-clear-data <=> root.pro-sync-clear-data;
+                    sync-diff-entries: root.pro-sync-diff-entries;
+                    backup-items: root.pro-backup-items;
+                    backup-preview-content: root.pro-backup-preview-content;
+                    select-accent(a) => { root.pro-select-accent(a); }
+                    open-hosts-modal => { root.pro-open-hosts(); }
+                    open-cache-modal => { root.pro-open-cache(); }
+                    check-category-deploy-status => { root.pro-check-deploy-status(); }
+                    open-new-project-modal => { root.active-modal = "pro-new-project"; }
+                    refresh-dashboard => { root.pro-refresh-dashboard(); }
+                    select-category(c) => { root.pro-select-category(c); }
+                    create-month-category(m) => { root.pro-create-month(m); }
+                    search-projects(q) => { root.pro-search-projects(q); }
+                    sort-projects(s) => { root.pro-sort-projects(s); }
+                    batch-capture-screenshots => { root.pro-batch-screenshots(); }
+                    open-project-detail(n, c) => { root.pro-open-detail(n, c); }
+                    back-to-dashboard => { root.pro-back-dashboard(); }
+                    open-url(u) => { root.open-browser(u); }
+                    auto-login-admin(n, c) => { root.pro-auto-login(n, c); }
+                    capture-screenshot(n, c) => { root.pro-capture-screenshot(n, c); }
+                    toggle-lock-demo(n, c) => { root.pro-toggle-lock-demo(n, c); }
+                    change-project-php(v) => { root.pro-change-php(v); }
+                    clear-project-cache => { root.pro-clear-project-cache(); }
+                    open-project-editor => { root.pro-open-editor(); }
+                    trigger-auto-report => { root.pro-trigger-report(); }
+                    sync-nasani => { root.pro-sync-nasani(); }
+                    switch-sub-tab(t) => { root.pro-switch-sub-tab(t); }
+                    save-project-config => { root.pro-save-config(); }
+                    deploy-demo(db_only) => { root.pro-deploy-demo(db_only); }
+                    publish-production => { root.pro-publish-prod(); }
+                    install-ssl => { root.pro-install-ssl(); }
+                    integrate-amp => { root.pro-integrate-amp(); }
+                    change-db-type => { root.pro-change-db-type(); }
+                    open-set-demo-modal => { root.pro-open-set-demo(); }
+                    open-hosting-config-modal => { root.pro-open-hosting-config(); }
+                    push-tools => { root.pro-push-tools(); }
+                    cleanup-tools => { root.pro-cleanup-tools(); }
+                    download-package => { root.pro-download-package(); }
+                    schema-select-module(m) => { root.pro-schema-select-module(m); }
+                    schema-add-subtype(k) => { root.pro-schema-add-subtype(k); }
+                    schema-apply-preset(p) => { root.pro-schema-apply-preset(p); }
+                    schema-save => { root.pro-schema-save(); }
+                    font-mode-changed(m) => { root.pro-font-mode-changed(m); }
+                    font-search(q) => { root.pro-font-search(q); }
+                    font-reindex => { root.pro-font-reindex(); }
+                    font-install(i) => { root.pro-font-install(i); }
+                    font-remove(f) => { root.pro-font-remove(f); }
+                    webp-scan => { root.pro-webp-scan(); }
+                    webp-toggle-all => { root.pro-webp-toggle-all(); }
+                    webp-toggle-item(i) => { root.pro-webp-toggle-item(i); }
+                    webp-convert => { root.pro-webp-convert(); }
+                    webp-convert-single(f) => { root.pro-webp-convert-single(f); }
+                    webp-undo => { root.pro-webp-undo(); }
+                    webp-undo-single(f) => { root.pro-webp-undo-single(f); }
+                    trim-scan => { root.pro-trim-scan(); }
+                    trim-toggle-all => { root.pro-trim-toggle-all(); }
+                    trim-toggle-item(i) => { root.pro-trim-toggle-item(i); }
+                    trim-run => { root.pro-trim-run(); }
+                    trim-undo => { root.pro-trim-undo(); }
+                    am-scan(k) => { root.pro-am-scan(k); }
+                    am-toggle-group(i) => { root.pro-am-toggle-group(i); }
+                    am-toggle-all => { root.pro-am-toggle-all(); }
+                    am-execute => { root.pro-am-execute(); }
+                    seed-load-types(k, force) => { root.pro-seed-load-types(k, force); }
+                    seed-select-subtype(s) => { root.pro-seed-select-subtype(s); }
+                    seed-scan-folder(f, force) => { root.pro-seed-scan-folder(f, force); }
+                    seed-toggle-image(i) => { root.pro-seed-toggle-image(i); }
+                    seed-run(ai) => { root.pro-seed-run(ai); }
+                    seed-open-ai-modal => { root.active-modal = "pro-seed-ai"; }
+                    fm-set-env(e) => { root.pro-fm-set-env(e); }
+                    fm-search(q) => { root.pro-fm-search(q); }
+                    fm-list(p) => { root.pro-fm-list(p); }
+                    fm-up => { root.pro-fm-up(); }
+                    fm-open-file(p) => { root.pro-fm-open-file(p); }
+                    fm-save-file => { root.pro-fm-save-file(); }
+                    fm-delete-file(p) => { root.pro-fm-delete-file(p); }
+                    fm-create-dir(d) => { root.pro-fm-create-dir(d); }
+                    fm-upload-file => { root.pro-fm-upload-file(); }
+                    fm-clear-compiled => { root.pro-fm-clear-compiled(); }
+                    fm-open-vscode(p) => { root.pro-fm-open-vscode(p); }
+                    sync-set-env(e) => { root.pro-sync-set-env(e); }
+                    sync-compare => { root.pro-sync-compare(); }
+                    sync-execute-files => { root.pro-sync-execute-files(); }
+                    sync-execute-db => { root.pro-sync-execute-db(); }
+                    backup-load => { root.pro-backup-load(); }
+                    backup-view(id) => { root.pro-backup-view(id); }
+                    backup-restore(id) => { root.pro-backup-restore(id); }
+                    backup-delete(id) => { root.pro-backup-delete(id); }
+                }
+
+                if active-tab == "about": AboutTab {
+                    width: parent.width; height: parent.height;
+                    current-version: root.current-version;
+                    latest-status: root.latest-update-status;
+                    has-update: root.has-update;
+                    update-ready-restart: root.update-ready-restart;
+                    is-updating: root.is-updating;
+                    update-percent: root.update-percent;
+                    update-progress-status: root.update-progress-status;
+                    release-notes: root.release-notes;
+                    release-url: root.release-url;
+                    asset-download-url: root.asset-download-url;
+                    check-update => { root.update-check(); }
+                    install-update(u) => { root.update-install(u); }
+                    restart-app => { root.update-restart(); }
+                    open-url(u) => { root.open-browser(u); }
+                }
+            }
+        }
+    }
+    }
+
+    // MODALS OVERLAY
+    ModalsLayer {
+        width: parent.width;
+        height: parent.height;
+        active-modal <=> root.active-modal;
+        cfg-editor-title: root.modal-cfg-title;
+        cfg-editor-path: root.modal-cfg-path;
+        cfg-editor-content <=> root.modal-cfg-content;
+        save-service-config => { root.save-service-config(); }
+        vhost-site-name: root.modal-vhost-site;
+        vhost-domain <=> root.modal-vhost-domain;
+        save-vhost(en) => { root.save-site-vhost(en); }
+        node-site-name: root.modal-node-site;
+        node-cmd <=> root.modal-node-cmd;
+        node-autostart <=> root.modal-node-autostart;
+        save-node-config => { root.save-node-config(); }
+        quick-paste-text <=> root.modal-quick-paste-text;
+        apply-quick-paste => { root.settings-apply-quick-paste(); }
+        step-modal-title: root.modal-step-title;
+        step-items: root.modal-step-items;
+        step-progress: root.modal-step-progress;
+        step-status-text: root.modal-step-status-text;
+        step-log-text: root.modal-step-log-text;
+        step-done => { root.pro-step-done(); }
+        new-proj-name <=> root.modal-new-proj-name;
+        new-proj-category <=> root.modal-new-proj-cat;
+        new-proj-db <=> root.modal-new-proj-db;
+        new-proj-open-vscode <=> root.modal-new-proj-vscode;
+        create-new-project => { root.pro-create-new-project(); }
+        set-demo-proj-name: root.pro-detail-name;
+        set-demo-has-demo: root.pro-detail-has-demo;
+        set-demo-server-names: root.pro-cfg-demo-server-names;
+        set-demo-server <=> root.modal-set-demo-server;
+        set-demo-domain <=> root.modal-set-demo-domain;
+        set-demo-subfolder <=> root.modal-set-demo-subfolder;
+        set-demo-url <=> root.modal-set-demo-url;
+        set-demo-db-name <=> root.modal-set-demo-db;
+        set-demo-db-user <=> root.modal-set-demo-db-user;
+        set-demo-db-pass <=> root.modal-set-demo-db-pass;
+        set-demo-test-result: root.modal-set-demo-test-result;
+        set-demo-server-changed(v) => { root.pro-set-demo-server-changed(v); }
+        test-demo-conn => { root.pro-test-demo-conn(); }
+        unlink-demo => { root.pro-unlink-demo(); }
+        save-set-demo => { root.pro-save-set-demo(); }
+        pro-quick-paste-text <=> root.modal-pro-quick-paste;
+        pro-ftp-host <=> root.pro-cfg-prod-ftp-host;
+        pro-web-domain <=> root.pro-cfg-prod-web-domain;
+        pro-ftp-user <=> root.pro-cfg-prod-ftp-user;
+        pro-da-user <=> root.pro-cfg-prod-da-user;
+        pro-ftp-pass <=> root.pro-cfg-prod-ftp-pass;
+        pro-ftp-root <=> root.pro-cfg-prod-ftp-root;
+        pro-da-port <=> root.pro-cfg-prod-da-port;
+        parse-quick-hosting => { root.pro-parse-quick-config(); }
+        save-pro-hosting-config => { root.pro-save-config(); root.active-modal = ""; }
+        change-type-module <=> root.modal-change-type-module;
+        change-type-old <=> root.modal-change-type-old;
+        change-type-new <=> root.modal-change-type-new;
+        execute-change-db-type => { root.pro-execute-change-db-type(); }
+        check-status-report: root.modal-check-status-report;
+        host-add-ip <=> root.modal-host-add-ip;
+        host-add-domain <=> root.modal-host-add-domain;
+        host-add-comment <=> root.modal-host-add-comment;
+        host-entries: root.modal-host-entries;
+        host-raw-content <=> root.modal-host-raw-content;
+        hosts-add => { root.pro-hosts-add(); }
+        hosts-toggle(i) => { root.pro-hosts-toggle(i); }
+        hosts-delete(i) => { root.pro-hosts-delete(i); }
+        hosts-save-raw => { root.pro-hosts-save-raw(); }
+        cache-items: root.modal-cache-items;
+        cache-scan => { root.pro-cache-scan(); }
+        cache-clean(s) => { root.pro-cache-clean(s); }
+        seed-ai-image-path <=> root.modal-seed-ai-image-path;
+        seed-ai-browse => { root.pro-seed-ai-browse(); }
+        seed-ai-run => { root.pro-seed-run(true); }
+        fz-sites-json <=> root.modal-fz-sites-json;
+        fz-save-sites => { root.fz-save-sites(); }
+    }
+
+    // FLOATING TOAST
+    ToastPopup {
+        x: root.width - self.width - 16px;
+        y: root.height - self.height - 16px;
+        message: root.toast-message;
+        kind: root.toast-kind;
+        shown: root.toast-shown;
+    }
+
+    // Frameless Window Resize Handles (Right, Bottom, Bottom-Right corner, Left)
+    TouchArea {
+        x: root.width - 6px; y: 46px; width: 6px; height: root.height - 56px;
+        mouse-cursor: ew-resize;
+        moved => { if (self.pressed) { root.resize-window(0, 0, (self.mouse-x - self.pressed-x) / 1px, 0); } }
+    }
+    TouchArea {
+        x: 10px; y: root.height - 6px; width: root.width - 20px; height: 6px;
+        mouse-cursor: ns-resize;
+        moved => { if (self.pressed) { root.resize-window(0, 0, 0, (self.mouse-y - self.pressed-y) / 1px); } }
+    }
+    TouchArea {
+        x: root.width - 12px; y: root.height - 12px; width: 12px; height: 12px;
+        mouse-cursor: nwse-resize;
+        moved => { if (self.pressed) { root.resize-window(0, 0, (self.mouse-x - self.pressed-x) / 1px, (self.mouse-y - self.pressed-y) / 1px); } }
+    }
+    TouchArea {
+        x: 0px; y: 46px; width: 6px; height: root.height - 56px;
+        mouse-cursor: ew-resize;
+        moved => {
+            if (self.pressed) {
+                let d = (self.mouse-x - self.pressed-x) / 1px;
+                root.resize-window(d, 0, -d, 0);
+            }
+        }
+    }
+}

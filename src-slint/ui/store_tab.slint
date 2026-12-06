@@ -1,0 +1,203 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { StoreItemRow } from "types.slint";
+import { Btn, Card, Pill, ProgressBarCustom, SectionHeader, SegBar, SegBtn, SvgIcon, Tile } from "widgets.slint";
+
+component StoreItemCard inherits Card {
+    in property <StoreItemRow> item;
+    in property <string> category: "php";
+    callback install-clicked(string);
+
+    border-radius: 12px;
+    border-color: item.is-installed ? Theme.success-border : (ta.has-hover ? Theme.border-strong : Theme.border);
+
+    ta := TouchArea {}
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 12px;
+            Tile {
+                tone:
+                    category == "php" ? "indigo" :
+                    category == "nodejs" ? "green" :
+                    category == "apache" ? "rose" :
+                    category == "nginx" ? "sky" :
+                    category == "mysql" ? "amber" :
+                    category == "phpmyadmin" ? "violet" :
+                    "slate";
+                icon:
+                    category == "php" ? @image-url("icons/code.svg") :
+                    category == "nodejs" ? @image-url("icons/hexagon.svg") :
+                    category == "apache" ? @image-url("icons/feather.svg") :
+                    category == "nginx" ? @image-url("icons/zap.svg") :
+                    category == "mysql" ? @image-url("icons/database.svg") :
+                    category == "phpmyadmin" ? @image-url("icons/table.svg") :
+                    @image-url("icons/wrench.svg");
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 3px;
+                Text {
+                    text: item.item-name;
+                    font-size: 13.5px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                Text {
+                    text: item.description;
+                    font-family: "Cascadia Code";
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if item.is-downloading: VerticalLayout {
+            spacing: 5px;
+            ProgressBarCustom { value: item.progress; }
+            Text { text: item.status-text; font-size: 11px; color: Theme.text-secondary; overflow: elide; }
+        }
+
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Pill {
+                    label: item.is-installed ? "Đã cài đặt" : "Sẵn sàng tải";
+                    tone: item.is-installed ? "success" : "muted";
+                }
+            }
+            Btn {
+                small: true;
+                has-icon: true;
+                icon: item.is-installed ? @image-url("icons/refresh.svg") : @image-url("icons/download.svg");
+                variant: item.is-installed ? "ghost" : "primary";
+                is-enabled: !item.is-downloading;
+                label: item.is-downloading ? "Đang xử lý..." : (item.is-installed ? "Cài lại" : "Tải & Cài đặt");
+                clicked => { root.install-clicked(item.item-id); }
+            }
+        }
+    }
+}
+
+export component StoreTab inherits VerticalLayout {
+    in property <string> active-category: "php";
+    in property <string> sync-subtitle: "Tải bản chính chủ, tự động giải nén và cấu hình sẵn sàng sử dụng";
+    in property <string> os-platform: "windows";
+    in property <[StoreItemRow]> items: [];
+
+    callback select-category(string);
+    callback sync-online();
+    callback install-item(string);
+    callback brew-install-macos();
+
+    padding-top: 20px;
+    padding-bottom: 24px;
+    padding-left: 24px;
+    padding-right: 24px;
+    spacing: 14px;
+
+    SectionHeader {
+        title: "Kho tải phần mềm";
+        subtitle: root.sync-subtitle;
+        Btn {
+            has-icon: true;
+            icon: @image-url("icons/refresh.svg");
+            label: "Quét bản mới nhất";
+            variant: "ghost";
+            small: true;
+            clicked => { root.sync-online(); }
+        }
+    }
+
+    // .segmented bar
+    SegBar {
+        SegBtn { has-icon: true; icon: @image-url("icons/code.svg"); label: "PHP"; active: active-category == "php"; clicked => { root.select-category("php"); } }
+        SegBtn { has-icon: true; icon: @image-url("icons/hexagon.svg"); label: "Node.js"; active: active-category == "nodejs"; clicked => { root.select-category("nodejs"); } }
+        SegBtn { has-icon: true; icon: @image-url("icons/feather.svg"); label: "Apache"; active: active-category == "apache"; clicked => { root.select-category("apache"); } }
+        SegBtn { has-icon: true; icon: @image-url("icons/zap.svg"); label: "Nginx"; active: active-category == "nginx"; clicked => { root.select-category("nginx"); } }
+        SegBtn { has-icon: true; icon: @image-url("icons/database.svg"); label: "Database"; active: active-category == "mysql"; clicked => { root.select-category("mysql"); } }
+        SegBtn { has-icon: true; icon: @image-url("icons/table.svg"); label: "phpMyAdmin"; active: active-category == "phpmyadmin"; clicked => { root.select-category("phpmyadmin"); } }
+        SegBtn { has-icon: true; icon: @image-url("icons/wrench.svg"); label: "Tiện ích & Runtime"; active: active-category == "vcredist"; clicked => { root.select-category("vcredist"); } }
+    }
+
+    if root.os-platform == "macos": Card {
+        background: Theme.primary-soft;
+        border-color: Theme.primary;
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 12px;
+            alignment: space-between;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 12px;
+                Tile { small: true; tone: "indigo"; icon: @image-url("icons/zap.svg"); }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text { text: "Cài đặt trọn bộ dịch vụ macOS qua Homebrew"; font-size: 13.5px; font-weight: 700; color: Theme.primary-text; }
+                    Text { text: "Cài đặt tự động PHP, MariaDB và Nginx bằng lệnh: brew install php mariadb nginx"; font-size: 12px; color: Theme.text-secondary; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    has-icon: true;
+                    icon: @image-url("icons/terminal.svg");
+                    label: "Mở Terminal cài đặt";
+                    variant: "primary";
+                    small: true;
+                    clicked => { root.brew-install-macos(); }
+                }
+            }
+        }
+    }
+
+    // .store-grid (responsive 2-col grid)
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 10px;
+            alignment: start;
+
+            if root.width >= 720px: VerticalLayout {
+                spacing: 10px;
+                for row-idx in Math.ceil(root.items.length / 2.0): HorizontalLayout {
+                    spacing: 10px;
+                    StoreItemCard {
+                        horizontal-stretch: 1;
+                        item: root.items[row-idx * 2];
+                        category: root.active-category;
+                        install-clicked(id) => { root.install-item(id); }
+                    }
+                    if (row-idx * 2 + 1) < root.items.length: StoreItemCard {
+                        horizontal-stretch: 1;
+                        item: root.items[row-idx * 2 + 1];
+                        category: root.active-category;
+                        install-clicked(id) => { root.install-item(id); }
+                    }
+                    if (row-idx * 2 + 1) >= root.items.length: Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            if root.width < 720px: VerticalLayout {
+                spacing: 10px;
+                for item in root.items: StoreItemCard {
+                    item: item;
+                    category: root.active-category;
+                    install-clicked(id) => { root.install-item(id); }
+                }
+            }
+        }
+    }
+}

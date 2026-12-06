@@ -1,0 +1,93 @@
+export global Theme {
+    in-out property <bool> dark-mode: true;
+    in-out property <string> accent-name: "indigo";
+
+    out property <brush> bg: dark-mode ? #0A0C11 : #F3F4F7;
+    out property <brush> surface: dark-mode ? #12151C : #FFFFFF;
+    out property <brush> surface-2: dark-mode ? #161A23 : #F8F9FB;
+    out property <brush> surface-3: dark-mode ? #1E232F : #EEF0F4;
+    out property <brush> glass: dark-mode ? #0E1118EB : #FFFFFFEB;
+    out property <brush> border: dark-mode ? #222836 : #E4E7EC;
+    out property <brush> border-strong: dark-mode ? #2E3546 : #D5DAE2;
+
+    out property <color> text-primary: dark-mode ? #E9ECF3 : #0F172A;
+    out property <color> text-secondary: dark-mode ? #A2AABC : #4B5565;
+    out property <color> text-muted: dark-mode ? #687186 : #8B95A7;
+
+    out property <color> primary:
+        accent-name == "mint" ? #10B981 :
+        accent-name == "emerald" ? #059669 :
+        accent-name == "cyan" ? #06B6D4 :
+        accent-name == "ocean" ? #0EA5E9 :
+        accent-name == "purple" ? #8B5CF6 :
+        accent-name == "rose" ? #F43F5E :
+        accent-name == "orange" ? #F97316 :
+        accent-name == "amber" ? #F59E0B :
+        accent-name == "red" ? #EF4444 :
+        (dark-mode ? #6366F1 : #4F46E5);
+
+    out property <color> primary-2:
+        accent-name == "mint" ? #06B6D4 :
+        accent-name == "emerald" ? #047857 :
+        accent-name == "cyan" ? #0EA5E9 :
+        accent-name == "ocean" ? #6366F1 :
+        accent-name == "purple" ? #EC4899 :
+        accent-name == "rose" ? #FB7185 :
+        accent-name == "orange" ? #FB00D3 :
+        accent-name == "amber" ? #F97316 :
+        accent-name == "red" ? #F43F5E :
+        (dark-mode ? #8B5CF6 : #7C3AED);
+
+    out property <brush> primary-grad: @linear-gradient(135deg, primary 0%, primary-2 100%);
+    out property <brush> primary-soft: dark-mode ? #6366F128 : #4F46E518;
+    out property <color> primary-text: dark-mode ? #A5B4FC : #4338CA;
+    out property <color> primary-ring: dark-mode ? #6366F140 : #4F46E529;
+
+    out property <color> success: #10B981;
+    out property <brush> success-soft: dark-mode ? #10B98124 : #10B9811C;
+    out property <color> success-text: dark-mode ? #34D399 : #047857;
+    out property <color> success-border: #10B98159;
+
+    out property <color> danger: #EF4444;
+    out property <brush> danger-soft: dark-mode ? #EF444424 : #EF444418;
+    out property <color> danger-text: dark-mode ? #F87171 : #B91C1C;
+
+    out property <color> warn: #F59E0B;
+    out property <brush> warn-soft: dark-mode ? #F59E0B26 : #F59E0B20;
+    out property <color> warn-text: dark-mode ? #FBBF24 : #B45309;
+
+    out property <color> shadow-sm: dark-mode ? #00000059 : #0F172A0D;
+    out property <color> shadow-md: dark-mode ? #00000099 : #0F172A24;
+    out property <color> shadow-lg: dark-mode ? #000000BF : #0F172A4D;
+    out property <brush> backdrop: #06080D8C;
+    out property <brush> console-bg: dark-mode ? #07090D : #0F1219;
+
+    // Tile tone tokens matching styles.css (.tile-indigo, .tile-violet, .tile-amber, .tile-green, .tile-rose, .tile-sky, .tile-slate)
+    out property <brush> tile-indigo-bg: #4F46E524;
+    out property <color> tile-indigo-fg: dark-mode ? #818CF8 : #4338CA;
+    out property <color> tile-indigo-bd: #4F46E52E;
+
+    out property <brush> tile-violet-bg: #8B5CF624;
+    out property <color> tile-violet-fg: dark-mode ? #A78BFA : #6D28D9;
+    out property <color> tile-violet-bd: #8B5CF62E;
+
+    out property <brush> tile-amber-bg: #F59E0B24;
+    out property <color> tile-amber-fg: dark-mode ? #FBBF24 : #B45309;
+    out property <color> tile-amber-bd: #F59E0B2E;
+
+    out property <brush> tile-green-bg: #10B98124;
+    out property <color> tile-green-fg: dark-mode ? #34D399 : #047857;
+    out property <color> tile-green-bd: #10B9812E;
+
+    out property <brush> tile-rose-bg: #F43F5E24;
+    out property <color> tile-rose-fg: dark-mode ? #FB7185 : #BE123C;
+    out property <color> tile-rose-bd: #F43F5E2E;
+
+    out property <brush> tile-sky-bg: #0EA5E924;
+    out property <color> tile-sky-fg: dark-mode ? #38BDF8 : #0369A1;
+    out property <color> tile-sky-bd: #0EA5E92E;
+
+    out property <brush> tile-slate-bg: #64748B24;
+    out property <color> tile-slate-fg: dark-mode ? #94A3B8 : #475569;
+    out property <color> tile-slate-bd: #64748B2E;
+}

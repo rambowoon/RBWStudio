@@ -1,0 +1,714 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { CacheItemRow, HostEntryRow, ProStepItemRow } from "types.slint";
+import { Btn, CustomInput, CustomSelect, CustomTextArea, IconBtn, Pill, ProgressBarCustom, SvgIcon, Tag, ToggleRow } from "widgets.slint";
+
+export component ModalsLayer inherits Rectangle {
+    in-out property <string> active-modal: ""; // "" | "config-editor" | "vhost" | "node-config" | "quick-paste-server" | "deploy-guide" | "pro-step-modal" | "pro-new-project" | "pro-set-demo" | "pro-check-status" | "pro-hosts" | "pro-cache" | "pro-seed-ai" | "fz-site-manager"
+
+    // 1. Service Config Editor
+    in property <string> cfg-editor-title: "";
+    in property <string> cfg-editor-path: "";
+    in-out property <string> cfg-editor-content: "";
+    callback save-service-config();
+
+    // 2. Site VHost
+    in property <string> vhost-site-name: "";
+    in-out property <string> vhost-domain: "";
+    callback save-vhost(bool);
+
+    // 3. Node.js Config
+    in property <string> node-site-name: "";
+    in-out property <string> node-cmd: "npm start";
+    in-out property <bool> node-autostart: false;
+    callback save-node-config();
+
+    // 4. Quick Paste Server
+    in-out property <string> quick-paste-text: "";
+    callback apply-quick-paste();
+
+    // 5. Pro Step Tracker Modal
+    in property <string> step-modal-title: "";
+    in property <[ProStepItemRow]> step-items: [];
+    in property <float> step-progress: 0.0;
+    in property <string> step-status-text: "";
+    in property <string> step-log-text: "";
+    callback step-done();
+
+    // 6. Pro New Project Modal
+    in-out property <string> new-proj-name: "";
+    in-out property <string> new-proj-category: "";
+    in-out property <string> new-proj-db: "";
+    in-out property <bool> new-proj-open-vscode: true;
+    callback create-new-project();
+
+    // 7. Pro Set Demo Modal (matching #set-demo-modal)
+    in property <string> set-demo-proj-name: "";
+    in property <bool> set-demo-has-demo: false;
+    in property <[string]> set-demo-server-names: [];
+    in-out property <string> set-demo-server: "";
+    in-out property <string> set-demo-domain: "";
+    in-out property <string> set-demo-subfolder: "";
+    in-out property <string> set-demo-url: "";
+    in-out property <string> set-demo-db-name: "";
+    in-out property <string> set-demo-db-user: "";
+    in-out property <string> set-demo-db-pass: "";
+    in-out property <bool> set-demo-advanced-open: false;
+    in property <string> set-demo-test-result: "";
+    callback set-demo-server-changed(string);
+    callback test-demo-conn();
+    callback unlink-demo();
+    callback save-set-demo();
+
+    // 7b. Pro Hosting Config Modal (matching #detail-config-modal)
+    in-out property <string> pro-quick-paste-text: "";
+    in-out property <string> pro-ftp-host: "";
+    in-out property <string> pro-web-domain: "";
+    in-out property <string> pro-ftp-user: "";
+    in-out property <string> pro-da-user: "";
+    in-out property <string> pro-ftp-pass: "";
+    in-out property <string> pro-ftp-root: "/public_html";
+    in-out property <string> pro-da-port: "2222";
+    callback parse-quick-hosting();
+    callback save-pro-hosting-config();
+
+    // 7c. Pro Change DB Type Modal (#change-type-modal)
+    in-out property <string> change-type-module: "Sản phẩm";
+    in-out property <string> change-type-old: "";
+    in-out property <string> change-type-new: "";
+    callback execute-change-db-type();
+
+    // 8. Check Demo/Prod Status
+    in property <string> check-status-report: "";
+
+    // 9. System Hosts Manager
+    in-out property <string> host-add-ip: "127.0.0.1";
+    in-out property <string> host-add-domain: "";
+    in-out property <string> host-add-comment: "";
+    in property <[HostEntryRow]> host-entries: [];
+    in-out property <string> host-raw-content: "";
+    callback hosts-add();
+    callback hosts-toggle(int);
+    callback hosts-delete(int);
+    callback hosts-save-raw();
+
+    // 10. Cache Cleaner
+    in property <[CacheItemRow]> cache-items: [];
+    callback cache-scan();
+    callback cache-clean(string);
+
+    // 11. Seed AI Modal
+    in-out property <string> seed-ai-image-path: "";
+    callback seed-ai-browse();
+    callback seed-ai-run();
+
+    // 12. FileZilla Site Manager
+    in-out property <string> fz-sites-json: "[]";
+    callback fz-save-sites();
+
+    visible: root.active-modal != "";
+    background: Theme.backdrop;
+
+    // Eat background clicks
+    TouchArea { }
+
+    // .modal-dialog (border-radius: 16px, border: Theme.border-strong, shadow-lg)
+    Rectangle {
+        width: (active-modal == "config-editor" || active-modal == "pro-hosts" || active-modal == "check-status" || active-modal == "fz-site-manager") ? 780px :
+               (active-modal == "pro-hosting-config" || active-modal == "pro-set-demo") ? 630px : 540px;
+        height: (active-modal == "config-editor" || active-modal == "pro-hosts" || active-modal == "pro-step-modal" || active-modal == "pro-cache" || active-modal == "fz-site-manager") ? 530px :
+                (active-modal == "pro-hosting-config" || active-modal == "pro-set-demo") ? 570px : 400px;
+        border-radius: 16px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        clip: true;
+        drop-shadow-blur: 38px;
+        drop-shadow-offset-y: 16px;
+        drop-shadow-color: Theme.shadow-lg;
+
+        VerticalLayout {
+            // .modal-header
+            Rectangle {
+                height: 48px;
+                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 12px;
+                    alignment: space-between;
+                    Text {
+                        text: active-modal == "config-editor" ? root.cfg-editor-title :
+                              active-modal == "vhost" ? ("Tên miền ảo — " + root.vhost-site-name) :
+                              active-modal == "node-config" ? ("Cấu hình Node.js — " + root.node-site-name) :
+                              active-modal == "quick-paste-server" ? "Dán nhanh cấu hình Server Demo" :
+                              active-modal == "deploy-guide" ? "Hướng dẫn Deploy Demo Hosting" :
+                              active-modal == "pro-step-modal" ? root.step-modal-title :
+                              active-modal == "pro-new-project" ? "Triển khai dự án mới" :
+                              active-modal == "pro-set-demo" ? "Set tài khoản Demo cho dự án" :
+                              active-modal == "pro-hosting-config" ? "Cấu hình Hosting" :
+                              active-modal == "pro-change-db-type" ? "Thay đổi Type Database" :
+                              active-modal == "pro-check-status" ? "Trạng thái Demo / Production" :
+                              active-modal == "pro-hosts" ? "Quản lý File Hosts Hệ thống" :
+                              active-modal == "pro-cache" ? "Quét & Dọn Cache Dự án" :
+                              active-modal == "pro-seed-ai" ? "Phân tích Design AI & Seed Data" :
+                              "Quản lý Site Host Explorer";
+                        font-size: 14.5px;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconBtn { variant: "ghost"; icon: @image-url("icons/x.svg"); clicked => { root.active-modal = ""; } }
+                    }
+                }
+            }
+
+            // Body 1: Config Editor
+            if active-modal == "config-editor": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 18px; spacing: 8px;
+                    Text { text: root.cfg-editor-path; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; overflow: elide; }
+                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.cfg-editor-content; font-size: 12px; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu thay đổi"; variant: "primary"; clicked => { root.save-service-config(); } } }
+                    }
+                }
+            }
+
+            // Body 2: VHost
+            if active-modal == "vhost": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 10px;
+                    Text { text: "Tên miền cho dự án"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                    CustomInput { text <=> root.vhost-domain; placeholder: "duan.local"; }
+                    Text { text: "Tự động trỏ 127.0.0.1 trong file hosts và cập nhật APP_URL trong .env"; font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: space-between;
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Gỡ VHost"; variant: "danger-ghost"; clicked => { root.save-vhost(false); } } }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Btn { label: "Đóng"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/globe.svg"); label: "Kích hoạt"; variant: "primary"; clicked => { root.save-vhost(true); } } }
+                        }
+                    }
+                }
+            }
+
+            // Body 3: Node Config
+            if active-modal == "node-config": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 12px;
+                    Text { text: "Lệnh khởi chạy"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                    CustomInput { mono: true; text <=> root.node-cmd; placeholder: "npm start"; }
+                    ToggleRow { title: "Tự chạy khi mở RBWStudio"; checked <=> root.node-autostart; }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu"; variant: "primary"; clicked => { root.save-node-config(); } } }
+                    }
+                }
+            }
+
+            // Body 4: Quick Paste Server
+            if active-modal == "quick-paste-server": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 8px;
+                    Text { text: "Dán thông tin hosting / FTP / DirectAdmin vào đây (bảng email, key: value hoặc JSON):"; font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
+                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.quick-paste-text; font-size: 12px; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/check.svg"); label: "Áp dụng cho server này"; variant: "primary"; clicked => { root.apply-quick-paste(); } } }
+                    }
+                }
+            }
+
+            // Body 5: Deploy Guide
+            if active-modal == "deploy-guide": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 12px;
+                    for step in [
+                        { n: "1", t: "Chuẩn bị thông tin hosting", d: "Nhập IP/Host FTP, tài khoản và mật khẩu DirectAdmin trong Cài đặt chung → Server Demo." },
+                        { n: "2", t: "Cấu hình trong RBW Pro", d: "Vào RBW Pro → Chi tiết dự án → Cấu hình & Deploy để gán Server Demo & Domain." },
+                        { n: "3", t: "Deploy Demo 1-Click", d: "Tự động xuất SQL bằng mysqldump, nén ZIP, tạo DB DirectAdmin & upload qua FTP." },
+                        { n: "4", t: "Đồng bộ & Production", d: "Dùng Tab File Host / Đồng bộ để cập nhật từng file hoặc Publish lên Production." },
+                    ]: HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: start;
+                            Rectangle {
+                                width: 24px; height: 24px; border-radius: 12px;
+                                background: Theme.primary-grad;
+                                Text { text: step.n; font-size: 12px; font-weight: 700; color: #FFFFFF; }
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text { text: step.t; font-size: 13px; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: step.d; font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end;
+                        VerticalLayout { alignment: center; Btn { label: "Đã hiểu"; variant: "primary"; clicked => { root.active-modal = ""; } } }
+                    }
+                }
+            }
+
+            // Body 6: Pro Step Tracker Modal
+            if active-modal == "pro-step-modal": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 10px;
+                    Rectangle {
+                        height: 195px;
+                        border-radius: 10px;
+                        background: Theme.console-bg;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                padding: 12px; spacing: 8px; alignment: start;
+                                for st in root.step-items: HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        SvgIcon {
+                                            source: st.step-state == "done" ? @image-url("icons/checkCircle.svg") :
+                                                    st.step-state == "error" ? @image-url("icons/xCircle.svg") :
+                                                    st.step-state == "running" ? @image-url("icons/clock.svg") :
+                                                    @image-url("icons/circle.svg");
+                                            size: 15px;
+                                            icon-color: st.step-state == "done" ? Theme.success-text :
+                                                        st.step-state == "error" ? Theme.danger-text :
+                                                        st.step-state == "running" ? #38BDF8 :
+                                                        Theme.text-muted;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        Text { text: st.step-title; font-size: 12.5px; font-weight: 600; color: st.step-state == "done" ? Theme.success-text : (st.step-state == "error" ? Theme.danger-text : (st.step-state == "running" ? #38BDF8 : Theme.text-secondary)); }
+                                        Text { text: st.step-sub; font-size: 11px; color: Theme.text-muted; overflow: elide; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text { text: root.step-status-text; font-size: 12px; font-weight: 600; color: #38BDF8; }
+                    ProgressBarCustom { value: root.step-progress; }
+                    CustomTextArea { vertical-stretch: 1; console-style: true; read-only: true; text: root.step-log-text; font-size: 11.5px; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end;
+                        VerticalLayout { alignment: center; Btn { label: "Hoàn tất"; variant: "primary"; clicked => { root.step-done(); } } }
+                    }
+                }
+            }
+
+            // Body 7: Pro New Project
+            if active-modal == "pro-new-project": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 10px;
+                    Text { text: "Tên thư mục dự án mới"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                    CustomInput { text <=> root.new-proj-name; placeholder: "ten_du_an_2026"; }
+                    Text { text: "Thư mục tháng / Danh mục"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                    CustomInput { text <=> root.new-proj-category; placeholder: "2026_12"; }
+                    Text { text: "Tên Database local (để trống sẽ dùng tên dự án)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                    CustomInput { mono: true; text <=> root.new-proj-db; }
+                    ToggleRow { title: "Mở bằng VS Code sau khi tạo"; checked <=> root.new-proj-open-vscode; }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/plus.svg"); label: "Khởi tạo dự án"; variant: "primary"; clicked => { root.create-new-project(); } } }
+                    }
+                }
+            }
+
+            // Body 8: Pro Set Demo (#set-demo-modal)
+            if active-modal == "pro-set-demo": VerticalLayout {
+                vertical-stretch: 1;
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 18px; spacing: 11px; alignment: start;
+                        Text { text: "Liên kết thông tin hosting Demo đã tồn tại mà không cần deploy lại mã nguồn."; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
+                        Rectangle {
+                            height: 40px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; alignment: space-between;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: "Dự án:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: root.set-demo-proj-name; font-size: 12.5px; font-weight: 700; color: Theme.primary-text; vertical-alignment: center; }
+                                }
+                                VerticalLayout { alignment: center; Tag { label: root.set-demo-has-demo ? "Đã liên kết Demo" : "Chưa liên kết Demo"; tone: root.set-demo-has-demo ? "success" : "muted"; } }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Chọn Server Demo"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                            CustomSelect {
+                                small: true;
+                                model: root.set-demo-server-names;
+                                current-value: root.set-demo-server;
+                                selected(v) => { root.set-demo-server = v; root.set-demo-server-changed(v); }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text { text: "Thư mục trên Hosting Demo (Folder Path)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                                Text { text: "Trong public_html"; font-size: 11px; color: Theme.text-muted; }
+                            }
+                            CustomInput { small: true; mono: true; text <=> root.set-demo-subfolder; placeholder: "vd: 2026_11/ten_du_an"; }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "URL Website Demo"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                            CustomInput { small: true; mono: true; text <=> root.set-demo-url; placeholder: "https://demo.example.com/..."; }
+                        }
+                        // Advanced accordion
+                        Rectangle {
+                            border-radius: 8px; border-width: 1px; border-color: Theme.border; background: Theme.surface-2;
+                            VerticalLayout {
+                                padding: 10px; spacing: 8px;
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/settings.svg"); size: 13px; icon-color: Theme.text-secondary; } }
+                                        Text { text: "Tùy chọn nâng cao (Custom Domain & Thông tin Database)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                                    }
+                                    Text { text: root.set-demo-advanced-open ? "▲" : "▼"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.set-demo-advanced-open = !root.set-demo-advanced-open; } }
+                                }
+                                if root.set-demo-advanced-open: VerticalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { spacing: 4px; Text { text: "Custom Domain (nếu có tên miền riêng)"; font-size: 11.5px; color: Theme.text-muted; } CustomInput { small: true; text <=> root.set-demo-domain; placeholder: "vd: demo.khachhang.com"; } }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Tên Database Demo"; font-size: 11.5px; color: Theme.text-muted; } CustomInput { small: true; mono: true; text <=> root.set-demo-db-name; } }
+                                        VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Database User"; font-size: 11.5px; color: Theme.text-muted; } CustomInput { small: true; text <=> root.set-demo-db-user; } }
+                                    }
+                                    VerticalLayout { spacing: 4px; Text { text: "Database Password"; font-size: 11.5px; color: Theme.text-muted; } CustomInput { small: true; input-type: InputType.password; text <=> root.set-demo-db-pass; } }
+                                }
+                            }
+                        }
+                        if root.set-demo-test-result != "": Rectangle {
+                            border-radius: 8px; background: Theme.surface-3; border-width: 1px; border-color: Theme.border-strong;
+                            HorizontalLayout {
+                                padding: 10px;
+                                Text { text: root.set-demo-test-result; font-size: 12px; color: Theme.text-primary; wrap: word-wrap; }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: space-between;
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/search.svg"); label: "Kiểm tra kết nối"; small: true; variant: "ghost"; clicked => { root.test-demo-conn(); } } }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if root.set-demo-has-demo: VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Gỡ liên kết"; small: true; variant: "danger"; clicked => { root.unlink-demo(); } } }
+                            VerticalLayout { alignment: center; Btn { label: "Hủy"; small: true; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu cấu hình"; small: true; variant: "primary"; clicked => { root.save-set-demo(); } } }
+                        }
+                    }
+                }
+            }
+
+            // Body 8b: Pro Hosting Config Modal (#detail-config-modal + Quick Paste)
+            if active-modal == "pro-hosting-config": VerticalLayout {
+                vertical-stretch: 1;
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 18px; spacing: 11px; alignment: start;
+                        Rectangle {
+                            border-radius: 10px; background: Theme.surface-2; border-width: 1px; border-color: Theme.primary;
+                            VerticalLayout {
+                                padding: 12px; spacing: 8px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/zap.svg"); size: 13px; icon-color: Theme.primary-text; } }
+                                    Text { text: "PASTE NHANH CẤU HÌNH"; font-size: 11.5px; font-weight: 800; color: Theme.primary-text; vertical-alignment: center; }
+                                }
+                                CustomTextArea { height: 72px; mono: true; text <=> root.pro-quick-paste-text; font-size: 11.5px; }
+                                Btn { label: "Phân tích & Đổ dữ liệu"; small: true; variant: "primary"; clicked => { root.parse-quick-hosting(); } }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Host / IP (FTP)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; } CustomInput { small: true; mono: true; text <=> root.pro-ftp-host; placeholder: "ftp.domain.com"; } }
+                            VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Web Domain"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; } CustomInput { small: true; text <=> root.pro-web-domain; placeholder: "domain.com"; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "FTP User"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; } CustomInput { small: true; text <=> root.pro-ftp-user; } }
+                            VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "DA User"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; } CustomInput { small: true; text <=> root.pro-da-user; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 2; spacing: 4px; Text { text: "Password (FTP/DA)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; } CustomInput { small: true; input-type: InputType.password; text <=> root.pro-ftp-pass; } }
+                            VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "DA Port"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; } CustomInput { small: true; mono: true; text <=> root.pro-da-port; } }
+                        }
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "FTP Root Path"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                            CustomInput { small: true; mono: true; text <=> root.pro-ftp-root; placeholder: "/public_html"; }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; small: true; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu cấu hình"; small: true; variant: "primary"; clicked => { root.save-pro-hosting-config(); } } }
+                    }
+                }
+            }
+
+            // Body 8c: Pro Change DB Type Modal (#change-type-modal)
+            if active-modal == "pro-change-db-type": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 12px; alignment: start;
+                    VerticalLayout {
+                        spacing: 4px;
+                        Text { text: "Module chính"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                        CustomSelect { small: true; model: ["Sản phẩm", "Tin tức"]; current-value: root.change-type-module; selected(v) => { root.change-type-module = v; } }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Type cũ (Old)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; } CustomInput { small: true; mono: true; text <=> root.change-type-old; placeholder: "san-pham"; } }
+                        VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Type mới (New)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; } CustomInput { small: true; mono: true; text <=> root.change-type-new; placeholder: "thuc-don"; } }
+                    }
+                    Rectangle {
+                        border-radius: 10px; background: Theme.warn-soft; border-width: 1px; border-color: #F59E0B4D;
+                        HorizontalLayout {
+                            padding: 12px; spacing: 8px;
+                            VerticalLayout { alignment: start; padding-top: 2px; SvgIcon { source: @image-url("icons/alert.svg"); size: 15px; icon-color: Theme.warn-text; } }
+                            Text {
+                                text: "Lưu ý: Hành động này sẽ UPDATE trực tiếp database của dự án (các bảng list, cat, item, sub, gallery, seo, slug). Vui lòng kiểm tra kỹ trước khi thực hiện.";
+                                font-size: 11.5px; color: Theme.warn-text; wrap: word-wrap; horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; small: true; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/rocket.svg"); label: "Thực thi Update"; small: true; variant: "primary"; clicked => { root.execute-change-db-type(); } } }
+                    }
+                }
+            }
+
+            // Body 9: Check Status
+            if active-modal == "pro-check-status": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px;
+                    CustomTextArea { vertical-stretch: 1; mono: true; read-only: true; text: root.check-status-report; font-size: 12px; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end;
+                        VerticalLayout { alignment: center; Btn { label: "Hoàn tất"; variant: "primary"; clicked => { root.step-done(); } } }
+                    }
+                }
+            }
+
+            // Body 10: Hosts Manager
+            if active-modal == "pro-hosts": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        CustomInput { width: 130px; small: true; mono: true; text <=> root.host-add-ip; placeholder: "127.0.0.1"; }
+                        CustomInput { horizontal-stretch: 1; small: true; text <=> root.host-add-domain; placeholder: "tenmien.local"; }
+                        CustomInput { width: 140px; small: true; text <=> root.host-add-comment; placeholder: "Ghi chú"; }
+                        Btn { has-icon: true; icon: @image-url("icons/plus.svg"); label: "Thêm"; small: true; variant: "primary"; clicked => { root.hosts-add(); } }
+                    }
+                    Rectangle {
+                        height: 175px; border-radius: 10px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border; clip: true;
+                        ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                alignment: start;
+                                for h in root.host-entries: Rectangle {
+                                    height: 32px;
+                                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 8px; alignment: space-between;
+                                        Text {
+                                            text: h.ip + "  →  " + h.domain + (h.comment == "" ? "" : ("  # " + h.comment));
+                                            font-family: "Cascadia Code";
+                                            font-size: 11.5px; color: h.is-enabled ? Theme.text-primary : Theme.text-muted;
+                                            horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            VerticalLayout { alignment: center; Btn { label: h.is-enabled ? "Tắt" : "Bật"; small: true; variant: "ghost"; clicked => { root.hosts-toggle(h.line-index); } } }
+                                            VerticalLayout { alignment: center; IconBtn { size: 26px; variant: "danger"; icon: @image-url("icons/trash.svg"); clicked => { root.hosts-delete(h.line-index); } } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text { text: "Chỉnh sửa thô file hosts:"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.host-raw-content; font-size: 11.5px; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Đóng"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu thô"; variant: "primary"; clicked => { root.hosts-save-raw(); } } }
+                    }
+                }
+            }
+
+            // Body 11: Cache Cleaner
+            if active-modal == "pro-cache": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 10px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "Danh sách cache các dự án"; font-size: 12.5px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                        Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét lại"; small: true; variant: "ghost"; clicked => { root.cache-scan(); } }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1; border-radius: 10px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border; clip: true;
+                        ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                alignment: start;
+                                for c in root.cache-items: Rectangle {
+                                    height: 44px;
+                                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px; alignment: space-between;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: c.site-name; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; }
+                                            Text { text: c.cache-size-str + " · " + c.files-count + " files"; font-size: 11px; color: Theme.text-muted; }
+                                        }
+                                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Dọn ngay"; small: true; variant: "danger-ghost"; clicked => { root.cache-clean(c.site-name); } } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end;
+                        VerticalLayout { alignment: center; Btn { label: "Đóng"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                    }
+                }
+            }
+
+            // Body 12: Seed AI
+            if active-modal == "pro-seed-ai": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 12px;
+                    Text { text: "Chọn ảnh thiết kế (Design UI) để AI phân tích và tạo dữ liệu mẫu thông minh:"; font-size: 12.5px; color: Theme.text-secondary; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        CustomInput { horizontal-stretch: 1; mono: true; text <=> root.seed-ai-image-path; placeholder: "Đường dẫn ảnh PNG/JPG..."; }
+                        Btn { has-icon: true; icon: @image-url("icons/image.svg"); label: "Chọn ảnh"; small: true; variant: "ghost"; clicked => { root.seed-ai-browse(); } }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/sparkles.svg"); label: "Phân tích Design & Tạo dữ liệu"; variant: "primary"; clicked => { root.seed-ai-run(); } } }
+                    }
+                }
+            }
+
+            // Body 13: FZ Site Manager
+            if active-modal == "fz-site-manager": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1; padding: 18px; spacing: 8px;
+                    Text { text: "Cấu hình danh sách Site Host Explorer tùy chỉnh (JSON Tree fz_sites.json):"; font-size: 12px; color: Theme.text-secondary; }
+                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.fz-sites-json; font-size: 12px; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu danh sách Site"; variant: "primary"; clicked => { root.fz-save-sites(); } } }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,211 @@
+export struct SiteRow {
+    site-name: string,
+    initials: string,
+    site-path: string,
+    site-url: string,
+    is-node: bool,
+    php-version: string,
+    ssl-enabled: bool,
+    vhost-domain: string,
+    vhost-active: bool,
+    is-root-project: bool,
+    node-running: bool,
+    node-autostart: bool,
+    node-cmd: string,
+}
+
+export struct EmailRow {
+    mail-id: string,
+    subject: string,
+    sender: string,
+    recipient: string,
+    date-str: string,
+    is-unread: bool,
+}
+
+export struct StoreItemRow {
+    item-id: string,
+    category: string,
+    item-name: string,
+    version: string,
+    description: string,
+    is-installed: bool,
+    is-downloading: bool,
+    progress: float,
+    status-text: string,
+}
+
+export struct DemoServerRow {
+    srv-index: int,
+    srv-id: string,
+    srv-name: string,
+    domain: string,
+    ftp-host: string,
+    ftp-user: string,
+    ftp-pass: string,
+    ftp-port: string,
+    da-url: string,
+    da-user: string,
+    da-pass: string,
+    root-path: string,
+}
+
+export struct FzPresetRow {
+    preset-id: string,
+    label: string,
+    group-name: string,
+    host: string,
+    port: string,
+    user: string,
+    protocol: string,
+    remote-path: string,
+    local-path: string,
+}
+
+export struct FzFileRow {
+    entry-name: string,
+    entry-path: string,
+    is-dir: bool,
+    size-str: string,
+    modified: string,
+    permissions: string,
+    is-selected: bool,
+}
+
+export struct FzQueueItemRow {
+    job-id: int,
+    direction: string,
+    file-name: string,
+    local-path: string,
+    remote-path: string,
+    size-str: string,
+    progress: float,
+    status-str: string,
+    status-key: string,
+    error-msg: string,
+}
+
+export struct ProCategoryRow {
+    cat-key: string,
+    cat-label: string,
+    month-num: string,
+    sub-meta: string,
+    project-count: int,
+    size-str: string,
+}
+
+export struct ProProjectRow {
+    proj-name: string,
+    category: string,
+    proj-path: string,
+    php-version: string,
+    has-demo: bool,
+    demo-url: string,
+    has-prod: bool,
+    lock-demo: bool,
+    lock-prod: bool,
+    size-str: string,
+    db-name: string,
+    contract-code: string,
+    contract-name: string,
+    deadline: string,
+    days-left-str: string,
+    is-done: bool,
+    design-url: string,
+    has-thumb: bool,
+    thumb-img: image,
+}
+
+export struct ProImageItemRow {
+    file-name: string,
+    rel-path: string,
+    ext-str: string,
+    dimensions: string,
+    size-str: string,
+    status-badge: string,
+    has-backup: bool,
+    is-selected: bool,
+    thumb-img: image,
+    has-thumb: bool,
+}
+
+export struct ProMediaGroupRow {
+    group-key: string,
+    group-title: string,
+    table-name: string,
+    ratio-str: string,
+    matched-count: int,
+    files-preview: string,
+    is-selected: bool,
+}
+
+export struct ProSeedSubTypeRow {
+    sub-key: string,
+    sub-title: string,
+    ratio-str: string,
+    count-str: string,
+    kind-str: string,
+    table-name: string,
+    selected-count: int,
+}
+
+export struct ProFontItemRow {
+    family-name: string,
+    variants-str: string,
+    source-kind: string,
+    is-installed: bool,
+    font-path: string,
+    font-id: string,
+}
+
+export struct ProSchemaItemRow {
+    sub-key: string,
+    sub-title: string,
+    table-name: string,
+    kind-str: string,
+    ratio-str: string,
+}
+
+export struct ProHostFileRow {
+    entry-name: string,
+    entry-path: string,
+    is-dir: bool,
+    size-str: string,
+    modified: string,
+    sync-badge: string,
+}
+
+export struct ProBackupItemRow {
+    backup-id: string,
+    created-at: string,
+    source-kind: string,
+    files-count-str: string,
+    note: string,
+}
+
+export struct ProStepItemRow {
+    step-num: int,
+    step-title: string,
+    step-sub: string,
+    step-state: string,
+}
+
+export struct HostEntryRow {
+    line-index: int,
+    ip: string,
+    domain: string,
+    comment: string,
+    is-enabled: bool,
+}
+
+export struct CacheItemRow {
+    site-name: string,
+    cache-size-str: string,
+    files-count: int,
+}
+
+export struct ProHistoryItemRow {
+    action-str: string,
+    message-str: string,
+    time-str: string,
+}

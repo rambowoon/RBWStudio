@@ -1,0 +1,1778 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { FzFileRow, FzQueueItemRow } from "types.slint";
+import { Btn, CustomInput, CustomSelect, CustomTextArea, IconBtn, SvgIcon } from "widgets.slint";
+
+component CheckboxChip inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <string> label: "";
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <color> icon-color: Theme.primary-text;
+    callback toggled(bool);
+
+    height: 30px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+    background: ta.has-hover ? Theme.surface-2 : Theme.surface;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: root.checked ? Theme.primary : Theme.border-strong;
+                background: root.checked ? Theme.primary : Theme.surface;
+                if root.checked: SvgIcon {
+                    source: @image-url("icons/check.svg");
+                    size: 10px;
+                    icon-color: #FFFFFF;
+                }
+            }
+        }
+
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: root.icon;
+                size: 13px;
+                icon-color: root.icon-color;
+            }
+        }
+
+        Text {
+            text: root.label;
+            font-size: 11.5px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+component MiniChip inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> active: false;
+    in property <bool> is-enabled: true;
+    callback clicked();
+
+    height: 22px;
+    border-radius: 6px;
+    opacity: is-enabled ? 1.0 : 0.45;
+    border-width: 1px;
+    border-color: active ? Theme.primary : (ta.has-hover ? Theme.border-strong : transparent);
+    background: active ? Theme.primary-soft : (ta.has-hover ? Theme.surface-3 : Theme.surface);
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        alignment: center;
+        Text {
+            text: root.label;
+            font-size: 10.5px;
+            font-weight: 600;
+            color: active ? Theme.primary-text : Theme.text-secondary;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: root.is-enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component QueueTabChip inherits Rectangle {
+    in property <string> label: "";
+    in property <int> count: 0;
+    in property <bool> active: false;
+    in property <string> badge-tone: "default"; // "default" | "success" | "danger"
+    callback clicked();
+
+    height: 26px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: active ? Theme.primary : Theme.border;
+    background: active ? Theme.primary : (ta.has-hover ? Theme.surface-3 : Theme.surface);
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 7px;
+        spacing: 6px;
+        alignment: center;
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: 600;
+            color: root.active ? #FFFFFF : Theme.text-secondary;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                min-width: 18px;
+                height: 16px;
+                border-radius: 8px;
+                background:
+                    root.active ? #FFFFFF33 :
+                    root.badge-tone == "danger" && root.count > 0 ? Theme.danger-soft :
+                    root.badge-tone == "success" && root.count > 0 ? Theme.success-soft :
+                    Theme.surface-3;
+                HorizontalLayout {
+                    padding-left: 5px;
+                    padding-right: 5px;
+                    alignment: center;
+                    Text {
+                        text: root.count;
+                        font-size: 10px;
+                        font-weight: 700;
+                        color:
+                            root.active ? #FFFFFF :
+                            root.badge-tone == "danger" && root.count > 0 ? Theme.danger-text :
+                            root.badge-tone == "success" && root.count > 0 ? Theme.success-text :
+                            Theme.text-muted;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component FilezillaTab inherits VerticalLayout {
+    in property <[string]> preset-labels: [];
+    in-out property <int> selected-preset-index: -1;
+    in-out property <string> host: "";
+    in-out property <string> port: "21";
+    in-out property <string> username: "";
+    in-out property <string> password: "";
+    in-out property <string> tls-mode: "auto";
+    in property <bool> is-connected: false;
+    in property <string> conn-badge: "Chưa kết nối";
+
+    in property <[string]> local-roots: [];
+    in-out property <string> local-path: "";
+    in property <[FzFileRow]> local-entries: [];
+    in-out property <string> local-filter: "";
+    in property <int> local-selected-count: 0;
+
+    in-out property <string> remote-path: "/";
+    in property <[FzFileRow]> remote-entries: [];
+    in-out property <string> remote-filter: "";
+    in property <int> remote-selected-count: 0;
+
+    in-out property <bool> auto-zip: true;
+    in-out property <bool> auto-save-ext: false;
+    in-out property <string> conflict-policy: "overwrite";
+
+    in property <string> active-watch-id: "";
+    in property <string> active-watch-file: "";
+
+    in property <[FzQueueItemRow]> queue-items: [];
+    in property <string> queue-summary: "Đang chạy: 0 · Chờ: 0 · Xong: 0";
+    in-out property <string> queue-active-tab: "active";
+    in-out property <bool> queue-collapsed: false;
+    in property <int> queue-count-active: 0;
+    in property <int> queue-count-done: 0;
+    in property <int> queue-count-failed: 0;
+    in property <int> queue-count-history: 0;
+
+    // Inline remote/local text quick editor
+    in-out property <bool> text-editor-open: false;
+    in property <string> text-editor-title: "";
+    in-out property <string> text-editor-content: "";
+
+    callback preset-selected(int);
+    callback open-site-manager();
+    callback connect-server();
+    callback disconnect-server();
+    callback diagnose-server();
+    callback download-full-zip();
+
+    callback local-root-selected(string);
+    callback local-navigate(string);
+    callback local-filter-changed(string);
+    callback local-up();
+    callback local-refresh();
+    callback local-mkdir(string);
+    callback local-new-file(string);
+    callback local-rename(string);
+    callback local-delete();
+    callback local-open-explorer();
+    callback toggle-local-select(int);
+    callback upload-selected();
+
+    callback remote-navigate(string);
+    callback remote-home();
+    callback remote-filter-changed(string);
+    callback remote-up();
+    callback remote-refresh();
+    callback remote-mkdir(string);
+    callback remote-new-file(string);
+    callback remote-rename(string);
+    callback remote-delete();
+    callback remote-chmod(string);
+    callback remote-open-editor(string);
+    callback remote-read-text(string);
+    callback remote-extract-zip(string);
+    callback toggle-remote-select(int);
+    callback download-selected();
+    callback save-inline-text();
+
+    callback confirm-upload-edited();
+    callback stop-edit-watch();
+
+    callback cancel-queue();
+    callback retry-failed();
+    callback clear-finished();
+
+    in-out property <string> action-input-text: "";
+    in-out property <bool> show-pass: false;
+    in-out property <bool> show-quick-connect: false;
+    in-out property <string> local-prompt-mode: "";   // "" | "mkdir" | "newfile" | "rename"
+    in-out property <string> local-prompt-text: "";
+    in-out property <string> remote-prompt-mode: "";  // "" | "mkdir" | "newfile" | "rename" | "chmod"
+    in-out property <string> remote-prompt-text: "";
+
+    padding: 12px;
+    spacing: 10px;
+
+    // 1. TOP TOOLBAR (.fz-toolbar)
+    Rectangle {
+        height: 46px;
+        border-radius: 10px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        drop-shadow-blur: 4px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: Theme.shadow-sm;
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 8px;
+            alignment: start;
+
+            // Title
+            HorizontalLayout {
+                spacing: 7px;
+                VerticalLayout {
+                    alignment: center;
+                    SvgIcon {
+                        source: @image-url("icons/harddrive.svg");
+                        size: 16px;
+                        icon-color: Theme.primary-text;
+                    }
+                }
+                Text {
+                    text: "Host Explorer";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                Rectangle { width: 1px; height: 22px; background: Theme.border; }
+            }
+
+            // Quản lý Host
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    small: true;
+                    label: "Quản lý Host";
+                    icon: @image-url("icons/folder.svg");
+                    has-icon: true;
+                    clicked => { root.open-site-manager(); }
+                }
+            }
+
+            // Preset dropdown
+            VerticalLayout {
+                alignment: center;
+                CustomSelect {
+                    width: 240px;
+                    small: true;
+                    model: root.preset-labels;
+                    current-index <=> root.selected-preset-index;
+                    current-value: (root.selected-preset-index >= 0 && root.selected-preset-index < root.preset-labels.length)
+                        ? root.preset-labels[root.selected-preset-index] : "";
+                    placeholder: root.preset-labels.length > 0 ? "— Chọn Host preset —" : "— Chưa có Host nào (Mở Quản lý Host) —";
+                    selected(_) => {
+                        if (self.current-index >= 0) {
+                            root.preset-selected(self.current-index);
+                        }
+                    }
+                }
+            }
+
+            // Kết nối / Ngắt
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    small: true;
+                    label: "Kết nối";
+                    variant: "primary";
+                    is-enabled: !root.is-connected;
+                    clicked => { root.connect-server(); }
+                }
+            }
+            if root.is-connected: VerticalLayout {
+                alignment: center;
+                Btn {
+                    small: true;
+                    label: "Ngắt";
+                    variant: "danger-ghost";
+                    clicked => { root.disconnect-server(); }
+                }
+            }
+
+            // Status pill (clickable to diagnose)
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 28px;
+                    border-radius: 14px;
+                    background: root.is-connected ? Theme.success-soft : (status-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
+                    border-width: 1px;
+                    border-color: root.is-connected ? Theme.success : Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 6px;
+                        alignment: center;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 7px;
+                                height: 7px;
+                                border-radius: 4px;
+                                background: root.is-connected ? Theme.success : Theme.text-muted;
+                            }
+                        }
+                        Text {
+                            text: root.conn-badge;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: root.is-connected ? Theme.success-text : Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                    }
+                    status-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.diagnose-server(); }
+                    }
+                }
+            }
+
+            // Manual FTP toggle
+            VerticalLayout {
+                alignment: center;
+                IconBtn {
+                    size: 30px;
+                    icon: @image-url("icons/sliders.svg");
+                    active: root.show-quick-connect;
+                    clicked => { root.show-quick-connect = !root.show-quick-connect; }
+                }
+            }
+
+            // Spacer
+            Rectangle { horizontal-stretch: 1; }
+
+            // Auto-Zip
+            VerticalLayout {
+                alignment: center;
+                CheckboxChip {
+                    checked <=> root.auto-zip;
+                    label: "Auto-Zip";
+                    icon: @image-url("icons/zap.svg");
+                    has-icon: true;
+                    icon-color: #D97706;
+                }
+            }
+
+            // Auto-Lưu Host
+            VerticalLayout {
+                alignment: center;
+                CheckboxChip {
+                    checked <=> root.auto-save-ext;
+                    label: "Auto-Lưu Host";
+                }
+            }
+
+            // Trùng file
+            Text {
+                text: "Trùng file";
+                font-size: 11.5px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+            VerticalLayout {
+                alignment: center;
+                CustomSelect {
+                    width: 132px;
+                    small: true;
+                    model: ["Ghi đè", "Mới hơn mới đè", "Bỏ qua file trùng"];
+                    current-index: root.conflict-policy == "newer" ? 1 : (root.conflict-policy == "skip" ? 2 : 0);
+                    current-value: root.conflict-policy == "newer" ? "Mới hơn mới đè" : (root.conflict-policy == "skip" ? "Bỏ qua file trùng" : "Ghi đè");
+                    selected(_) => {
+                        root.conflict-policy = self.current-index == 1 ? "newer" : (self.current-index == 2 ? "skip" : "overwrite");
+                    }
+                }
+            }
+        }
+    }
+
+    // COLLAPSIBLE MANUAL FTP ROW
+    if root.show-quick-connect: Rectangle {
+        height: 44px;
+        border-radius: 9px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            alignment: start;
+
+            Text { text: "Host:"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+            VerticalLayout { alignment: center; CustomInput { small: true; width: 170px; text <=> root.host; placeholder: "ftp.domain.com"; mono: true; } }
+            Text { text: "Port:"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+            VerticalLayout { alignment: center; CustomInput { small: true; width: 58px; text <=> root.port; placeholder: "21"; mono: true; } }
+            Text { text: "User:"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+            VerticalLayout { alignment: center; CustomInput { small: true; width: 140px; text <=> root.username; placeholder: "username"; mono: true; } }
+            Text { text: "Pass:"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+            VerticalLayout {
+                alignment: center;
+                CustomInput {
+                    small: true;
+                    width: 140px;
+                    text <=> root.password;
+                    placeholder: "••••••••";
+                    input-type: root.show-pass ? InputType.text : InputType.password;
+                    mono: true;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                IconBtn {
+                    size: 28px;
+                    icon: @image-url("icons/eye.svg");
+                    active: root.show-pass;
+                    clicked => { root.show-pass = !root.show-pass; }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                CustomSelect {
+                    width: 120px;
+                    small: true;
+                    model: ["Auto TLS", "Explicit TLS", "Plain FTP"];
+                    current-index: root.tls-mode == "explicit" ? 1 : (root.tls-mode == "none" ? 2 : 0);
+                    current-value: root.tls-mode == "explicit" ? "Explicit TLS" : (root.tls-mode == "none" ? "Plain FTP" : "Auto TLS");
+                    selected(_) => {
+                        root.tls-mode = self.current-index == 1 ? "explicit" : (self.current-index == 2 ? "none" : "auto");
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                Btn { small: true; label: "Chẩn đoán"; clicked => { root.diagnose-server(); } }
+            }
+        }
+    }
+
+    // ACTIVE EDIT WATCH BANNER
+    if root.active-watch-id != "": Rectangle {
+        height: 40px;
+        border-radius: 9px;
+        background: Theme.warn-soft;
+        border-width: 1px;
+        border-color: Theme.warn;
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            spacing: 10px;
+            Text {
+                horizontal-stretch: 1;
+                text: "Đang mở chỉnh sửa tệp: " + root.active-watch-file + (root.auto-save-ext ? " (Tự động Upload khi lưu)" : "");
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.warn-text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn { small: true; label: "Upload lại ngay"; variant: "primary"; clicked => { root.confirm-upload-edited(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn { small: true; label: "Ngừng theo dõi"; variant: "ghost"; clicked => { root.stop-edit-watch(); } }
+            }
+        }
+    }
+
+    // INLINE TEXT QUICK EDITOR
+    if root.text-editor-open: Rectangle {
+        height: 230px;
+        border-radius: 10px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.primary;
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: "Sửa nhanh: " + root.text-editor-title;
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Btn { small: true; label: "Lưu lên Host"; variant: "primary"; clicked => { root.save-inline-text(); } }
+                Btn { small: true; label: "Đóng"; variant: "ghost"; clicked => { root.text-editor-open = false; } }
+            }
+            CustomTextArea {
+                vertical-stretch: 1;
+                text <=> root.text-editor-content;
+                mono: true;
+            }
+        }
+    }
+
+    // 2. DUAL-PANE WORKSPACE (.fz-workspace)
+    HorizontalLayout {
+        vertical-stretch: 1;
+        min-height: 360px;
+        spacing: 0px;
+
+        // ==== LEFT PANE: MÁY TÍNH (LOCAL) ====
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 10px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 0px;
+
+                // Header bar
+                Rectangle {
+                    height: 34px;
+                    background: Theme.surface-2;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        VerticalLayout {
+                            alignment: center;
+                            SvgIcon { source: @image-url("icons/harddrive.svg"); size: 13px; icon-color: Theme.text-secondary; }
+                        }
+                        Text {
+                            text: "MÁY TÍNH (LOCAL)";
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 3px;
+                            for r in root.local-roots: VerticalLayout {
+                                alignment: center;
+                                MiniChip {
+                                    label: r;
+                                    clicked => { root.local-root-selected(r); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MiniChip {
+                                    label: "Explorer";
+                                    clicked => { root.local-open-explorer(); }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Nav bar
+                Rectangle {
+                    height: 40px;
+                    background: Theme.surface;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 5px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                small: true;
+                                label: "Lên";
+                                icon: @image-url("icons/arrowUp.svg");
+                                has-icon: true;
+                                clicked => { root.local-up(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            CustomInput {
+                                small: true;
+                                text <=> root.local-path;
+                                mono: true;
+                                accepted(p) => { root.local-navigate(p); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            CustomInput {
+                                small: true;
+                                width: 110px;
+                                text <=> root.local-filter;
+                                placeholder: "Lọc nhanh...";
+                                edited(v) => { root.local-filter-changed(v); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                small: true;
+                                label: "Thư mục";
+                                icon: @image-url("icons/folderPlus.svg");
+                                has-icon: true;
+                                active: root.local-prompt-mode == "mkdir";
+                                clicked => {
+                                    if (root.local-prompt-mode == "mkdir") {
+                                        root.local-prompt-mode = "";
+                                    } else {
+                                        root.local-prompt-mode = "mkdir";
+                                        root.local-prompt-text = "";
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                small: true;
+                                label: "Tệp";
+                                icon: @image-url("icons/fileText.svg");
+                                has-icon: true;
+                                active: root.local-prompt-mode == "newfile";
+                                clicked => {
+                                    if (root.local-prompt-mode == "newfile") {
+                                        root.local-prompt-mode = "";
+                                    } else {
+                                        root.local-prompt-mode = "newfile";
+                                        root.local-prompt-text = "";
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 30px;
+                                icon: @image-url("icons/refresh.svg");
+                                clicked => { root.local-refresh(); }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Inline prompt bar (mkdir / newfile / rename)
+                if root.local-prompt-mode != "": Rectangle {
+                    height: 38px;
+                    background: Theme.primary-soft;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 6px;
+                        Text {
+                            text: root.local-prompt-mode == "mkdir" ? "Tên thư mục mới:" :
+                                  root.local-prompt-mode == "newfile" ? "Tên tệp mới:" : "Đổi tên thành:";
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: Theme.primary-text;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            CustomInput {
+                                small: true;
+                                text <=> root.local-prompt-text;
+                                placeholder: "Nhập tên...";
+                                accepted(t) => {
+                                    if (root.local-prompt-mode == "mkdir") { root.local-mkdir(t); }
+                                    else if (root.local-prompt-mode == "newfile") { root.local-new-file(t); }
+                                    else if (root.local-prompt-mode == "rename") { root.local-rename(t); }
+                                    root.local-prompt-mode = "";
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                small: true;
+                                label: "Xác nhận";
+                                variant: "primary";
+                                clicked => {
+                                    if (root.local-prompt-mode == "mkdir") { root.local-mkdir(root.local-prompt-text); }
+                                    else if (root.local-prompt-mode == "newfile") { root.local-new-file(root.local-prompt-text); }
+                                    else if (root.local-prompt-mode == "rename") { root.local-rename(root.local-prompt-text); }
+                                    root.local-prompt-mode = "";
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 28px;
+                                icon: @image-url("icons/x.svg");
+                                clicked => { root.local-prompt-mode = ""; }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Breadcrumb + selection action bar
+                Rectangle {
+                    height: 28px;
+                    background: Theme.surface;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 8px;
+                        spacing: 6px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.local-path;
+                            font-size: 11px;
+                            font-family: "Cascadia Code";
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if root.local-selected-count > 0: HorizontalLayout {
+                            spacing: 4px;
+                            VerticalLayout {
+                                alignment: center;
+                                MiniChip {
+                                    label: "Đổi tên";
+                                    clicked => {
+                                        root.local-prompt-mode = "rename";
+                                        root.local-prompt-text = "";
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MiniChip {
+                                    label: "Xóa (" + root.local-selected-count + ")";
+                                    clicked => { root.local-delete(); }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Table header
+                Rectangle {
+                    height: 28px;
+                    background: Theme.surface-2;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "TÊN ▾";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            width: 72px;
+                            text: "SIZE";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            width: 120px;
+                            text: "NGÀY SỬA";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Scrollable local list
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 0px;
+                        alignment: start;
+
+                        // Parent directory row (↩ .. Thư mục cha)
+                        Rectangle {
+                            height: 30px;
+                            background: lparent-ta.has-hover ? Theme.surface-2 : transparent;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text {
+                                    width: 18px;
+                                    text: "↩";
+                                    font-size: 12px;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    text: "..";
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: "Thư mục cha";
+                                    font-size: 11.5px;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    width: 72px;
+                                    text: "—";
+                                    font-size: 11px;
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Text { width: 120px; text: ""; }
+                            }
+                            lparent-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.local-up(); }
+                            }
+                        }
+
+                        for entry[idx] in root.local-entries: Rectangle {
+                            height: 30px;
+                            background: entry.is-selected ? Theme.primary-soft : (lrow-ta.has-hover ? Theme.surface-2 : transparent);
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    SvgIcon {
+                                        source: entry.is-dir ? @image-url("icons/folder.svg") : @image-url("icons/fileText.svg");
+                                        size: 14px;
+                                        icon-color: entry.is-dir ? #D97706 : Theme.text-muted;
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: entry.entry-name;
+                                    font-size: 12px;
+                                    font-weight: entry.is-dir ? 600 : 400;
+                                    color: entry.is-selected ? Theme.primary-text : Theme.text-primary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    width: 72px;
+                                    text: entry.is-dir ? "—" : entry.size-str;
+                                    font-size: 11px;
+                                    font-family: "Cascadia Code";
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    width: 120px;
+                                    text: entry.modified;
+                                    font-size: 11px;
+                                    font-family: "Cascadia Code";
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            lrow-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-local-select(idx); }
+                                double-clicked => {
+                                    if (entry.is-dir) {
+                                        root.local-navigate(entry.entry-path);
+                                    } else {
+                                        root.remote-read-text(entry.entry-path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Local footer
+                Rectangle {
+                    height: 28px;
+                    background: Theme.surface-2;
+                    Rectangle { y: 0px; width: 100%; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.local-entries.length + " mục";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: root.local-selected-count > 0 ? ("Đã chọn " + root.local-selected-count + " mục") : "Chưa chọn";
+                            font-size: 11px;
+                            font-weight: root.local-selected-count > 0 ? 600 : 400;
+                            color: root.local-selected-count > 0 ? Theme.primary-text : Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ==== CENTER TRANSFER ARROWS ====
+        VerticalLayout {
+            width: 34px;
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout {
+                alignment: center;
+                IconBtn {
+                    size: 26px;
+                    icon-size: 13px;
+                    icon: @image-url("icons/chevronsRight.svg");
+                    variant: (root.is-connected && root.local-selected-count > 0) ? "primary" : "default";
+                    is-enabled: root.is-connected && root.local-selected-count > 0;
+                    clicked => { root.upload-selected(); }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle { width: 1px; height: 28px; background: Theme.border; }
+            }
+            HorizontalLayout {
+                alignment: center;
+                IconBtn {
+                    size: 26px;
+                    icon-size: 13px;
+                    icon: @image-url("icons/chevronsLeft.svg");
+                    variant: (root.is-connected && root.remote-selected-count > 0) ? "primary" : "default";
+                    is-enabled: root.is-connected && root.remote-selected-count > 0;
+                    clicked => { root.download-selected(); }
+                }
+            }
+        }
+
+        // ==== RIGHT PANE: MÁY CHỦ (REMOTE HOST) ====
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 10px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            VerticalLayout {
+                spacing: 0px;
+
+                // Header bar
+                Rectangle {
+                    height: 34px;
+                    background: Theme.surface-2;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 6px;
+                        alignment: start;
+
+                        VerticalLayout {
+                            alignment: center;
+                            SvgIcon { source: @image-url("icons/cloud.svg"); size: 13px; icon-color: Theme.text-secondary; }
+                        }
+                        Text {
+                            text: "MÁY CHỦ (REMOTE HOST)";
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 3px;
+                            VerticalLayout {
+                                alignment: center;
+                                MiniChip {
+                                    label: "/";
+                                    is-enabled: root.is-connected;
+                                    clicked => { root.remote-navigate("/"); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MiniChip {
+                                    label: "/domains";
+                                    is-enabled: root.is-connected;
+                                    clicked => { root.remote-navigate("/domains"); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MiniChip {
+                                    label: "Home Root";
+                                    is-enabled: root.is-connected;
+                                    clicked => { root.remote-home(); }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Nav bar
+                Rectangle {
+                    height: 40px;
+                    background: Theme.surface;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 5px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                small: true;
+                                label: "Lên";
+                                icon: @image-url("icons/arrowUp.svg");
+                                has-icon: true;
+                                is-enabled: root.is-connected;
+                                clicked => { root.remote-up(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            CustomInput {
+                                small: true;
+                                text <=> root.remote-path;
+                                mono: true;
+                                accepted(p) => { if (root.is-connected) { root.remote-navigate(p); } }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            CustomInput {
+                                small: true;
+                                width: 110px;
+                                text <=> root.remote-filter;
+                                placeholder: "Lọc nhanh...";
+                                edited(v) => { root.remote-filter-changed(v); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                small: true;
+                                label: "Thư mục";
+                                icon: @image-url("icons/folderPlus.svg");
+                                has-icon: true;
+                                is-enabled: root.is-connected;
+                                active: root.remote-prompt-mode == "mkdir";
+                                clicked => {
+                                    if (root.remote-prompt-mode == "mkdir") {
+                                        root.remote-prompt-mode = "";
+                                    } else {
+                                        root.remote-prompt-mode = "mkdir";
+                                        root.remote-prompt-text = "";
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                small: true;
+                                label: "Tệp";
+                                icon: @image-url("icons/fileText.svg");
+                                has-icon: true;
+                                is-enabled: root.is-connected;
+                                active: root.remote-prompt-mode == "newfile";
+                                clicked => {
+                                    if (root.remote-prompt-mode == "newfile") {
+                                        root.remote-prompt-mode = "";
+                                    } else {
+                                        root.remote-prompt-mode = "newfile";
+                                        root.remote-prompt-text = "";
+                                    }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 30px;
+                                icon: @image-url("icons/refresh.svg");
+                                is-enabled: root.is-connected;
+                                clicked => { root.remote-refresh(); }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Inline prompt bar (mkdir / newfile / rename / chmod)
+                if root.remote-prompt-mode != "": Rectangle {
+                    height: 38px;
+                    background: Theme.primary-soft;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 6px;
+                        Text {
+                            text: root.remote-prompt-mode == "mkdir" ? "Tên thư mục mới:" :
+                                  root.remote-prompt-mode == "newfile" ? "Tên tệp mới:" :
+                                  root.remote-prompt-mode == "chmod" ? "Quyền (VD 755 / 644):" : "Đổi tên thành:";
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: Theme.primary-text;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            CustomInput {
+                                small: true;
+                                text <=> root.remote-prompt-text;
+                                placeholder: root.remote-prompt-mode == "chmod" ? "755" : "Nhập tên...";
+                                accepted(t) => {
+                                    if (root.remote-prompt-mode == "mkdir") { root.remote-mkdir(t); }
+                                    else if (root.remote-prompt-mode == "newfile") { root.remote-new-file(t); }
+                                    else if (root.remote-prompt-mode == "chmod") { root.remote-chmod(t); }
+                                    else if (root.remote-prompt-mode == "rename") { root.remote-rename(t); }
+                                    root.remote-prompt-mode = "";
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                small: true;
+                                label: "Xác nhận";
+                                variant: "primary";
+                                clicked => {
+                                    if (root.remote-prompt-mode == "mkdir") { root.remote-mkdir(root.remote-prompt-text); }
+                                    else if (root.remote-prompt-mode == "newfile") { root.remote-new-file(root.remote-prompt-text); }
+                                    else if (root.remote-prompt-mode == "chmod") { root.remote-chmod(root.remote-prompt-text); }
+                                    else if (root.remote-prompt-mode == "rename") { root.remote-rename(root.remote-prompt-text); }
+                                    root.remote-prompt-mode = "";
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 28px;
+                                icon: @image-url("icons/x.svg");
+                                clicked => { root.remote-prompt-mode = ""; }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Remote file actions bar (shown when connected)
+                if root.is-connected: Rectangle {
+                    height: 32px;
+                    background: Theme.surface;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 4px;
+                        alignment: start;
+
+                        VerticalLayout {
+                            alignment: center;
+                            MiniChip {
+                                label: "Sửa nhanh";
+                                is-enabled: root.remote-selected-count > 0;
+                                clicked => { root.remote-read-text(""); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            MiniChip {
+                                label: "Mở Editor";
+                                is-enabled: root.remote-selected-count > 0;
+                                clicked => { root.remote-open-editor(""); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            MiniChip {
+                                label: "Đổi tên";
+                                is-enabled: root.remote-selected-count > 0;
+                                clicked => {
+                                    root.remote-prompt-mode = "rename";
+                                    root.remote-prompt-text = "";
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            MiniChip {
+                                label: "Chmod";
+                                is-enabled: root.remote-selected-count > 0;
+                                clicked => {
+                                    root.remote-prompt-mode = "chmod";
+                                    root.remote-prompt-text = "755";
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            MiniChip {
+                                label: "Unzip";
+                                is-enabled: root.remote-selected-count > 0;
+                                clicked => { root.remote-extract-zip(""); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            MiniChip {
+                                label: "Xóa";
+                                is-enabled: root.remote-selected-count > 0;
+                                clicked => { root.remote-delete(); }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        VerticalLayout {
+                            alignment: center;
+                            MiniChip {
+                                label: "Tải Full ZIP";
+                                clicked => { root.download-full-zip(); }
+                            }
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Table header
+                Rectangle {
+                    height: 28px;
+                    background: Theme.surface-2;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "TÊN ▾";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            width: 68px;
+                            text: "SIZE";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            width: 68px;
+                            text: "QUYỀN";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            width: 112px;
+                            text: "NGÀY SỬA";
+                            font-size: 10px;
+                            font-weight: 700;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Remote list or disconnected placeholder
+                if !root.is-connected && root.remote-entries.length == 0: Rectangle {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: "Chọn Host ở thanh trên (hoặc mở Quản lý Host) và nhấn Kết nối";
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                if root.is-connected || root.remote-entries.length > 0: ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 0px;
+                        alignment: start;
+
+                        // Parent directory row
+                        Rectangle {
+                            height: 30px;
+                            background: rparent-ta.has-hover ? Theme.surface-2 : transparent;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text {
+                                    width: 18px;
+                                    text: "↩";
+                                    font-size: 12px;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                    horizontal-alignment: center;
+                                }
+                                Text {
+                                    text: "..";
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: "Thư mục cha";
+                                    font-size: 11.5px;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+                                Text { width: 68px; text: "—"; font-size: 11px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                Text { width: 68px; text: ""; }
+                                Text { width: 112px; text: ""; }
+                            }
+                            rparent-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.remote-up(); }
+                            }
+                        }
+
+                        for entry[idx] in root.remote-entries: Rectangle {
+                            height: 30px;
+                            background: entry.is-selected ? Theme.primary-soft : (rrow-ta.has-hover ? Theme.surface-2 : transparent);
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    SvgIcon {
+                                        source: entry.is-dir ? @image-url("icons/folder.svg") : @image-url("icons/fileText.svg");
+                                        size: 14px;
+                                        icon-color: entry.is-dir ? #D97706 : Theme.text-muted;
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: entry.entry-name;
+                                    font-size: 12px;
+                                    font-weight: entry.is-dir ? 600 : 400;
+                                    color: entry.is-selected ? Theme.primary-text : Theme.text-primary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    width: 68px;
+                                    text: entry.is-dir ? "—" : entry.size-str;
+                                    font-size: 11px;
+                                    font-family: "Cascadia Code";
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    width: 68px;
+                                    text: entry.permissions;
+                                    font-size: 11px;
+                                    font-family: "Cascadia Code";
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    width: 112px;
+                                    text: entry.modified;
+                                    font-size: 11px;
+                                    font-family: "Cascadia Code";
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            rrow-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-remote-select(idx); }
+                                double-clicked => {
+                                    if (entry.is-dir) {
+                                        root.remote-navigate(entry.entry-path);
+                                    } else {
+                                        root.remote-read-text(entry.entry-path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Remote footer
+                Rectangle {
+                    height: 28px;
+                    background: Theme.surface-2;
+                    Rectangle { y: 0px; width: 100%; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.remote-entries.length + " mục";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: !root.is-connected ? "Chưa kết nối" :
+                                  (root.remote-selected-count > 0 ? ("Đã chọn " + root.remote-selected-count + " mục") : "Chưa chọn");
+                            font-size: 11px;
+                            font-weight: root.remote-selected-count > 0 ? 600 : 400;
+                            color: root.remote-selected-count > 0 ? Theme.primary-text : Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. BOTTOM QUEUE DRAWER (.fz-queue)
+    Rectangle {
+        border-radius: 10px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border;
+        clip: true;
+
+        VerticalLayout {
+            spacing: 0px;
+
+            // Drawer Header
+            Rectangle {
+                height: 40px;
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 8px;
+                    alignment: start;
+
+                    VerticalLayout {
+                        alignment: center;
+                        SvgIcon { source: @image-url("icons/zap.svg"); size: 14px; icon-color: Theme.text-secondary; }
+                    }
+                    Text {
+                        text: "Hàng đợi";
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                    }
+
+                    // 4 Queue Tabs
+                    VerticalLayout {
+                        alignment: center;
+                        QueueTabChip {
+                            label: "Đang chạy";
+                            count: root.queue-count-active;
+                            active: root.queue-active-tab == "active";
+                            clicked => { root.queue-active-tab = "active"; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        QueueTabChip {
+                            label: "Đã xong";
+                            count: root.queue-count-done;
+                            active: root.queue-active-tab == "done";
+                            badge-tone: "success";
+                            clicked => { root.queue-active-tab = "done"; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        QueueTabChip {
+                            label: "Lỗi";
+                            count: root.queue-count-failed;
+                            active: root.queue-active-tab == "failed";
+                            badge-tone: "danger";
+                            clicked => { root.queue-active-tab = "failed"; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        QueueTabChip {
+                            label: "Lịch sử";
+                            count: root.queue-count-history;
+                            active: root.queue-active-tab == "history";
+                            clicked => { root.queue-active-tab = "history"; }
+                        }
+                    }
+
+                    // Stats summary
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.queue-summary;
+                        font-size: 11px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    // Queue control actions
+                    if root.queue-count-failed > 0: VerticalLayout {
+                        alignment: center;
+                        Btn { small: true; label: "Chạy lại lỗi"; clicked => { root.retry-failed(); } }
+                    }
+                    if root.queue-count-active > 0: VerticalLayout {
+                        alignment: center;
+                        Btn { small: true; label: "Hủy tất cả"; variant: "danger-ghost"; clicked => { root.cancel-queue(); } }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn { small: true; label: "Xóa mục xong"; clicked => { root.clear-finished(); } }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: col-ta.has-hover ? Theme.surface-2 : Theme.surface;
+                            Text {
+                                text: root.queue-collapsed ? "▴" : "▾";
+                                font-size: 12px;
+                                color: Theme.text-secondary;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            col-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.queue-collapsed = !root.queue-collapsed; }
+                            }
+                        }
+                    }
+                }
+                if !root.queue-collapsed: Rectangle {
+                    y: parent.height - 1px;
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.border;
+                }
+            }
+
+            // Drawer Table Body
+            if !root.queue-collapsed: VerticalLayout {
+                spacing: 0px;
+
+                // 6-column table header
+                Rectangle {
+                    height: 26px;
+                    background: Theme.surface-2;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Text { width: 76px; text: "Hướng"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { horizontal-stretch: 1; text: "Tên tệp"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { horizontal-stretch: 1; text: "Đích đến"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { width: 76px; text: "Size"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 130px; text: "Trạng thái"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { width: 76px; text: "Thao tác"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                }
+
+                // Body content
+                if root.queue-items.length == 0 || (
+                    (root.queue-active-tab == "active" && root.queue-count-active == 0) ||
+                    (root.queue-active-tab == "done" && root.queue-count-done == 0) ||
+                    (root.queue-active-tab == "failed" && root.queue-count-failed == 0)
+                ): Rectangle {
+                    height: 92px;
+                    Text {
+                        text: root.queue-active-tab == "done" ? "Chưa có tiến trình hoàn thành" :
+                              root.queue-active-tab == "failed" ? "Không có tiến trình lỗi" :
+                              root.queue-active-tab == "history" ? "Chưa có lịch sử truyền tải" :
+                              "Không có tiến trình nào đang chạy";
+                        font-size: 11.5px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if root.queue-items.length > 0 && !(
+                    (root.queue-active-tab == "active" && root.queue-count-active == 0) ||
+                    (root.queue-active-tab == "done" && root.queue-count-done == 0) ||
+                    (root.queue-active-tab == "failed" && root.queue-count-failed == 0)
+                ): ScrollView {
+                    height: 112px;
+                    VerticalLayout {
+                        spacing: 0px;
+                        alignment: start;
+                        for q in root.queue-items: VerticalLayout {
+                            if (
+                                root.queue-active-tab == "history" ||
+                                (root.queue-active-tab == "active" && (q.status-key == "queued" || q.status-key == "running" || q.status-key == "zipping" || q.status-key == "extracting")) ||
+                                (root.queue-active-tab == "done" && q.status-key == "completed") ||
+                                (root.queue-active-tab == "failed" && (q.status-key == "failed" || q.status-key == "error" || q.status-key == "cancelled"))
+                            ): Rectangle {
+                                height: 30px;
+                                background: q.status-key == "failed" || q.status-key == "error" ? Theme.danger-soft : transparent;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    spacing: 8px;
+                                    Text {
+                                        width: 76px;
+                                        text: q.direction == "upload" ? "↑ Upload" : "↓ Tải về";
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: q.direction == "upload" ? Theme.primary-text : Theme.success-text;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: q.file-name;
+                                        font-size: 11.5px;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: q.direction == "upload" ? q.remote-path : q.local-path;
+                                        font-size: 11px;
+                                        font-family: "Cascadia Code";
+                                        color: Theme.text-muted;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        width: 76px;
+                                        text: q.size-str;
+                                        font-size: 11px;
+                                        font-family: "Cascadia Code";
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        width: 130px;
+                                        text: q.error-msg != "" ? q.error-msg : (q.status-str + " (" + Math.round(q.progress) + "%)");
+                                        font-size: 11px;
+                                        color: q.error-msg != "" ? Theme.danger-text : Theme.text-secondary;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        width: 76px;
+                                        text: q.status-key == "completed" ? "✓ Xong" : (q.status-key == "failed" ? "Lỗi" : "Đang chạy");
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: q.status-key == "completed" ? Theme.success-text : (q.status-key == "failed" ? Theme.danger-text : Theme.text-muted);
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

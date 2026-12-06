@@ -1,0 +1,238 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { EmailRow } from "types.slint";
+import { Btn, Card, CustomTextArea, IconBtn, SectionHeader, SvgIcon } from "widgets.slint";
+
+export component MailTab inherits VerticalLayout {
+    in property <[EmailRow]> emails: [];
+    in property <string> selected-mail-id: "";
+    in property <string> preview-subject: "Chưa chọn email";
+    in property <string> preview-meta: "";
+    in property <string> preview-body: "";
+
+    callback refresh-emails();
+    callback clear-all-emails();
+    callback select-email(string);
+    callback open-mail-browser(string);
+    callback delete-email(string);
+
+    padding-top: 20px;
+    padding-bottom: 24px;
+    padding-left: 24px;
+    padding-right: 24px;
+    spacing: 14px;
+
+    SectionHeader {
+        title: "Mail Sandbox";
+        subtitle: "Bắt mọi email gửi từ ứng dụng local qua SMTP 127.0.0.1:1025";
+        IconBtn {
+            size: 30px;
+            icon-size: 15px;
+            icon: @image-url("icons/refresh.svg");
+            clicked => { root.refresh-emails(); }
+        }
+        Btn {
+            has-icon: true;
+            icon: @image-url("icons/trash.svg");
+            label: "Xóa tất cả";
+            variant: "danger-ghost";
+            small: true;
+            clicked => { root.clear-all-emails(); }
+        }
+    }
+
+    // .mail-layout (260px left + 1fr right)
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 12px;
+
+        // Left .mail-list
+        Card {
+            width: 270px;
+            clip: true;
+
+            if root.emails.length == 0: VerticalLayout {
+                alignment: center;
+                padding: 20px;
+                spacing: 6px;
+                HorizontalLayout {
+                    alignment: center;
+                    SvgIcon {
+                        source: @image-url("icons/inbox.svg");
+                        size: 32px;
+                        icon-color: Theme.text-muted;
+                    }
+                }
+                Text {
+                    text: "Chưa có email nào";
+                    font-size: 12.5px; font-weight: 600; color: Theme.text-secondary;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if root.emails.length > 0: ScrollView {
+                width: 100%;
+                height: 100%;
+                VerticalLayout {
+                    alignment: start;
+                    for mail in root.emails: Rectangle {
+                        background: root.selected-mail-id == mail.mail-id ? Theme.primary-soft :
+                                    (ta.has-hover ? Theme.surface-2 : transparent);
+                        Rectangle {
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        if mail.is-unread: Rectangle {
+                            x: 6px;
+                            y: 16px;
+                            width: 5px;
+                            height: 5px;
+                            border-radius: 2.5px;
+                            background: Theme.primary;
+                        }
+                        VerticalLayout {
+                            padding-top: 11px;
+                            padding-bottom: 11px;
+                            padding-left: 15px;
+                            padding-right: 13px;
+                            spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: space-between;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: mail.sender;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: mail.date-str;
+                                    font-size: 10.5px;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                            Text {
+                                text: mail.subject;
+                                font-size: 12px;
+                                font-weight: mail.is-unread ? 600 : 400;
+                                color: mail.is-unread ? Theme.text-primary : Theme.text-secondary;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: "→ " + mail.recipient;
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-email(mail.mail-id); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right .mail-view
+        Card {
+            horizontal-stretch: 1;
+            clip: true;
+            VerticalLayout {
+                // .mail-view-head
+                Rectangle {
+                    border-color: Theme.border;
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border;
+                    }
+                    HorizontalLayout {
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        alignment: space-between;
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 2px;
+                            Text {
+                                text: root.preview-subject;
+                                font-size: 13.5px;
+                                font-weight: 700;
+                                color: Theme.text-primary;
+                                overflow: elide;
+                            }
+                            if root.preview-meta != "": Text {
+                                text: root.preview-meta;
+                                font-size: 11.5px;
+                                color: Theme.text-muted;
+                                overflow: elide;
+                            }
+                        }
+                        if root.selected-mail-id != "": HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout {
+                                alignment: center;
+                                IconBtn {
+                                    icon: @image-url("icons/external.svg");
+                                    clicked => { root.open-mail-browser(root.selected-mail-id); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                IconBtn {
+                                    variant: "danger";
+                                    icon: @image-url("icons/trash.svg");
+                                    clicked => { root.delete-email(root.selected-mail-id); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // .empty-state
+                if root.selected-mail-id == "": VerticalLayout {
+                    vertical-stretch: 1;
+                    alignment: center;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: center;
+                        SvgIcon {
+                            source: @image-url("icons/inbox.svg");
+                            size: 38px;
+                            icon-color: Theme.text-muted;
+                        }
+                    }
+                    Text {
+                        text: "Chọn một email để xem nội dung";
+                        font-size: 13px; font-weight: 600; color: Theme.text-secondary;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "Cấu hình SMTP Host 127.0.0.1, Port 1025 trong dự án của bạn";
+                        font-size: 11.5px; color: Theme.text-muted;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                // Mail body viewer
+                if root.selected-mail-id != "": CustomTextArea {
+                    vertical-stretch: 1;
+                    read-only: true;
+                    border-width: 0px;
+                    border-radius: 0px;
+                    background: Theme.surface;
+                    text: root.preview-body;
+                    font-size: 12.5px;
+                }
+            }
+        }
+    }
+}

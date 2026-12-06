@@ -1,0 +1,141 @@
+import { Theme } from "theme.slint";
+import { Btn, Card, CustomTextArea, ProgressBarCustom, SectionHeader, Tile } from "widgets.slint";
+
+export component AboutTab inherits VerticalLayout {
+    in property <string> current-version: "2.0.1";
+    in property <string> latest-status: "Đang dùng kiến trúc Rust + Slint Native — Tiêu thụ RAM/CPU siêu thấp.";
+    in property <bool> has-update: false;
+    in property <bool> update-ready-restart: false;
+    in property <bool> is-updating: false;
+    in property <float> update-percent: 0.0;
+    in property <string> update-progress-status: "";
+    in property <string> release-notes: "";
+    in property <string> release-url: "https://github.com/rambowoon/RBWStudio/releases";
+    in property <string> asset-download-url: "";
+
+    callback check-update();
+    callback install-update(string);
+    callback restart-app();
+    callback open-url(string);
+
+    padding-top: 20px;
+    padding-bottom: 24px;
+    padding-left: 24px;
+    padding-right: 24px;
+    spacing: 14px;
+
+    SectionHeader {
+        title: "Cập nhật";
+        subtitle: "Kiểm tra và nâng cấp phiên bản mới nhất từ GitHub Releases chính thức";
+        Btn {
+            has-icon: true;
+            icon: @image-url("icons/refresh.svg");
+            label: "Kiểm tra bản mới";
+            variant: "primary";
+            small: true;
+            clicked => { root.check-update(); }
+        }
+    }
+
+    Card {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 16px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 12px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    horizontal-stretch: 1;
+                    Tile {
+                        tone: "indigo";
+                        icon: @image-url("icons/package.svg");
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: "Phiên bản hiện tại v" + root.current-version;
+                            font-size: 14px; font-weight: 700; color: Theme.text-primary;
+                        }
+                        Text {
+                            text: root.latest-status;
+                            font-size: 12px; color: root.has-update ? Theme.success-text : Theme.text-secondary;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    if root.has-update && root.asset-download-url != "" && !root.update-ready-restart: VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            has-icon: true;
+                            icon: @image-url("icons/download.svg");
+                            label: root.is-updating ? "Đang tải..." : "Cập nhật tự động";
+                            variant: "primary";
+                            small: true;
+                            is-enabled: !root.is-updating;
+                            clicked => { root.install-update(root.asset-download-url); }
+                        }
+                    }
+                    if root.update-ready-restart: VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            has-icon: true;
+                            icon: @image-url("icons/refresh.svg");
+                            label: "Khởi động lại ngay";
+                            variant: "success";
+                            small: true;
+                            clicked => { root.restart-app(); }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            has-icon: true;
+                            icon: @image-url("icons/external.svg");
+                            label: "GitHub Releases";
+                            variant: "outline";
+                            small: true;
+                            clicked => { root.open-url(root.release-url); }
+                        }
+                    }
+                }
+            }
+
+            if root.is-updating || root.update-ready-restart: Rectangle {
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.border;
+                border-radius: 10px;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: root.update-progress-status; font-size: 12px; font-weight: 600; color: Theme.text-primary; }
+                        Text { text: Math.round(root.update-percent) + "%"; font-size: 12px; font-weight: 700; color: Theme.primary-text; }
+                    }
+                    ProgressBarCustom { value: root.update-percent; }
+                }
+            }
+
+            Text {
+                text: "NHẬT KÝ THAY ĐỔI";
+                font-size: 11px;
+                font-weight: 600;
+                letter-spacing: 0.5px;
+                color: Theme.text-muted;
+            }
+
+            CustomTextArea {
+                vertical-stretch: 1;
+                read-only: true;
+                text: root.release-notes == "" ? "Nhấn 'Kiểm tra bản mới' để tải thông tin từ GitHub Releases." : root.release-notes;
+                font-size: 12.5px;
+            }
+        }
+    }
+}

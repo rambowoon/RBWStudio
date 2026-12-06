@@ -1,0 +1,296 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { SiteRow } from "types.slint";
+import { Btn, Card, CustomSearchBox, CustomSelect, IconBtn, SectionHeader, SvgIcon, Tag } from "widgets.slint";
+
+export component SitesTab inherits VerticalLayout {
+    in-out property <string> search-query: "";
+    in property <[SiteRow]> sites: [];
+    in property <[string]> engine-options: [];
+
+    callback search-changed(string);
+    callback change-sites-root();
+    callback refresh-sites();
+    callback open-browser(string);
+    callback open-folder(string);
+    callback open-vscode(string);
+    callback open-terminal(string);
+    callback change-engine(string, string);
+    callback toggle-ssl(string, bool);
+    callback open-vhost-modal(SiteRow);
+    callback set-root-project(string);
+    callback toggle-node(string);
+    callback open-node-modal(SiteRow);
+
+    padding-top: 20px;
+    padding-bottom: 24px;
+    padding-left: 24px;
+    padding-right: 24px;
+    spacing: 14px;
+
+    SectionHeader {
+        title: "Dự án";
+        subtitle: "Chọn phiên bản PHP, bật SSL, tên miền ảo và quản lý Node.js cho từng dự án";
+        Btn {
+            has-icon: true;
+            icon: @image-url("icons/folder.svg");
+            label: "Đổi thư mục gốc";
+            variant: "ghost";
+            small: true;
+            clicked => { root.change-sites-root(); }
+        }
+        IconBtn {
+            size: 30px;
+            icon-size: 15px;
+            icon: @image-url("icons/refresh.svg");
+            clicked => { root.refresh-sites(); }
+        }
+    }
+
+    CustomSearchBox {
+        query-text <=> root.search-query;
+        placeholder: "Tìm theo tên dự án hoặc tên miền...";
+        edited(val) => { root.search-changed(val); }
+    }
+
+    if root.sites.length == 0: Rectangle {
+        vertical-stretch: 1;
+        border-radius: 14px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            HorizontalLayout {
+                alignment: center;
+                SvgIcon {
+                    source: @image-url("icons/folder.svg");
+                    size: 34px;
+                    icon-color: Theme.text-muted;
+                }
+            }
+            Text {
+                text: "Chưa tìm thấy dự án nào";
+                font-size: 13px; font-weight: 600; color: Theme.text-secondary;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Tạo thư mục mới trong Document Root hoặc nhấn 'Đổi thư mục gốc'";
+                font-size: 11.5px; color: Theme.text-muted;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    if root.sites.length > 0: ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            spacing: 8px;
+            alignment: start;
+
+            for site[idx] in root.sites: Card {
+                border-radius: 12px;
+                border-color: card-ta.has-hover ? Theme.border-strong : Theme.border;
+
+                card-ta := TouchArea {}
+
+                HorizontalLayout {
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 12px;
+                    alignment: space-between;
+
+                    // Left: Initials Avatar (.avatar 36x36) + .site-info
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 12px;
+
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 36px;
+                                height: 36px;
+                                border-radius: 10px;
+                                background:
+                                    Math.mod(idx, 6) == 0 ? Theme.tile-indigo-bg :
+                                    Math.mod(idx, 6) == 1 ? Theme.tile-violet-bg :
+                                    Math.mod(idx, 6) == 2 ? Theme.tile-sky-bg :
+                                    Math.mod(idx, 6) == 3 ? Theme.tile-green-bg :
+                                    Math.mod(idx, 6) == 4 ? Theme.tile-amber-bg :
+                                    Theme.tile-rose-bg;
+                                Text {
+                                    text: site.initials;
+                                    font-size: 12.5px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    color:
+                                        Math.mod(idx, 6) == 0 ? Theme.tile-indigo-fg :
+                                        Math.mod(idx, 6) == 1 ? Theme.tile-violet-fg :
+                                        Math.mod(idx, 6) == 2 ? Theme.tile-sky-fg :
+                                        Math.mod(idx, 6) == 3 ? Theme.tile-green-fg :
+                                        Math.mod(idx, 6) == 4 ? Theme.tile-amber-fg :
+                                        Theme.tile-rose-fg;
+                                }
+                            }
+                        }
+
+                        // .site-info
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: site.site-name;
+                                    font-size: 13.5px;
+                                    font-weight: 700;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if site.is-root-project: VerticalLayout {
+                                    alignment: center;
+                                    Tag { label: "Root"; tone: "warn"; }
+                                }
+                                if site.vhost-active: VerticalLayout {
+                                    alignment: center;
+                                    Tag { label: site.vhost-domain; tone: "primary"; }
+                                }
+                                if site.is-node: VerticalLayout {
+                                    alignment: center;
+                                    Tag {
+                                        label: site.node-running ? "Node Running" : "Node";
+                                        tone: site.node-running ? "success" : "muted";
+                                    }
+                                }
+                            }
+
+                            url-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.open-browser(site.site-url); }
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        SvgIcon {
+                                            source: @image-url("icons/external.svg");
+                                            size: 11px;
+                                            icon-color: url-ta.has-hover ? Theme.primary-text : Theme.text-muted;
+                                        }
+                                    }
+                                    Text {
+                                        text: site.site-url;
+                                        font-size: 11.5px;
+                                        color: url-ta.has-hover ? Theme.primary-text : Theme.text-muted;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right: .site-controls (exact match to app.js renderSitesList)
+                    HorizontalLayout {
+                        spacing: 4px;
+                        alignment: end;
+
+                        VerticalLayout {
+                            alignment: center;
+                            CustomSelect {
+                                width: 116px;
+                                small: true;
+                                model: root.engine-options;
+                                current-value: site.is-node ? "Node.js" : site.php-version;
+                                placeholder: "PHP";
+                                selected(val) => { root.change-engine(site.site-name, val); }
+                            }
+                        }
+
+                        if site.is-node: HorizontalLayout {
+                            spacing: 4px;
+                            VerticalLayout {
+                                alignment: center;
+                                IconBtn {
+                                    size: 30px;
+                                    icon-size: 14px;
+                                    variant: site.node-running ? "on" : "default";
+                                    icon: site.node-running ? @image-url("icons/square.svg") : @image-url("icons/play.svg");
+                                    clicked => { root.toggle-node(site.site-name); }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                IconBtn {
+                                    size: 30px;
+                                    icon-size: 14px;
+                                    icon: @image-url("icons/sliders.svg");
+                                    clicked => { root.open-node-modal(site); }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 30px;
+                                icon-size: 14px;
+                                variant: site.ssl-enabled ? "on" : "default";
+                                icon: @image-url("icons/lock.svg");
+                                clicked => { root.toggle-ssl(site.site-name, !site.ssl-enabled); }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 30px;
+                                icon-size: 14px;
+                                variant: site.vhost-active ? "primary" : "default";
+                                icon: @image-url("icons/globe.svg");
+                                clicked => { root.open-vhost-modal(site); }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 30px;
+                                icon-size: 14px;
+                                variant: site.is-root-project ? "warn" : "default";
+                                icon: @image-url("icons/home.svg");
+                                clicked => { root.set-root-project(site.site-name); }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 30px;
+                                icon-size: 14px;
+                                icon: @image-url("icons/code.svg");
+                                clicked => { root.open-vscode(site.site-path); }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            IconBtn {
+                                size: 30px;
+                                icon-size: 14px;
+                                icon: @image-url("icons/folder.svg");
+                                clicked => { root.open-folder(site.site-path); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

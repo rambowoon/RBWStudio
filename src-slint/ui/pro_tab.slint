@@ -1,0 +1,2665 @@
+import { ScrollView, Slider } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import {
+    ProBackupItemRow, ProCategoryRow, ProFontItemRow, ProHistoryItemRow,
+    ProHostFileRow, ProImageItemRow, ProMediaGroupRow, ProProjectRow,
+    ProSchemaItemRow, ProSeedSubTypeRow
+} from "types.slint";
+import { Btn, Card, CustomInput, CustomSearchBox, CustomSelect, CustomTextArea, IconBtn, Pill, SegBar, SegBtn, SvgIcon, SwitchSmall, Tag, Tile } from "widgets.slint";
+
+component SubTabNavBtn inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 32px;
+    border-radius: 8px;
+    background: active ? Theme.primary-soft : (ta.has-hover ? Theme.surface-3 : transparent);
+    border-width: 1px;
+    border-color: active ? Theme.primary : transparent;
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: root.icon;
+                size: 13.5px;
+                icon-color: root.active ? Theme.primary-text : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+            }
+        }
+        Text {
+            text: root.label;
+            font-size: 12.5px;
+            font-weight: root.active ? 700 : 600;
+            color: root.active ? Theme.primary-text : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component EnvActionBtn inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <string> variant: "ghost"; // "ghost" | "primary" | "danger-ghost" | "configured"
+    in property <bool> is-enabled: true;
+    in property <string> badge-text: "";
+    callback clicked();
+
+    height: 45px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: variant == "primary" ? transparent :
+        (variant == "configured" ? #10B9812E :
+        (variant == "danger-ghost" ? (ta.has-hover && is-enabled ? Theme.danger : Theme.border) :
+        (ta.has-hover && is-enabled ? Theme.border-strong : Theme.border)));
+    background: variant == "primary" ? Theme.primary :
+        (variant == "configured" ? #10B9810F :
+        (!is-enabled ? Theme.surface-2 :
+        (variant == "danger-ghost" && ta.has-hover ? Theme.danger-soft :
+        (ta.has-hover ? Theme.surface-3 : Theme.surface))));
+    opacity: variant == "configured" ? 0.72 : (is-enabled ? 1.0 : 0.55);
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        alignment: space-between;
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                SvgIcon {
+                    source: root.icon;
+                    size: 14px;
+                    icon-color: variant == "primary" ? #FFFFFF :
+                        (variant == "danger-ghost" ? Theme.danger-text :
+                        (!is-enabled ? Theme.text-muted : Theme.text-primary));
+                }
+            }
+            Text {
+                text: root.label;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: variant == "primary" ? #FFFFFF :
+                    (variant == "danger-ghost" ? Theme.danger-text :
+                    (!is-enabled ? Theme.text-muted : Theme.text-primary));
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if root.badge-text != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                border-radius: 9px;
+                background: #F97316;
+                HorizontalLayout {
+                    padding-left: 7px; padding-right: 7px;
+                    Text { text: root.badge-text; font-size: 10px; font-weight: 700; color: #FFFFFF; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: root.is-enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ProStatCard inherits Card {
+    in property <string> label;
+    in property <string> value;
+    in property <string> tone: "indigo";
+    in property <image> icon;
+    in property <color> value-color: Theme.text-primary;
+
+    border-radius: 12px;
+    HorizontalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 12px;
+        VerticalLayout { alignment: center; Tile { tone: root.tone; icon: root.icon; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text { text: root.label; font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px; color: Theme.text-muted; overflow: elide; }
+            Text { text: root.value; font-size: 17px; font-weight: 800; color: root.value-color; overflow: elide; }
+        }
+    }
+}
+
+component AccentPicker inherits Rectangle {
+    in property <string> current-accent: "indigo";
+    callback selected(string);
+
+    width: 48px;
+    height: 30px;
+    border-radius: 8px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 7px;
+        spacing: 5px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 11px;
+                height: 11px;
+                border-radius: 5.5px;
+                background: Theme.primary;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            SvgIcon { source: @image-url("icons/chevron-down.svg"); size: 12px; icon-color: Theme.text-muted; }
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+
+    popup := PopupWindow {
+        x: -110px;
+        y: root.height + 4px;
+        width: 160px;
+        height: 308px;
+        Rectangle {
+            width: 100%; height: 100%;
+            border-radius: 10px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow-lg;
+            VerticalLayout {
+                padding: 5px;
+                spacing: 2px;
+                for opt in [
+                    { k: "mint", l: "Xanh Mint", c: #10B981 },
+                    { k: "emerald", l: "Lục Bảo", c: #059669 },
+                    { k: "cyan", l: "Băng Tuyết", c: #06B6D4 },
+                    { k: "ocean", l: "Xanh Biển", c: #0EA5E9 },
+                    { k: "indigo", l: "Chàm Indigo", c: #6366F1 },
+                    { k: "purple", l: "Tím Neon", c: #8B5CF6 },
+                    { k: "rose", l: "Hồng Ruby", c: #F43F5E },
+                    { k: "orange", l: "Cam Cyber", c: #F97316 },
+                    { k: "amber", l: "Hoàng Kim", c: #F59E0B },
+                    { k: "red", l: "Đỏ Crimson", c: #EF4444 },
+                ]: Rectangle {
+                    height: 28px;
+                    border-radius: 6px;
+                    background: root.current-accent == opt.k ? Theme.primary-soft : (ota.has-hover ? Theme.surface-3 : transparent);
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px; spacing: 8px;
+                        VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: opt.c; } }
+                        Text { horizontal-stretch: 1; text: opt.l; font-size: 12px; font-weight: root.current-accent == opt.k ? 700 : 500; color: Theme.text-primary; vertical-alignment: center; }
+                        if root.current-accent == opt.k: VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/check.svg"); size: 12px; icon-color: Theme.primary-text; } }
+                    }
+                    ota := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.selected(opt.k);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ProProjectCard inherits Card {
+    in property <ProProjectRow> proj;
+    callback open-web(string);
+    callback auto-login();
+    callback capture-shot();
+    callback toggle-lock();
+    callback open-detail();
+
+    border-radius: 14px;
+    border-color: pta.has-hover ? Theme.primary :
+                  proj.has-prod ? Theme.primary :
+                  proj.has-demo ? Theme.success-border :
+                  #F973164D;
+    clip: true;
+
+    pta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open-detail(); }
+    }
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+
+        // 1. Screenshot Thumbnail (.item-card-thumb-wrap)
+        Rectangle {
+            height: 126px;
+            border-radius: 9px;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+
+            if proj.has-thumb: Image {
+                width: 100%;
+                height: 100%;
+                source: proj.thumb-img;
+                image-fit: cover;
+            }
+
+            if !proj.has-thumb: VerticalLayout {
+                alignment: center;
+                spacing: 4px;
+                HorizontalLayout {
+                    alignment: center;
+                    SvgIcon {
+                        source: @image-url("icons/image.svg");
+                        size: 22px;
+                        icon-color: Theme.text-muted;
+                    }
+                }
+                Text {
+                    text: "Chưa có ảnh";
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                }
+            }
+
+            if pta.has-hover: IconBtn {
+                x: parent.width - self.width - 6px;
+                y: 6px;
+                size: 26px;
+                icon-size: 13px;
+                icon: @image-url("icons/camera.svg");
+                clicked => { root.capture-shot(); }
+            }
+        }
+
+        // 2. Card Header (.item-card-header: icon box + title + size)
+        HorizontalLayout {
+            spacing: 10px;
+            Tile {
+                small: true;
+                tone: proj.has-prod ? "violet" : (proj.has-demo ? "green" : "amber");
+                icon: @image-url("icons/layers.svg");
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: proj.proj-name;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                Text {
+                    text: proj.size-str != "" ? proj.size-str : proj.category;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: Theme.tile-sky-fg;
+                    overflow: elide;
+                }
+            }
+        }
+
+        // 3. Deadline & Design Row (only when available)
+        if proj.deadline != "" || proj.is-done || proj.contract-code != "" || proj.design-url != "": HorizontalLayout {
+            height: 22px;
+            alignment: space-between;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 4px;
+                if proj.deadline != "" || proj.is-done: Tag {
+                    label: proj.is-done ? "Hoàn thành" : (proj.days-left-str != "" ? proj.days-left-str : proj.deadline);
+                    tone: proj.is-done ? "success" : "warn";
+                }
+                if proj.contract-code != "": Tag {
+                    label: proj.contract-code;
+                    tone: "muted";
+                }
+            }
+            if proj.design-url != "": IconBtn {
+                size: 22px;
+                icon-size: 12px;
+                variant: "ghost";
+                icon: @image-url("icons/pipette.svg");
+                clicked => { root.open-web(proj.design-url); }
+            }
+        }
+
+        // 4. Footer (.item-card-footer: LOCAL/DEMO/PROD badge + PHP pill)
+        Rectangle { height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            alignment: space-between;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 5px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 22px;
+                        border-radius: 6px;
+                        background: proj.has-prod ? Theme.primary-soft : (proj.has-demo ? Theme.success-soft : Theme.warn-soft);
+                        border-width: 1px;
+                        border-color: proj.has-prod ? Theme.primary : (proj.has-demo ? Theme.success-border : #F59E0B4D);
+                        HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px; spacing: 4px;
+                            VerticalLayout {
+                                alignment: center;
+                                SvgIcon {
+                                    source: proj.has-prod ? @image-url("icons/rocket.svg") : (proj.has-demo ? @image-url("icons/globe.svg") : @image-url("icons/clock.svg"));
+                                    size: 11px;
+                                    icon-color: proj.has-prod ? Theme.primary-text : (proj.has-demo ? Theme.success-text : Theme.warn-text);
+                                }
+                            }
+                            Text {
+                                text: proj.has-prod ? "PRODUCTION" : (proj.has-demo ? "DEMO" : "LOCAL");
+                                font-size: 10px;
+                                font-weight: 700;
+                                color: proj.has-prod ? Theme.primary-text : (proj.has-demo ? Theme.success-text : Theme.warn-text);
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                if proj.has-demo: VerticalLayout {
+                    alignment: center;
+                    IconBtn {
+                        size: 22px;
+                        icon-size: 11px;
+                        variant: proj.lock-demo ? "warn" : "ghost";
+                        icon: @image-url("icons/lock.svg");
+                        clicked => { root.toggle-lock(); }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 22px;
+                    border-radius: 6px;
+                    background: Theme.tile-sky-bg;
+                    border-width: 1px;
+                    border-color: Theme.tile-sky-bd;
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px;
+                        Text {
+                            text: proj.php-version;
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            color: Theme.tile-sky-fg;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ProTab inherits VerticalLayout {
+    // View state
+    in-out property <bool> in-project-detail: false;
+    in-out property <string> active-sub-tab: "config"; // config|schema|fonts|webp|trim|auto-media|seed|filemanager|sync
+    in property <string> system-php-label: "PHP --";
+
+    // Dashboard state
+    in-out property <string> active-category: "all";
+    in-out property <string> search-query: "";
+    in-out property <string> sort-mode: "Mới nhất trước";
+    in-out property <string> view-mode: "grid"; // "grid" | "list"
+    in-out property <string> new-month-name: "";
+    in property <[ProCategoryRow]> categories: [];
+    in property <[ProProjectRow]> projects: [];
+    in property <string> stat-total: "0";
+    in property <string> stat-configured: "0";
+    in property <string> stat-demo: "0";
+    in property <string> stat-storage: "0 B";
+
+    // Active project detail header
+    in property <string> detail-name: "";
+    in property <string> detail-category: "";
+    in property <string> detail-php: "";
+    in property <[string]> available-phps: [];
+    in property <bool> detail-has-demo: false;
+    in property <string> detail-demo-url: "";
+    in property <string> detail-local-url: "";
+    in property <string> detail-size: "";
+    in property <string> detail-contract-code: "";
+    in property <string> detail-contract-name: "";
+    in property <string> detail-deadline: "";
+    in property <string> detail-days-left: "";
+    in property <string> detail-hours: "";
+    in property <string> detail-design-url: "";
+    in property <[ProHistoryItemRow]> detail-history: [];
+
+    // Sub-tab 1: Config & Deploy
+    in-out property <bool> hosting-config-open: false;
+    in-out property <string> cfg-demo-server-name: "";
+    in property <[string]> cfg-demo-server-names: [];
+    in-out property <string> cfg-domain: "";
+    in-out property <string> cfg-subfolder: "";
+    in-out property <string> cfg-db-name: "";
+    in-out property <string> cfg-db-user: "";
+    in-out property <string> cfg-db-pass: "";
+    in-out property <string> cfg-prod-ftp-host: "";
+    in-out property <string> cfg-prod-ftp-user: "";
+    in-out property <string> cfg-prod-ftp-pass: "";
+    in-out property <string> cfg-prod-ftp-root: "/public_html";
+    in-out property <string> cfg-prod-web-domain: "";
+    in-out property <string> cfg-prod-da-user: "";
+    in-out property <string> cfg-prod-da-port: "2222";
+    in-out property <string> cfg-notes: "";
+
+    // Sub-tab 2: Schema Builder
+    in-out property <string> schema-module: "type-photo";
+    in property <[ProSchemaItemRow]> schema-items: [];
+    in-out property <string> schema-editor-json: "";
+    in-out property <string> schema-new-key: "";
+    in property <[string]> schema-preset-names: [];
+
+    // Sub-tab 3: Fonts
+    in-out property <string> font-source-mode: "local";
+    in-out property <string> font-search-query: "";
+    in property <[ProFontItemRow]> font-results: [];
+    in property <[ProFontItemRow]> installed-fonts: [];
+    in property <string> fonts-css-preview: "";
+
+    // Sub-tab 4 & 5: WebP & Trim
+    in-out property <float> webp-quality: 100.0;
+    in-out property <bool> webp-replace-orig: false;
+    in property <[ProImageItemRow]> webp-images: [];
+    in-out property <float> trim-tolerance: 12.0;
+    in property <[ProImageItemRow]> trim-images: [];
+    in property <int> trim-selected-count: 0;
+
+    // Sub-tab 6: Auto Media (Map ảnh)
+    in-out property <string> am-main-key: "type-photo";
+    in property <[ProMediaGroupRow]> am-groups: [];
+    in property <int> am-selected-count: 0;
+    in property <int> am-total-count: 0;
+
+    // Sub-tab 7: Seed Data (Data mẫu)
+    in-out property <string> seed-main-key: "type-photo";
+    in-out property <string> seed-record-count: "5";
+    in-out property <string> seed-cat-count: "3";
+    in-out property <string> seed-folder: "project_images";
+    in property <[ProSeedSubTypeRow]> seed-subtypes: [];
+    in-out property <string> seed-active-subtype: "";
+    in property <[ProImageItemRow]> seed-images: [];
+
+    // Sub-tab 8: File Host (File Manager)
+    in-out property <string> fm-env: "demo"; // "demo" | "prod"
+    in-out property <string> fm-search-query: "";
+    in-out property <string> fm-current-path: "/";
+    in property <[ProHostFileRow]> fm-entries: [];
+    in-out property <string> fm-editor-path: "";
+    in-out property <string> fm-editor-content: "";
+    in-out property <string> fm-new-dir-name: "";
+
+    // Sub-tab 9: Sync Center & Backups
+    in-out property <string> sync-env: "demo"; // "demo" | "prod"
+    in-out property <bool> sync-clear-data: false;
+    in-out property <bool> sync-show-backups: false;
+    in property <[ProHostFileRow]> sync-diff-entries: [];
+    in property <[ProBackupItemRow]> backup-items: [];
+    in property <string> backup-preview-content: "";
+
+    // Callbacks
+    callback select-accent(string);
+    callback open-hosts-modal();
+    callback open-cache-modal();
+    callback check-category-deploy-status();
+    callback open-new-project-modal();
+    callback refresh-dashboard();
+    callback select-category(string);
+    callback create-month-category(string);
+    callback search-projects(string);
+    callback sort-projects(string);
+    callback batch-capture-screenshots();
+    callback open-project-detail(string, string);
+    callback back-to-dashboard();
+    callback open-url(string);
+    callback auto-login-admin(string, string);
+    callback capture-screenshot(string, string);
+    callback toggle-lock-demo(string, string);
+    callback change-project-php(string);
+    callback clear-project-cache();
+    callback open-project-editor();
+    callback trigger-auto-report();
+    callback sync-nasani();
+
+    callback switch-sub-tab(string);
+
+    callback save-project-config();
+    callback deploy-demo(bool);
+    callback publish-production();
+    callback install-ssl();
+    callback integrate-amp();
+    callback change-db-type();
+    callback open-set-demo-modal();
+    callback open-hosting-config-modal();
+    callback push-tools();
+    callback cleanup-tools();
+    callback download-package();
+
+    callback schema-select-module(string);
+    callback schema-add-subtype(string);
+    callback schema-apply-preset(string);
+    callback schema-save();
+
+    callback font-mode-changed(string);
+    callback font-search(string);
+    callback font-reindex();
+    callback font-install(int);
+    callback font-remove(string);
+
+    callback webp-scan();
+    callback webp-toggle-all();
+    callback webp-toggle-item(int);
+    callback webp-convert();
+    callback webp-convert-single(string);
+    callback webp-undo();
+    callback webp-undo-single(string);
+
+    callback trim-scan();
+    callback trim-toggle-all();
+    callback trim-toggle-item(int);
+    callback trim-run();
+    callback trim-undo();
+
+    callback am-scan(string);
+    callback am-toggle-group(int);
+    callback am-toggle-all();
+    callback am-execute();
+
+    callback seed-load-types(string, bool);
+    callback seed-select-subtype(string);
+    callback seed-scan-folder(string, bool);
+    callback seed-toggle-image(int);
+    callback seed-run(bool);
+    callback seed-open-ai-modal();
+
+    callback fm-set-env(string);
+    callback fm-search(string);
+    callback fm-list(string);
+    callback fm-up();
+    callback fm-open-file(string);
+    callback fm-save-file();
+    callback fm-delete-file(string);
+    callback fm-create-dir(string);
+    callback fm-upload-file();
+    callback fm-clear-compiled();
+    callback fm-open-vscode(string);
+
+    callback sync-set-env(string);
+    callback sync-compare();
+    callback sync-execute-files();
+    callback sync-execute-db();
+    callback backup-load();
+    callback backup-view(string);
+    callback backup-restore(string);
+    callback backup-delete(string);
+
+    padding: 0px;
+    spacing: 0px;
+
+    // FULL-BLEED TOP PRO HEADER (matching ui/pro/index.html)
+    Rectangle {
+        height: 52px;
+        background: Theme.surface;
+        Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            alignment: space-between;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                if root.in-project-detail: VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        has-icon: true;
+                        icon: @image-url("icons/arrow-left.svg");
+                        label: "Quay lại";
+                        variant: "ghost";
+                        small: true;
+                        clicked => { root.back-to-dashboard(); }
+                    }
+                }
+                if !root.in-project-detail: HorizontalLayout {
+                    spacing: 4px;
+                    Text { text: "Dự án /"; font-size: 14px; font-weight: 500; color: Theme.text-muted; vertical-alignment: center; }
+                    Text { text: root.active-category == "all" ? "Toàn bộ" : root.active-category; font-size: 14.5px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                }
+                if root.in-project-detail: Text {
+                    text: root.detail-name;
+                    font-size: 15.5px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                if root.in-project-detail: VerticalLayout { alignment: center; Tag { label: root.detail-php != "" ? root.detail-php : root.system-php-label; tone: "sky"; } }
+                if root.in-project-detail: VerticalLayout { alignment: center; Tag { label: root.detail-has-demo ? "● ĐÃ DEPLOY DEMO" : "○ CHƯA DEPLOY"; tone: root.detail-has-demo ? "success" : "muted"; } }
+                if root.in-project-detail && root.detail-size != "": VerticalLayout { alignment: center; Tag { label: root.detail-size; tone: "sky"; } }
+                VerticalLayout {
+                    alignment: center;
+                    AccentPicker {
+                        current-accent: Theme.accent-name;
+                        selected(v) => { root.select-accent(v); }
+                    }
+                }
+                if !root.in-project-detail: VerticalLayout { alignment: center; IconBtn { size: 32px; icon: @image-url("icons/search.svg"); clicked => { root.check-category-deploy-status(); } } }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 32px; height: 32px; border-radius: 8px;
+                        background: Theme.primary-grad;
+                        drop-shadow-blur: 10px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #6366F155;
+                        SvgIcon { source: @image-url("icons/plus.svg"); size: 15px; icon-color: #FFFFFF; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.open-new-project-modal(); } }
+                    }
+                }
+                VerticalLayout { alignment: center; IconBtn { size: 32px; icon: @image-url("icons/refresh.svg"); clicked => { root.refresh-dashboard(); } } }
+            }
+        }
+    }
+
+    // VIEW 1: PRO DASHBOARD (.projects-split-view)
+    if !root.in-project-detail: HorizontalLayout {
+        vertical-stretch: 1;
+        padding: 16px;
+        spacing: 14px;
+
+        // Left Category Sidebar (.category-sidebar-nav matching screenshot)
+        Rectangle {
+            width: 215px;
+            ScrollView {
+                width: 100%; height: 100%;
+                VerticalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    for cat in root.categories: Rectangle {
+                        height: 60px;
+                        border-radius: 12px;
+                        background: root.active-category == cat.cat-key ? Theme.primary-soft : (cta.has-hover ? Theme.surface-2 : Theme.surface);
+                        border-width: root.active-category == cat.cat-key ? 1.5px : 1px;
+                        border-color: root.active-category == cat.cat-key ? Theme.primary : Theme.border;
+                        drop-shadow-blur: 3px;
+                        drop-shadow-offset-y: 1px;
+                        drop-shadow-color: Theme.shadow-sm;
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 11px;
+                            alignment: space-between;
+
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 11px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 34px;
+                                        height: 34px;
+                                        border-radius: 17px;
+                                        background: root.active-category == cat.cat-key ? Theme.primary-grad : Theme.surface-3;
+                                        Text {
+                                            text: cat.month-num;
+                                            font-size: 12.5px;
+                                            font-weight: 700;
+                                            color: root.active-category == cat.cat-key ? #FFFFFF : Theme.text-secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    Text {
+                                        text: cat.cat-label;
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                        color: root.active-category == cat.cat-key ? Theme.primary-text : Theme.text-primary;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: cat.sub-meta;
+                                        font-size: 11px;
+                                        color: root.active-category == cat.cat-key ? Theme.primary-text : Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: "›";
+                                font-size: 16px;
+                                font-weight: 600;
+                                color: root.active-category == cat.cat-key ? Theme.primary-text : Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                        }
+                        cta := TouchArea { mouse-cursor: pointer; clicked => { root.select-category(cat.cat-key); } }
+                    }
+                }
+            }
+        }
+
+        // Right Area: Stats + Toolbar + Grid/List Projects
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 14px;
+
+            // 4-col .stats-grid (strict equal 25% each)
+            HorizontalLayout {
+                spacing: 12px;
+                ProStatCard { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; label: "TỔNG DỰ ÁN"; value: root.stat-total; tone: "indigo"; icon: @image-url("icons/dashboard.svg"); }
+                ProStatCard { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; label: "ĐÃ CẤU HÌNH"; value: root.stat-configured; tone: "green"; icon: @image-url("icons/shield.svg"); value-color: Theme.success-text; }
+                ProStatCard { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; label: "DỰ ÁN DEMO"; value: root.stat-demo; tone: "violet"; icon: @image-url("icons/cloud.svg"); value-color: Theme.primary-text; }
+                ProStatCard { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; label: "DUNG LƯỢNG"; value: root.stat-storage; tone: "sky"; icon: @image-url("icons/database.svg"); value-color: Theme.text-primary; }
+            }
+
+            // .project-section-header (matching screenshot toolbar)
+            HorizontalLayout {
+                alignment: space-between;
+                spacing: 10px;
+                Text {
+                    text: "Dự án: " + (root.active-category == "all" ? "Toàn bộ" : root.active-category);
+                    font-size: 15.5px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    CustomSearchBox {
+                        width: 175px;
+                        small: true;
+                        query-text <=> root.search-query;
+                        placeholder: "Tìm dự án...";
+                        edited(q) => { root.search-projects(q); }
+                    }
+                    CustomSelect {
+                        width: 170px;
+                        small: true;
+                        model: ["Mới nhất trước", "Cũ nhất trước", "Dung lượng: Lớn → Nhỏ", "Dung lượng: Nhỏ → Lớn", "Tên: A → Z", "Tên: Z → A"];
+                        current-value: root.sort-mode;
+                        selected(v) => { root.sort-mode = v; root.sort-projects(v); }
+                    }
+                    // View mode toggle (Grid / List)
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 8px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding: 2px; spacing: 2px;
+                            IconBtn {
+                                size: 26px; icon-size: 13px;
+                                variant: root.view-mode == "grid" ? "primary" : "ghost";
+                                icon: @image-url("icons/dashboard.svg");
+                                clicked => { root.view-mode = "grid"; }
+                            }
+                            IconBtn {
+                                size: 26px; icon-size: 13px;
+                                variant: root.view-mode == "list" ? "primary" : "ghost";
+                                icon: @image-url("icons/list.svg");
+                                clicked => { root.view-mode = "list"; }
+                            }
+                        }
+                    }
+                    IconBtn { size: 30px; icon: @image-url("icons/camera.svg"); clicked => { root.batch-capture-screenshots(); } }
+                    IconBtn { size: 30px; icon: @image-url("icons/folderPlus.svg"); clicked => { root.create-month-category(""); } }
+                }
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 12px;
+                    alignment: start;
+
+                    if root.view-mode == "list": VerticalLayout {
+                        spacing: 8px;
+                        for proj in root.projects: Card {
+                            border-radius: 10px;
+                            border-color: lta.has-hover ? Theme.primary :
+                                          proj.has-prod ? Theme.primary :
+                                          proj.has-demo ? Theme.success-border :
+                                          #F973164D;
+
+                            lta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.open-project-detail(proj.proj-name, proj.category); }
+                            }
+
+                            HorizontalLayout {
+                                padding-top: 10px;
+                                padding-bottom: 10px;
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                spacing: 16px;
+                                alignment: space-between;
+
+                                // Left: Icon + Title + Size
+                                HorizontalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 12px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Tile {
+                                            small: true;
+                                            tone: proj.has-prod ? "violet" : (proj.has-demo ? "green" : "amber");
+                                            icon: @image-url("icons/layers.svg");
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text {
+                                            text: proj.proj-name;
+                                            font-size: 13.5px;
+                                            font-weight: 700;
+                                            color: Theme.text-primary;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            text: proj.size-str != "" ? proj.size-str : proj.category;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.tile-sky-fg;
+                                            overflow: elide;
+                                        }
+                                    }
+                                }
+
+                                // Middle: Deadline / Design (when present)
+                                if proj.deadline != "" || proj.is-done || proj.contract-code != "" || proj.design-url != "": HorizontalLayout {
+                                    spacing: 6px;
+                                    if proj.deadline != "" || proj.is-done: VerticalLayout {
+                                        alignment: center;
+                                        Tag {
+                                            label: proj.is-done ? "Hoàn thành" : (proj.days-left-str != "" ? proj.days-left-str : proj.deadline);
+                                            tone: proj.is-done ? "success" : "warn";
+                                        }
+                                    }
+                                    if proj.contract-code != "": VerticalLayout {
+                                        alignment: center;
+                                        Tag { label: proj.contract-code; tone: "muted"; }
+                                    }
+                                    if proj.design-url != "": VerticalLayout {
+                                        alignment: center;
+                                        IconBtn {
+                                            size: 24px;
+                                            icon-size: 12px;
+                                            variant: "ghost";
+                                            icon: @image-url("icons/pipette.svg");
+                                            clicked => { root.open-url(proj.design-url); }
+                                        }
+                                    }
+                                }
+
+                                // Right: LOCAL/DEMO/PROD badge + PHP badge
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: end;
+                                    if proj.has-demo: VerticalLayout {
+                                        alignment: center;
+                                        IconBtn {
+                                            size: 24px;
+                                            icon-size: 11px;
+                                            variant: proj.lock-demo ? "warn" : "ghost";
+                                            icon: @image-url("icons/lock.svg");
+                                            clicked => { root.toggle-lock-demo(proj.proj-name, proj.category); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            height: 22px;
+                                            border-radius: 6px;
+                                            background: proj.has-prod ? Theme.primary-soft : (proj.has-demo ? Theme.success-soft : Theme.warn-soft);
+                                            border-width: 1px;
+                                            border-color: proj.has-prod ? Theme.primary : (proj.has-demo ? Theme.success-border : #F59E0B4D);
+                                            HorizontalLayout {
+                                                padding-left: 8px; padding-right: 8px; spacing: 4px;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    SvgIcon {
+                                                        source: proj.has-prod ? @image-url("icons/rocket.svg") : (proj.has-demo ? @image-url("icons/globe.svg") : @image-url("icons/clock.svg"));
+                                                        size: 11px;
+                                                        icon-color: proj.has-prod ? Theme.primary-text : (proj.has-demo ? Theme.success-text : Theme.warn-text);
+                                                    }
+                                                }
+                                                Text {
+                                                    text: proj.has-prod ? "PRODUCTION" : (proj.has-demo ? "DEMO" : "LOCAL");
+                                                    font-size: 10px;
+                                                    font-weight: 700;
+                                                    color: proj.has-prod ? Theme.primary-text : (proj.has-demo ? Theme.success-text : Theme.warn-text);
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            height: 22px;
+                                            border-radius: 6px;
+                                            background: Theme.tile-sky-bg;
+                                            border-width: 1px;
+                                            border-color: Theme.tile-sky-bd;
+                                            HorizontalLayout {
+                                                padding-left: 8px; padding-right: 8px;
+                                                Text {
+                                                    text: proj.php-version;
+                                                    font-size: 10.5px;
+                                                    font-weight: 700;
+                                                    color: Theme.tile-sky-fg;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.view-mode == "grid" && root.width >= 1060px: VerticalLayout {
+                        spacing: 12px;
+                        for row-idx in Math.ceil(root.projects.length / 4.0): HorizontalLayout {
+                            spacing: 12px;
+                            ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 4];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category); }
+                            }
+                            if (row-idx * 4 + 1) < root.projects.length: ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 4 + 1];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category); }
+                            }
+                            if (row-idx * 4 + 1) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
+                            if (row-idx * 4 + 2) < root.projects.length: ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 4 + 2];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category); }
+                            }
+                            if (row-idx * 4 + 2) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
+                            if (row-idx * 4 + 3) < root.projects.length: ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 4 + 3];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category); }
+                            }
+                            if (row-idx * 4 + 3) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
+                        }
+                    }
+
+                    if root.view-mode == "grid" && root.width < 1060px && root.width >= 760px: VerticalLayout {
+                        spacing: 12px;
+                        for row-idx in Math.ceil(root.projects.length / 3.0): HorizontalLayout {
+                            spacing: 12px;
+                            ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 3];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category); }
+                            }
+                            if (row-idx * 3 + 1) < root.projects.length: ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 3 + 1];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category); }
+                            }
+                            if (row-idx * 3 + 1) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
+                            if (row-idx * 3 + 2) < root.projects.length: ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 3 + 2];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category); }
+                            }
+                            if (row-idx * 3 + 2) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
+                        }
+                    }
+
+                    if root.view-mode == "grid" && root.width < 760px: VerticalLayout {
+                        spacing: 12px;
+                        for row-idx in Math.ceil(root.projects.length / 2.0): HorizontalLayout {
+                            spacing: 12px;
+                            ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 2];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category); }
+                            }
+                            if (row-idx * 2 + 1) < root.projects.length: ProProjectCard {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                proj: root.projects[row-idx * 2 + 1];
+                                open-web(u) => { root.open-url(u); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category); }
+                                capture-shot => { root.capture-screenshot(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category); }
+                                toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category); }
+                                open-detail => { root.open-project-detail(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category); }
+                            }
+                            if (row-idx * 2 + 1) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // VIEW 2: PROJECT DETAIL (9 SUB-TABS)
+    if root.in-project-detail: VerticalLayout {
+        vertical-stretch: 1;
+        padding: 0px;
+        spacing: 0px;
+
+        // Full-bleed 9 Sub-tab Navigation Strip
+        Rectangle {
+            height: 46px;
+            background: Theme.glass;
+            Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 4px;
+                alignment: start;
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/settings.svg"); label: "Cấu hình & Deploy"; active: active-sub-tab == "config"; clicked => { root.switch-sub-tab("config"); } } }
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/dashboard.svg"); label: "Schema"; active: active-sub-tab == "schema"; clicked => { root.switch-sub-tab("schema"); } } }
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/type.svg"); label: "Fonts"; active: active-sub-tab == "fonts"; clicked => { root.switch-sub-tab("fonts"); } } }
+                VerticalLayout { alignment: center; padding-left: 4px; padding-right: 4px; Rectangle { width: 1px; height: 18px; background: Theme.border; } }
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/image.svg"); label: "WebP"; active: active-sub-tab == "webp"; clicked => { root.switch-sub-tab("webp"); } } }
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/sliders.svg"); label: "Trim ảnh"; active: active-sub-tab == "trim"; clicked => { root.switch-sub-tab("trim"); } } }
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/link.svg"); label: "Map ảnh"; active: active-sub-tab == "auto-media"; clicked => { root.switch-sub-tab("auto-media"); } } }
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/database.svg"); label: "Data mẫu"; active: active-sub-tab == "seed"; clicked => { root.switch-sub-tab("seed"); } } }
+                VerticalLayout { alignment: center; padding-left: 4px; padding-right: 4px; Rectangle { width: 1px; height: 18px; background: Theme.border; } }
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/folder.svg"); label: "File Host"; active: active-sub-tab == "filemanager"; clicked => { root.switch-sub-tab("filemanager"); } } }
+                VerticalLayout { alignment: center; SubTabNavBtn { icon: @image-url("icons/refresh.svg"); label: "Đồng bộ"; active: active-sub-tab == "sync"; clicked => { root.switch-sub-tab("sync"); } } }
+            }
+        }
+
+        VerticalLayout {
+            vertical-stretch: 1;
+            padding: 16px;
+            spacing: 12px;
+
+        // SUB-TAB 1: CONFIG & DEPLOY (Exact match to screenshot)
+        if active-sub-tab == "config": ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 14px;
+                alignment: start;
+
+                // Top Card: QUẢN LÝ DỰ ÁN NASANI (inside Config tab)
+                Card {
+                    border-radius: 14px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: "QUẢN LÝ DỰ ÁN NASANI"; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; color: Theme.text-muted; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                if root.detail-design-url != "": Btn { has-icon: true; icon: @image-url("icons/link.svg"); label: "Design"; small: true; variant: "ghost"; clicked => { root.open-url(root.detail-design-url); } }
+                                Btn { has-icon: true; icon: @image-url("icons/zap.svg"); label: "Báo cáo"; small: true; variant: "success"; clicked => { root.trigger-auto-report(); } }
+                            }
+                        }
+                        // 5 Info Tiles Row
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                height: 54px; border-radius: 9px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                VerticalLayout {
+                                    padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
+                                    Text { text: "TÊN DỰ ÁN"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
+                                    Text { text: root.detail-name; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                }
+                            }
+                            Rectangle {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                height: 54px; border-radius: 9px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                VerticalLayout {
+                                    padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
+                                    Text { text: "THƯ MỤC"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
+                                    Text { text: root.detail-category; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                }
+                            }
+                            Rectangle {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                height: 54px; border-radius: 9px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                VerticalLayout {
+                                    padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
+                                    Text { text: "DUNG LƯỢNG"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
+                                    Text { text: root.detail-size != "" ? root.detail-size : "--"; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                }
+                            }
+                            Rectangle {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                height: 54px; border-radius: 9px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                VerticalLayout {
+                                    padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
+                                    Text { text: "PHP VERSION"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
+                                    Text { text: root.detail-php != "" ? root.detail-php : root.system-php-label; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                }
+                            }
+                            Rectangle {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                height: 54px; border-radius: 9px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                VerticalLayout {
+                                    padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
+                                    Text { text: "TRẠNG THÁI"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
+                                    Text { text: root.detail-contract-code != "" ? (root.detail-contract-code + " · " + root.detail-contract-name) : "Chưa gán HĐ Nasani"; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Section Title
+                Text {
+                    text: "Cấu hình & Deploy";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+
+                // 3-Column Environments Grid (.pd-env-grid)
+                HorizontalLayout {
+                    spacing: 14px;
+
+                    // COLUMN 1: MÔI TRƯỜNG LOCAL (DEV)
+                    Card {
+                        min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                        border-radius: 14px;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+
+                            HorizontalLayout {
+                                height: 24px;
+                                alignment: space-between;
+                                Text { text: "MÔI TRƯỜNG LOCAL (DEV)"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
+                                VerticalLayout { alignment: center; Tag { label: "✓ Sẵn sàng"; tone: "warn"; } }
+                            }
+
+                            // Hero Button (.pd-hero-local: vibrant orange gradient)
+                            Rectangle {
+                                height: 60px;
+                                border-radius: 10px;
+                                background: @linear-gradient(135deg, #F97316 0%, #EA580C 100%);
+                                drop-shadow-blur: 10px;
+                                drop-shadow-offset-y: 3px;
+                                drop-shadow-color: #F9731644;
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 16px; spacing: 12px; alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 32px; height: 32px; border-radius: 8px; background: #FFFFFF29;
+                                                SvgIcon { source: @image-url("icons/home.svg"); size: 17px; icon-color: #FFFFFF; }
+                                            }
+                                        }
+                                        Text { text: "Mở Website (Local)"; font-size: 13.5px; font-weight: 700; color: #FFFFFF; vertical-alignment: center; }
+                                    }
+                                    Text { text: "→"; font-size: 16px; font-weight: 700; color: #FFFFFF; vertical-alignment: center; }
+                                }
+                                local-hero-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.open-url(root.detail-local-url); }
+                                }
+                            }
+
+                            // Exact 5 actions matching screenshot
+                            VerticalLayout {
+                                spacing: 7px;
+                                EnvActionBtn { icon: @image-url("icons/check.svg"); label: "Đã cấu hình Source"; variant: "configured"; is-enabled: false; }
+                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Local)"; clicked => { root.auto-login-admin(root.detail-name, root.detail-category); } }
+                                EnvActionBtn { icon: @image-url("icons/code.svg"); label: "Mở bằng Antigravity"; clicked => { root.open-project-editor(); } }
+                                EnvActionBtn { icon: @image-url("icons/refresh.svg"); label: "Đổi Type DB"; clicked => { root.change-db-type(); } }
+                                EnvActionBtn { icon: @image-url("icons/trash.svg"); label: "Xóa cache trình duyệt"; variant: "danger-ghost"; clicked => { root.clear-project-cache(); } }
+                            }
+                        }
+                    }
+
+                    // COLUMN 2: MÔI TRƯỜNG DEMO
+                    Card {
+                        min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                        border-radius: 14px;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+
+                            HorizontalLayout {
+                                height: 24px;
+                                alignment: space-between;
+                                Text { text: "MÔI TRƯỜNG DEMO"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: root.detail-has-demo ? "✓ Đã deploy" : "Chưa deploy"; font-size: 11px; font-weight: 600; color: root.detail-has-demo ? Theme.success-text : Theme.text-muted; vertical-alignment: center; }
+                            }
+
+                            // Hero Button (.pd-hero-demo)
+                            Rectangle {
+                                height: 60px;
+                                border-radius: 10px;
+                                background: root.detail-has-demo ? @linear-gradient(135deg, #10B981 0%, #059669 100%) : Theme.surface-2;
+                                border-width: root.detail-has-demo ? 0px : 1px;
+                                border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 16px; spacing: 12px; alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 32px; height: 32px; border-radius: 8px;
+                                                background: root.detail-has-demo ? #FFFFFF29 : Theme.surface-3;
+                                                SvgIcon { source: @image-url("icons/link.svg"); size: 17px; icon-color: root.detail-has-demo ? #FFFFFF : Theme.text-muted; }
+                                            }
+                                        }
+                                        Text { text: root.detail-has-demo ? "Mở Website (Demo)" : "Chưa Deploy Demo"; font-size: 13.5px; font-weight: 700; color: root.detail-has-demo ? #FFFFFF : Theme.text-muted; vertical-alignment: center; }
+                                    }
+                                    Text { text: "→"; font-size: 16px; font-weight: 700; color: root.detail-has-demo ? #FFFFFF : Theme.text-muted; vertical-alignment: center; }
+                                }
+                                demo-hero-ta := TouchArea {
+                                    enabled: root.detail-has-demo && root.detail-demo-url != "";
+                                    mouse-cursor: root.detail-has-demo ? pointer : default;
+                                    clicked => { root.open-url(root.detail-demo-url); }
+                                }
+                            }
+
+                            // Exact Demo action stack matching screenshot
+                            VerticalLayout {
+                                spacing: 7px;
+                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Demo)"; is-enabled: root.detail-has-demo; clicked => { root.auto-login-admin(root.detail-name, root.detail-category); } }
+                                EnvActionBtn { icon: @image-url("icons/upload.svg"); label: "Deploy Demo"; clicked => { root.deploy-demo(false); } }
+                                EnvActionBtn { icon: @image-url("icons/database.svg"); label: "Deploy DB Demo"; clicked => { root.deploy-demo(true); } }
+                                if root.detail-has-demo: EnvActionBtn { icon: @image-url("icons/zap.svg"); label: "Sync Tools"; clicked => { root.push-tools(); } }
+                                if root.detail-has-demo: EnvActionBtn { icon: @image-url("icons/download.svg"); label: "Download Package"; clicked => { root.download-package(); } }
+                                if root.detail-has-demo: EnvActionBtn { icon: @image-url("icons/trash.svg"); label: "Dọn dẹp Demo"; variant: "danger-ghost"; clicked => { root.cleanup-tools(); } }
+                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Khóa Demo"; clicked => { root.toggle-lock-demo(root.detail-name, root.detail-category); } }
+                                EnvActionBtn {
+                                    icon: @image-url("icons/link.svg");
+                                    label: root.detail-has-demo ? "Sửa kết nối Demo" : "Set tài khoản Demo";
+                                    badge-text: root.detail-has-demo ? "" : "Tiếp theo";
+                                    clicked => { root.open-set-demo-modal(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // COLUMN 3: MÔI TRƯỜNG PRODUCTION
+                    Card {
+                        min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                        border-radius: 14px;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+
+                            HorizontalLayout {
+                                height: 24px;
+                                alignment: space-between;
+                                Text { text: "MÔI TRƯỜNG PRODUCTION"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
+                                VerticalLayout { alignment: center; Tag { label: root.cfg-prod-ftp-host != "" ? "✓ Sẵn sàng" : "⚠ Thiếu cấu hình"; tone: root.cfg-prod-ftp-host != "" ? "primary" : "warn"; } }
+                            }
+
+                            // Hero Button (.pd-hero-config: purple gradient)
+                            Rectangle {
+                                height: 60px;
+                                border-radius: 10px;
+                                background: Theme.primary-grad;
+                                drop-shadow-blur: 10px;
+                                drop-shadow-offset-y: 3px;
+                                drop-shadow-color: #6366F155;
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 16px; spacing: 12px; alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 32px; height: 32px; border-radius: 8px; background: #FFFFFF29;
+                                                SvgIcon {
+                                                    source: root.cfg-prod-ftp-host != "" ? @image-url("icons/globe.svg") : @image-url("icons/settings.svg");
+                                                    size: 17px;
+                                                    icon-color: #FFFFFF;
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            text: root.cfg-prod-ftp-host != "" ? "Mở Website (Prod)" : "Cấu hình Hosting";
+                                            font-size: 13.5px;
+                                            font-weight: 700;
+                                            color: #FFFFFF;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    Text { text: "→"; font-size: 16px; font-weight: 700; color: #FFFFFF; vertical-alignment: center; }
+                                }
+                                prod-hero-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        if (root.cfg-prod-ftp-host != "" && root.cfg-prod-web-domain != "") {
+                                            root.open-url("https://" + root.cfg-prod-web-domain);
+                                        } else {
+                                            root.open-hosting-config-modal();
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Action stack only shown when Production is configured (matching ui.js:2020-2046)
+                            if root.cfg-prod-ftp-host != "": VerticalLayout {
+                                spacing: 7px;
+                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Prod)"; clicked => { root.auto-login-admin(root.detail-name, root.detail-category); } }
+                                EnvActionBtn { icon: @image-url("icons/settings.svg"); label: "Cấu hình Hosting"; clicked => { root.open-hosting-config-modal(); } }
+                                EnvActionBtn { icon: @image-url("icons/shield.svg"); label: "Install SSL"; clicked => { root.install-ssl(); } }
+                                EnvActionBtn { icon: @image-url("icons/rocket.svg"); label: "Publish Production"; variant: "primary"; clicked => { root.publish-production(); } }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Card: THÔNG TIN TRIỂN KHAI (.pd-section-card)
+                Card {
+                    border-radius: 14px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        Text { text: "THÔNG TIN TRIỂN KHAI"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; }
+                        if !root.detail-has-demo && root.cfg-prod-ftp-host == "": HorizontalLayout {
+                            spacing: 12px;
+                            Tile { small: true; tone: "slate"; icon: @image-url("icons/upload.svg"); }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: "Chưa có thông tin triển khai lên Demo hoặc Production"; font-size: 12.5px; font-weight: 600; color: Theme.text-secondary; }
+                                Text { text: "Nhấn 'Deploy Demo' hoặc 'Cấu hình Hosting' ở trên để bắt đầu triển khai."; font-size: 11.5px; color: Theme.text-muted; }
+                            }
+                        }
+                        if root.detail-has-demo || root.cfg-prod-ftp-host != "": VerticalLayout {
+                            spacing: 6px;
+                            if root.detail-has-demo: HorizontalLayout {
+                                spacing: 10px;
+                                Tag { label: "DEMO"; tone: "success"; }
+                                Text { text: root.detail-demo-url; font-family: "Cascadia Code"; font-size: 12px; color: Theme.primary-text; vertical-alignment: center; overflow: elide; }
+                            }
+                            if root.cfg-prod-web-domain != "": HorizontalLayout {
+                                spacing: 10px;
+                                Tag { label: "PROD"; tone: "primary"; }
+                                Text { text: root.cfg-prod-web-domain + " (" + root.cfg-prod-ftp-host + ")"; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Card: LỊCH SỬ THAO TÁC (matching renderMasterHistoryInfo)
+                Card {
+                    border-radius: 14px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        Text { text: "LỊCH SỬ THAO TÁC"; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; color: Theme.text-muted; }
+                        if root.detail-history.length == 0: Rectangle {
+                            height: 46px;
+                            border-radius: 8px;
+                            background: Theme.surface-2;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 10px;
+                                VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/clock.svg"); size: 14px; icon-color: Theme.text-muted; } }
+                                Text { text: "Chưa có lịch sử thao tác"; font-size: 12.5px; color: Theme.text-muted; vertical-alignment: center; }
+                            }
+                        }
+                        if root.detail-history.length > 0: VerticalLayout {
+                            spacing: 6px;
+                            for h in root.detail-history: Rectangle {
+                                height: 34px;
+                                border-radius: 8px;
+                                background: Theme.surface-2;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; spacing: 10px; alignment: space-between;
+                                    HorizontalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 18px; height: 18px; border-radius: 9px; background: Theme.success-soft;
+                                                SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: Theme.success-text; }
+                                            }
+                                        }
+                                        Text { text: h.action-str; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                        Text { text: h.message-str; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    }
+                                    Text { text: h.time-str; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // SUB-TAB 2: SCHEMA BUILDER
+        if active-sub-tab == "schema": VerticalLayout {
+            vertical-stretch: 1; spacing: 10px;
+            HorizontalLayout {
+                alignment: space-between;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Btn { label: "Photo"; small: true; variant: "ghost"; active: schema-module == "type-photo"; clicked => { root.schema-select-module("type-photo"); } }
+                    Btn { label: "Static"; small: true; variant: "ghost"; active: schema-module == "type-static"; clicked => { root.schema-select-module("type-static"); } }
+                    Btn { label: "News"; small: true; variant: "ghost"; active: schema-module == "type-news"; clicked => { root.schema-select-module("type-news"); } }
+                    Btn { label: "Products"; small: true; variant: "ghost"; active: schema-module == "type-products"; clicked => { root.schema-select-module("type-products"); } }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    CustomSelect { width: 165px; small: true; model: root.schema-preset-names; placeholder: "Preset mẫu..."; selected(v) => { root.schema-apply-preset(v); } }
+                    CustomInput { width: 145px; small: true; text <=> root.schema-new-key; placeholder: "sub-type mới..."; }
+                    Btn { has-icon: true; icon: @image-url("icons/plus.svg"); label: "Thêm"; small: true; variant: "ghost"; clicked => { root.schema-add-subtype(root.schema-new-key); } }
+                    Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu Schema"; small: true; variant: "primary"; clicked => { root.schema-save(); } }
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1; spacing: 10px;
+                Card {
+                    width: 280px;
+                    clip: true;
+                    ScrollView {
+                        width: 100%; height: 100%;
+                        VerticalLayout {
+                            alignment: start;
+                            for st in root.schema-items: Rectangle {
+                                height: 48px;
+                                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; alignment: space-between;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Text { text: st.sub-key + " (" + st.sub-title + ")"; font-size: 12px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                        Text { text: st.table-name + " · " + st.ratio-str; font-size: 11px; color: Theme.text-muted; overflow: elide; }
+                                    }
+                                    VerticalLayout { alignment: center; Tag { label: st.kind-str; tone: "primary"; } }
+                                }
+                            }
+                        }
+                    }
+                }
+                Card {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CustomTextArea {
+                        width: 100%; height: 100%;
+                        mono: true;
+                        border-width: 0px;
+                        text <=> root.schema-editor-json;
+                        font-size: 12px;
+                    }
+                }
+            }
+        }
+
+        // SUB-TAB 3: FONTS (matching #d_tab-fonts in ui/pro/index.html)
+        if active-sub-tab == "fonts": HorizontalLayout {
+            vertical-stretch: 1; spacing: 14px;
+            // Left: TÌM KIẾM FONTS (LOCAL & GOOGLE)
+            Card {
+                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1.45;
+                border-radius: 14px;
+                VerticalLayout {
+                    padding: 16px; spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout { alignment: center; Rectangle { width: 4px; height: 15px; border-radius: 2px; background: Theme.primary; } }
+                        Text { text: "TÌM KIẾM FONTS (LOCAL & GOOGLE)"; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        CustomSearchBox {
+                            horizontal-stretch: 1;
+                            small: true;
+                            query-text <=> root.font-search-query;
+                            placeholder: "Nhập tên font (ví dụ: Roboto, Be Vietnam...)";
+                            edited(q) => { root.font-search(q); }
+                        }
+                        Btn { label: "Tìm kiếm"; small: true; variant: "primary"; clicked => { root.font-search(root.font-search-query); } }
+                        Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Đồng bộ"; small: true; variant: "ghost"; clicked => { root.font-reindex(); } }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            if root.font-results.length == 0: Rectangle {
+                                height: 90px;
+                                Text { text: "Kết quả tìm kiếm sẽ hiển thị tại đây..."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            for f[idx] in root.font-results: Rectangle {
+                                height: 76px;
+                                border-radius: 10px;
+                                background: Theme.surface-2;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 14px; spacing: 12px; alignment: space-between;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            spacing: 8px;
+                                            Text { text: f.family-name; font-size: 14px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Tag {
+                                                    label: f.source-kind == "google" ? "Google" : "Local WOFF";
+                                                    tone: f.source-kind == "google" ? "sky" : "primary";
+                                                }
+                                            }
+                                        }
+                                        Text {
+                                            text: (f.source-kind == "google" ? "Google Web Fonts" : f.font-path) + (f.variants-str != "" ? (" · " + f.variants-str) : "");
+                                            font-size: 11.5px; color: Theme.text-muted; overflow: elide;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Btn {
+                                            has-icon: true;
+                                            icon: f.source-kind == "google" ? @image-url("icons/globe.svg") : @image-url("icons/plus.svg");
+                                            label: f.source-kind == "google" ? "Nhúng Google Font" : "Cài Font";
+                                            small: true;
+                                            variant: f.source-kind == "google" ? "ghost" : "primary";
+                                            clicked => { root.font-install(idx); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right: PREVIEW FONTS.CSS & Installed Fonts
+            Card {
+                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                border-radius: 14px;
+                VerticalLayout {
+                    padding: 16px; spacing: 10px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Rectangle { width: 4px; height: 15px; border-radius: 2px; background: Theme.success; } }
+                            Text { text: "PREVIEW FONTS.CSS"; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                        }
+                        IconBtn { size: 28px; icon-size: 13px; variant: "ghost"; icon: @image-url("icons/refresh.svg"); clicked => { root.font-search(root.font-search-query); } }
+                    }
+                    CustomTextArea { vertical-stretch: 1; mono: true; read-only: true; text: root.fonts-css-preview; font-size: 11.5px; }
+                    Text { text: "FONTS ĐÃ CÀI TRONG DỰ ÁN"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; }
+                    ScrollView {
+                        height: 165px;
+                        VerticalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            if root.installed-fonts.length == 0: Rectangle {
+                                height: 42px;
+                                border-radius: 8px;
+                                background: Theme.surface-2;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                Text { text: "Chưa có font nào được cài vào dự án."; font-size: 12px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            for inf in root.installed-fonts: Rectangle {
+                                height: 38px;
+                                border-radius: 8px;
+                                background: Theme.surface-2;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 8px; spacing: 8px; alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: inf.family-name; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Tag { label: inf.source-kind == "google" ? "Google" : "Local"; tone: inf.source-kind == "google" ? "sky" : "success"; }
+                                        }
+                                    }
+                                    VerticalLayout { alignment: center; Btn { label: "Gỡ"; small: true; variant: "danger-ghost"; clicked => { root.font-remove(inf.family-name); } } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // SUB-TAB 4: WEBP (matching #d_tab-webp in ui/pro/index.html)
+        if active-sub-tab == "webp": Card {
+            vertical-stretch: 1;
+            border-radius: 14px;
+            clip: true;
+            VerticalLayout {
+                padding: 16px; spacing: 12px;
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout { alignment: center; Rectangle { width: 4px; height: 15px; border-radius: 2px; background: Theme.primary; } }
+                        Text { text: "CHUYỂN ĐỔI ẢNH TRONG THƯ MỤC ASSETS/IMAGES/IMAGES"; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout { alignment: center; SwitchSmall { checked <=> root.webp-replace-orig; } }
+                            Text { text: "Nén sâu (TinyPNG)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "Chất lượng WebP: " + Math.round(root.webp-quality) + "%"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                            VerticalLayout { alignment: center; Slider { width: 110px; minimum: 10; maximum: 100; value <=> root.webp-quality; } }
+                        }
+                        Btn { has-icon: true; icon: @image-url("icons/rocket.svg"); label: "Bắt đầu Convert"; small: true; variant: "primary"; clicked => { root.webp-convert(); } }
+                        Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Hoàn tác tất cả"; small: true; variant: "danger-ghost"; clicked => { root.webp-undo(); } }
+                    }
+                }
+
+                // Table 6 columns
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+                    VerticalLayout {
+                        spacing: 0px;
+                        // Table Header
+                        Rectangle {
+                            height: 36px;
+                            background: Theme.surface-2;
+                            Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 10px;
+                                Text { horizontal-stretch: 2.5; text: "Tên hình ảnh"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 85px; text: "Định dạng"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 105px; text: "Kích thước file"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 105px; text: "Độ phân giải"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 130px; text: "Trạng thái"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 145px; text: "Hành động"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        ScrollView {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                alignment: start;
+                                if root.webp-images.length == 0: Rectangle {
+                                    height: 80px;
+                                    Text { text: "Không có ảnh nào trong assets/images/images."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                for img in root.webp-images: Rectangle {
+                                    height: 56px;
+                                    background: wta.has-hover ? Theme.surface-2 : transparent;
+                                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                    wta := TouchArea { }
+                                    HorizontalLayout {
+                                        padding-left: 14px; padding-right: 14px; spacing: 10px;
+                                        HorizontalLayout {
+                                            horizontal-stretch: 2.5;
+                                            spacing: 10px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    width: 44px; height: 36px; border-radius: 6px; background: Theme.surface-3; clip: true;
+                                                    if img.has-thumb: Image { source: img.thumb-img; width: 44px; height: 36px; image-fit: contain; }
+                                                    if !img.has-thumb: SvgIcon { source: @image-url("icons/image.svg"); size: 15px; icon-color: Theme.text-muted; }
+                                                }
+                                            }
+                                            Text { text: img.file-name; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        }
+                                        VerticalLayout {
+                                            width: 85px; alignment: center;
+                                            Tag { label: img.ext-str != "" ? img.ext-str : "IMG"; tone: img.ext-str == "WEBP" ? "success" : "sky"; }
+                                        }
+                                        Text { width: 105px; text: img.size-str; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                                        Text { width: 105px; text: img.dimensions; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; }
+                                        VerticalLayout {
+                                            width: 130px; alignment: center;
+                                            Tag {
+                                                label: img.ext-str == "WEBP" ? "Đã WebP" : "Chưa convert";
+                                                tone: img.ext-str == "WEBP" ? "success" : "warn";
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            width: 145px; spacing: 6px; alignment: center;
+                                            if img.ext-str != "WEBP": VerticalLayout { alignment: center; Btn { label: "Convert"; small: true; variant: "primary"; clicked => { root.webp-convert-single(img.file-name); } } }
+                                            if img.has-backup: VerticalLayout { alignment: center; Btn { label: "Hoàn tác"; small: true; variant: "danger-ghost"; clicked => { root.webp-undo-single(img.file-name); } } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // SUB-TAB 5: TRIM IMAGES (matching #d_tab-trim in ui/pro/index.html)
+        if active-sub-tab == "trim": Card {
+            vertical-stretch: 1;
+            border-radius: 14px;
+            clip: true;
+            VerticalLayout {
+                padding: 16px; spacing: 12px;
+                // Header (.trim-header)
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 10px; background: Theme.primary-soft; border-width: 1px; border-color: Theme.primary;
+                                SvgIcon { source: @image-url("icons/sliders.svg"); size: 17px; icon-color: Theme.primary-text; }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center; spacing: 2px;
+                            Text { text: "Trim ảnh trong thư mục assets/images/images"; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: "Xóa pixel thừa theo màu góc trên-trái hoặc nền trong suốt, chỉ áp dụng ảnh đã chọn"; font-size: 11.5px; color: Theme.text-muted; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; spacing: 4px;
+                                    Text { text: "Đã chọn:"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: root.trim-selected-count + ""; font-size: 12px; font-weight: 700; color: Theme.primary-text; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; spacing: 4px;
+                                    Text { text: "Tổng:"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: root.trim-images.length + " ảnh"; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Toolbar (.trim-toolbar)
+                Rectangle {
+                    height: 46px; border-radius: 10px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 12px; padding-right: 12px; alignment: space-between; spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/check.svg"); label: "Chọn tất cả"; small: true; variant: "ghost"; clicked => { root.trim-toggle-all(); } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét lại"; small: true; variant: "ghost"; clicked => { root.trim-scan(); } } }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Text { text: "Tolerance: " + Math.round(root.trim-tolerance); font-size: 12px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                            VerticalLayout { alignment: center; Slider { width: 130px; minimum: 0; maximum: 80; value <=> root.trim-tolerance; } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/sliders.svg"); label: "Trim ảnh đã chọn"; small: true; variant: "primary"; clicked => { root.trim-run(); } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Hoàn tác tất cả"; small: true; variant: "danger-ghost"; clicked => { root.trim-undo(); } } }
+                        }
+                    }
+                }
+
+                // 4-Column Image Grid (.trim-grid)
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        if root.trim-images.length == 0: Rectangle {
+                            height: 100px;
+                            Text { text: "Không có ảnh nào trong assets/images/images."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        for row-idx in Math.ceil(root.trim-images.length / 4.0): HorizontalLayout {
+                            spacing: 12px;
+                            for col-idx in 4: Rectangle {
+                                min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                height: 184px;
+                                visible: (row-idx * 4 + col-idx) < root.trim-images.length;
+                                border-radius: 10px;
+                                background: ((row-idx * 4 + col-idx) < root.trim-images.length && root.trim-images[row-idx * 4 + col-idx].is-selected) ? Theme.primary-soft : Theme.surface-2;
+                                border-width: ((row-idx * 4 + col-idx) < root.trim-images.length && root.trim-images[row-idx * 4 + col-idx].is-selected) ? 1.5px : 1px;
+                                border-color: ((row-idx * 4 + col-idx) < root.trim-images.length && root.trim-images[row-idx * 4 + col-idx].is-selected) ? Theme.primary : Theme.border;
+                                clip: true;
+                                if (row-idx * 4 + col-idx) < root.trim-images.length: VerticalLayout {
+                                    padding: 8px; spacing: 6px;
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        Rectangle {
+                                            width: 18px; height: 18px; border-radius: 5px;
+                                            border-width: 1.5px;
+                                            border-color: root.trim-images[row-idx * 4 + col-idx].is-selected ? Theme.primary : Theme.border-strong;
+                                            background: root.trim-images[row-idx * 4 + col-idx].is-selected ? Theme.primary : Theme.surface;
+                                            if root.trim-images[row-idx * 4 + col-idx].is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 11px; icon-color: #FFFFFF; }
+                                        }
+                                        if root.trim-images[row-idx * 4 + col-idx].has-backup: Tag { label: "Có backup"; tone: "warn"; }
+                                    }
+                                    Rectangle {
+                                        height: 104px; border-radius: 7px; background: Theme.surface-3; clip: true;
+                                        if root.trim-images[row-idx * 4 + col-idx].has-thumb: Image {
+                                            source: root.trim-images[row-idx * 4 + col-idx].thumb-img;
+                                            width: 100%; height: 100%; image-fit: contain;
+                                        }
+                                        if !root.trim-images[row-idx * 4 + col-idx].has-thumb: SvgIcon {
+                                            source: @image-url("icons/image.svg"); size: 22px; icon-color: Theme.text-muted;
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 1px;
+                                        Text { text: root.trim-images[row-idx * 4 + col-idx].file-name; font-size: 11.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                        Text { text: root.trim-images[row-idx * 4 + col-idx].dimensions + " · " + root.trim-images[row-idx * 4 + col-idx].size-str; font-size: 10.5px; color: Theme.text-muted; overflow: elide; }
+                                    }
+                                }
+                                TouchArea {
+                                    enabled: (row-idx * 4 + col-idx) < root.trim-images.length;
+                                    mouse-cursor: pointer;
+                                    clicked => { root.trim-toggle-item(row-idx * 4 + col-idx); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // SUB-TAB 6: AUTO MEDIA (MAP ẢNH - matching #d_tab-auto-media)
+        if active-sub-tab == "auto-media": Card {
+            vertical-stretch: 1;
+            border-radius: 14px;
+            clip: true;
+            VerticalLayout {
+                padding: 16px; spacing: 12px;
+                // Header (.am-header)
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 10px; background: Theme.primary-soft; border-width: 1px; border-color: Theme.primary;
+                                SvgIcon { source: @image-url("icons/link.svg"); size: 17px; icon-color: Theme.primary-text; }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center; spacing: 2px;
+                            Text { text: "Tự động Map Ảnh"; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: "Quét & gán ảnh theo sub-type tự động"; font-size: 11.5px; color: Theme.text-muted; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; spacing: 6px;
+                                    VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.primary; } }
+                                    Text { text: "Đã chọn:"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: root.am-selected-count + ""; font-size: 12px; font-weight: 700; color: Theme.primary-text; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; spacing: 4px;
+                                    Text { text: "Tổng:"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: root.am-total-count + " ảnh"; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Type Tabs (.am-main-tabs)
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Btn { has-icon: true; icon: @image-url("icons/image.svg"); label: "Photo"; small: true; variant: "ghost"; active: am-main-key == "type-photo"; clicked => { root.am-scan("type-photo"); } }
+                    Btn { has-icon: true; icon: @image-url("icons/dashboard.svg"); label: "Static"; small: true; variant: "ghost"; active: am-main-key == "type-static"; clicked => { root.am-scan("type-static"); } }
+                    Btn { has-icon: true; icon: @image-url("icons/fileText.svg"); label: "News"; small: true; variant: "ghost"; active: am-main-key == "type-news"; clicked => { root.am-scan("type-news"); } }
+                    Btn { has-icon: true; icon: @image-url("icons/package.svg"); label: "Products"; small: true; variant: "ghost"; active: am-main-key == "type-products"; clicked => { root.am-scan("type-products"); } }
+                }
+
+                // Toolbar (.am-toolbar)
+                Rectangle {
+                    height: 44px; border-radius: 10px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 12px; padding-right: 12px; alignment: space-between; spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/check.svg"); label: "Chọn tất cả"; small: true; variant: "ghost"; clicked => { root.am-toggle-all(); } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét lại"; small: true; variant: "ghost"; clicked => { root.am-scan(root.am-main-key); } } }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/alert.svg"); size: 13px; icon-color: Theme.warn-text; } }
+                            Text { text: "File cũ sẽ bị xóa vật lý khi cập nhật"; font-size: 11.5px; font-weight: 600; color: Theme.warn-text; vertical-alignment: center; }
+                        }
+                    }
+                }
+
+                // Groups List (.am-groups)
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    clip: true;
+                    ScrollView {
+                        width: 100%; height: 100%;
+                        VerticalLayout {
+                            alignment: start;
+                            if root.am-groups.length == 0: Rectangle {
+                                height: 120px;
+                                Text { text: "Chọn tab loại ảnh để bắt đầu quét"; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            for g[idx] in root.am-groups: Rectangle {
+                                height: 62px;
+                                background: g.is-selected ? Theme.primary-soft : (amta.has-hover ? Theme.surface-2 : transparent);
+                                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                HorizontalLayout {
+                                    padding-left: 14px; padding-right: 14px; spacing: 12px; alignment: space-between;
+                                    HorizontalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 12px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 18px; height: 18px; border-radius: 5px;
+                                                border-width: 1.5px;
+                                                border-color: g.is-selected ? Theme.primary : Theme.border-strong;
+                                                background: g.is-selected ? Theme.primary : Theme.surface;
+                                                if g.is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 11px; icon-color: #FFFFFF; }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            alignment: center;
+                                            spacing: 2px;
+                                            Text { text: g.group-title + " (" + g.group-key + ")"; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                            Text { text: g.table-name + " · Tỉ lệ " + g.ratio-str + (g.files-preview != "" ? (" · " + g.files-preview) : ""); font-size: 11.5px; color: Theme.text-muted; overflow: elide; }
+                                        }
+                                    }
+                                    VerticalLayout { alignment: center; Tag { label: g.matched-count + " ảnh khớp"; tone: g.matched-count > 0 ? "success" : "muted"; } }
+                                }
+                                amta := TouchArea { mouse-cursor: pointer; clicked => { root.am-toggle-group(idx); } }
+                            }
+                        }
+                    }
+                }
+
+                // Footer (.am-footer)
+                HorizontalLayout {
+                    alignment: end;
+                    Btn { has-icon: true; icon: @image-url("icons/zap.svg"); label: "Cập nhật & Dọn rác"; variant: "primary"; clicked => { root.am-execute(); } }
+                }
+            }
+        }
+
+        // SUB-TAB 7: SEED DATA (DATA MẪU - matching #d_tab-seed in ui/pro/index.html)
+        if active-sub-tab == "seed": Card {
+            vertical-stretch: 1;
+            border-radius: 14px;
+            clip: true;
+            VerticalLayout {
+                padding: 16px; spacing: 12px;
+                // Header (.seed-header)
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 38px; height: 38px; border-radius: 10px; background: Theme.primary-soft; border-width: 1px; border-color: Theme.primary;
+                                SvgIcon { source: @image-url("icons/database.svg"); size: 17px; icon-color: Theme.primary-text; }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center; spacing: 2px;
+                            Text { text: "Tạo Dữ Liệu Mẫu"; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: "Sinh dữ liệu random từ ảnh đã chọn theo từng sub-type"; font-size: 11.5px; color: Theme.text-muted; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            spacing: 3px;
+                            Text { text: "Số bản ghi / sub-type"; font-size: 11px; color: Theme.text-muted; }
+                            CustomInput { width: 110px; small: true; mono: true; text <=> root.seed-record-count; }
+                        }
+                        VerticalLayout {
+                            spacing: 3px;
+                            Text { text: "Số danh mục / cấp"; font-size: 11px; color: Theme.text-muted; }
+                            CustomInput { width: 110px; small: true; mono: true; text <=> root.seed-cat-count; }
+                        }
+                        VerticalLayout {
+                            spacing: 3px;
+                            Text { text: "Thư mục ảnh"; font-size: 11px; color: Theme.text-muted; }
+                            CustomSelect {
+                                width: 225px;
+                                small: true;
+                                model: ["assets/images/images (dự án)", "Thư viện ảnh chung (Setting)"];
+                                current-value: root.seed-folder == "custom_pool" ? "Thư viện ảnh chung (Setting)" : "assets/images/images (dự án)";
+                                selected(f) => {
+                                    root.seed-folder = (f == "Thư viện ảnh chung (Setting)") ? "custom_pool" : "project_images";
+                                    root.seed-scan-folder(root.seed-folder, false);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Type Tabs (.am-main-tabs)
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Btn { has-icon: true; icon: @image-url("icons/image.svg"); label: "Photo"; small: true; variant: "ghost"; active: seed-main-key == "type-photo"; clicked => { root.seed-load-types("type-photo", false); } }
+                    Btn { has-icon: true; icon: @image-url("icons/dashboard.svg"); label: "Static"; small: true; variant: "ghost"; active: seed-main-key == "type-static"; clicked => { root.seed-load-types("type-static", false); } }
+                    Btn { has-icon: true; icon: @image-url("icons/fileText.svg"); label: "News"; small: true; variant: "ghost"; active: seed-main-key == "type-news"; clicked => { root.seed-load-types("type-news", false); } }
+                    Btn { has-icon: true; icon: @image-url("icons/package.svg"); label: "Products"; small: true; variant: "ghost"; active: seed-main-key == "type-products"; clicked => { root.seed-load-types("type-products", false); } }
+                }
+
+                // 2-column layout (.seed-layout)
+                HorizontalLayout {
+                    vertical-stretch: 1; spacing: 12px;
+                    // LEFT: sub-types
+                    Rectangle {
+                        width: 295px;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-2;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 10px; spacing: 8px;
+                            HorizontalLayout {
+                                alignment: space-between;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/list.svg"); size: 13.5px; icon-color: Theme.text-secondary; } }
+                                    Text { text: "Chọn Type cần tạo"; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                }
+                                Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét"; small: true; variant: "ghost"; clicked => { root.seed-load-types(root.seed-main-key, true); } }
+                            }
+                            ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    alignment: start;
+                                    spacing: 4px;
+                                    for st in root.seed-subtypes: Rectangle {
+                                        height: 54px;
+                                        border-radius: 8px;
+                                        background: root.seed-active-subtype == st.sub-key ? Theme.primary-soft : (sta.has-hover ? Theme.surface-3 : Theme.surface);
+                                        border-width: 1px;
+                                        border-color: root.seed-active-subtype == st.sub-key ? Theme.primary : Theme.border;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px; alignment: space-between;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                Text { text: st.sub-title; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                                Text { text: st.ratio-str + " · " + st.count-str + " bản ghi · " + st.table-name; font-size: 11px; color: Theme.text-muted; overflow: elide; }
+                                            }
+                                            VerticalLayout { alignment: center; Tag { label: st.selected-count > 0 ? (st.selected-count + " ảnh") : st.kind-str; tone: st.selected-count > 0 ? "success" : "muted"; } }
+                                        }
+                                        sta := TouchArea { mouse-cursor: pointer; clicked => { root.seed-select-subtype(st.sub-key); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // RIGHT: image grid (.seed-right)
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-2;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 10px; spacing: 8px;
+                            HorizontalLayout {
+                                alignment: space-between;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/image.svg"); size: 14px; icon-color: Theme.text-secondary; } }
+                                    Text { text: "Chọn ảnh (cho sub-type đang active)"; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Tag { label: "Tổng: " + root.seed-images.length + " ảnh"; tone: "sky"; }
+                                    }
+                                }
+                                Btn { has-icon: true; icon: @image-url("icons/search.svg"); label: "Quét"; small: true; variant: "ghost"; clicked => { root.seed-scan-folder(root.seed-folder, true); } }
+                            }
+                            ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    spacing: 10px;
+                                    alignment: start;
+                                    if root.seed-images.length == 0: Rectangle {
+                                        height: 110px;
+                                        Text { text: "Nhấn Quét để tải danh sách ảnh"; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                    }
+                                    for row-idx in Math.ceil(root.seed-images.length / 4.0): HorizontalLayout {
+                                        spacing: 10px;
+                                        for col-idx in 4: Rectangle {
+                                            min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
+                                            height: 148px;
+                                            visible: (row-idx * 4 + col-idx) < root.seed-images.length;
+                                            border-radius: 9px;
+                                            background: ((row-idx * 4 + col-idx) < root.seed-images.length && root.seed-images[row-idx * 4 + col-idx].is-selected) ? Theme.success-soft : Theme.surface;
+                                            border-width: ((row-idx * 4 + col-idx) < root.seed-images.length && root.seed-images[row-idx * 4 + col-idx].is-selected) ? 1.5px : 1px;
+                                            border-color: ((row-idx * 4 + col-idx) < root.seed-images.length && root.seed-images[row-idx * 4 + col-idx].is-selected) ? Theme.success : Theme.border;
+                                            clip: true;
+                                            if (row-idx * 4 + col-idx) < root.seed-images.length: VerticalLayout {
+                                                padding: 6px; spacing: 5px;
+                                                Rectangle {
+                                                    height: 92px; border-radius: 6px; background: Theme.surface-3; clip: true;
+                                                    if root.seed-images[row-idx * 4 + col-idx].has-thumb: Image {
+                                                        source: root.seed-images[row-idx * 4 + col-idx].thumb-img;
+                                                        width: 100%; height: 100%; image-fit: contain;
+                                                    }
+                                                    if !root.seed-images[row-idx * 4 + col-idx].has-thumb: SvgIcon {
+                                                        source: @image-url("icons/image.svg"); size: 20px; icon-color: Theme.text-muted;
+                                                    }
+                                                    Rectangle {
+                                                        x: 5px; y: 5px; width: 18px; height: 18px; border-radius: 5px;
+                                                        border-width: 1.5px;
+                                                        border-color: root.seed-images[row-idx * 4 + col-idx].is-selected ? Theme.success : Theme.border-strong;
+                                                        background: root.seed-images[row-idx * 4 + col-idx].is-selected ? Theme.success : Theme.surface;
+                                                        if root.seed-images[row-idx * 4 + col-idx].is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 11px; icon-color: #FFFFFF; }
+                                                    }
+                                                }
+                                                Text { text: root.seed-images[row-idx * 4 + col-idx].file-name; font-size: 11px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                                Text { text: root.seed-images[row-idx * 4 + col-idx].dimensions + " · " + root.seed-images[row-idx * 4 + col-idx].size-str; font-size: 10px; color: Theme.text-muted; overflow: elide; }
+                                            }
+                                            TouchArea {
+                                                enabled: (row-idx * 4 + col-idx) < root.seed-images.length;
+                                                mouse-cursor: pointer;
+                                                clicked => { root.seed-toggle-image(row-idx * 4 + col-idx); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Footer (.seed-footer)
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/info.svg"); size: 13px; icon-color: Theme.text-muted; } }
+                        Text { text: "Ảnh được copy vào thư mục public của dự án, DB được ghi bản ghi ngẫu nhiên"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Btn { has-icon: true; icon: @image-url("icons/sparkles.svg"); label: "Tạo bằng AI (Gemini)"; small: true; variant: "ghost"; clicked => { root.seed-open-ai-modal(); } }
+                        Btn { has-icon: true; icon: @image-url("icons/zap.svg"); label: "Tạo dữ liệu mẫu"; small: true; variant: "primary"; clicked => { root.seed-run(false); } }
+                    }
+                }
+            }
+        }
+
+        // SUB-TAB 8: FILE HOST (FILE MANAGER - matching #d_tab-filemanager)
+        if active-sub-tab == "filemanager": Card {
+            vertical-stretch: 1;
+            border-radius: 14px;
+            clip: true;
+            VerticalLayout {
+                padding: 16px; spacing: 12px;
+                // Header
+                HorizontalLayout {
+                    alignment: space-between;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout { alignment: center; Rectangle { width: 4px; height: 22px; border-radius: 2px; background: Theme.primary; } }
+                        VerticalLayout {
+                            alignment: center; spacing: 3px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "QUẢN LÝ FILE TRÊN HOSTING (FTP)"; font-size: 13px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                                // Demo / Production Switcher
+                                Rectangle {
+                                    height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                    HorizontalLayout {
+                                        padding: 2px; spacing: 2px;
+                                        Rectangle {
+                                            height: 24px; border-radius: 6px;
+                                            background: root.fm-env == "demo" ? Theme.primary : transparent;
+                                            HorizontalLayout {
+                                                padding-left: 10px; padding-right: 10px; spacing: 5px;
+                                                VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/globe.svg"); size: 12px; icon-color: root.fm-env == "demo" ? #FFFFFF : Theme.text-muted; } }
+                                                Text { text: "Demo"; font-size: 11.5px; font-weight: 700; color: root.fm-env == "demo" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                            }
+                                            TouchArea { mouse-cursor: pointer; clicked => { root.fm-set-env("demo"); } }
+                                        }
+                                        Rectangle {
+                                            height: 24px; border-radius: 6px;
+                                            background: root.fm-env == "prod" ? Theme.primary : transparent;
+                                            HorizontalLayout {
+                                                padding-left: 10px; padding-right: 10px; spacing: 5px;
+                                                VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/harddrive.svg"); size: 12px; icon-color: root.fm-env == "prod" ? #FFFFFF : Theme.text-muted; } }
+                                                Text { text: "Production"; font-size: 11.5px; font-weight: 700; color: root.fm-env == "prod" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                            }
+                                            TouchArea { mouse-cursor: pointer; clicked => { root.fm-set-env("prod"); } }
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                text: root.fm-env == "prod" ? "Duyệt, chỉnh sửa và quản lý file trực tiếp trên Server Production" : "Duyệt, chỉnh sửa và quản lý file trực tiếp trên Server Demo";
+                                font-size: 11.5px; color: Theme.text-muted;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/upload.svg"); label: "Tải lên"; small: true; variant: "primary"; clicked => { root.fm-upload-file(); } } }
+                        VerticalLayout { alignment: center; CustomInput { width: 130px; small: true; text <=> root.fm-new-dir-name; placeholder: "Thư mục mới..."; } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/folderPlus.svg"); label: "Tạo thư mục"; small: true; variant: "ghost"; clicked => { root.fm-create-dir(root.fm-new-dir-name); } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Xóa Cache View"; small: true; variant: "danger-ghost"; clicked => { root.fm-clear-compiled(); } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Làm mới"; small: true; variant: "ghost"; clicked => { root.fm-list(root.fm-current-path); } } }
+                    }
+                }
+
+                // Path Breadcrumb & Search Row
+                HorizontalLayout {
+                    spacing: 8px;
+                    IconBtn { size: 32px; icon: @image-url("icons/arrowUp.svg"); clicked => { root.fm-up(); } }
+                    CustomInput { horizontal-stretch: 1; small: true; mono: true; text <=> root.fm-current-path; accepted(p) => { root.fm-list(p); } }
+                    CustomSearchBox { width: 220px; small: true; query-text <=> root.fm-search-query; placeholder: "Tìm kiếm file..."; edited(q) => { root.fm-search(q); } }
+                }
+
+                // Split: File Table + Inline Editor
+                HorizontalLayout {
+                    vertical-stretch: 1; spacing: 12px;
+                    // Left: File Table
+                    Rectangle {
+                        horizontal-stretch: 1.35;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        clip: true;
+                        VerticalLayout {
+                            spacing: 0px;
+                            // Table Header
+                            Rectangle {
+                                height: 34px;
+                                background: Theme.surface-2;
+                                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 10px; spacing: 8px;
+                                    Text { horizontal-stretch: 1; text: "Tên File / Thư mục"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 85px; text: "Kích thước"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 125px; text: "Ngày sửa"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 68px; text: "Thao tác"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+                            }
+                            ScrollView {
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    alignment: start;
+                                    if root.fm-entries.length == 0: Rectangle {
+                                        height: 90px;
+                                        Text { text: "Thư mục trống hoặc chưa kết nối FTP."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                    }
+                                    for entry in root.fm-entries: Rectangle {
+                                        height: 38px;
+                                        background: fmta.has-hover ? Theme.surface-2 : transparent;
+                                        Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                        fmta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            double-clicked => {
+                                                if entry.is-dir {
+                                                    root.fm-list(entry.entry-path);
+                                                } else {
+                                                    root.fm-open-file(entry.entry-path);
+                                                }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 12px; padding-right: 10px; spacing: 8px;
+                                            HorizontalLayout {
+                                                horizontal-stretch: 1; spacing: 8px;
+                                                VerticalLayout { alignment: center; SvgIcon { source: entry.is-dir ? @image-url("icons/folder.svg") : @image-url("icons/fileText.svg"); size: 14px; icon-color: entry.is-dir ? Theme.tile-amber-fg : Theme.text-muted; } }
+                                                Text { horizontal-stretch: 1; text: entry.entry-name; font-size: 12.5px; font-weight: entry.is-dir ? 600 : 500; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                            }
+                                            Text { width: 85px; text: entry.is-dir ? "—" : entry.size-str; font-family: "Cascadia Code"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                            Text { width: 125px; text: entry.modified; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                            HorizontalLayout {
+                                                width: 68px; spacing: 4px; alignment: end;
+                                                if !entry.is-dir: VerticalLayout { alignment: center; IconBtn { size: 26px; icon: @image-url("icons/code.svg"); clicked => { root.fm-open-vscode(entry.entry-path); } } }
+                                                VerticalLayout { alignment: center; IconBtn { size: 26px; variant: "danger"; icon: @image-url("icons/trash.svg"); clicked => { root.fm-delete-file(entry.entry-path); } } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Right: Quick Code Editor
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-2;
+                        clip: true;
+                        VerticalLayout {
+                            padding: 10px; spacing: 8px;
+                            HorizontalLayout {
+                                alignment: space-between;
+                                Text { text: root.fm-editor-path == "" ? "Nhấp đúp file để xem/sửa nhanh" : root.fm-editor-path; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu lên Host"; small: true; variant: "primary"; is-enabled: root.fm-editor-path != ""; clicked => { root.fm-save-file(); } }
+                            }
+                            CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.fm-editor-content; font-size: 12px; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // SUB-TAB 9: SYNC CENTER & BACKUPS (matching #d_tab-synccenter & #d_tab-backups)
+        if active-sub-tab == "sync": Card {
+            vertical-stretch: 1;
+            border-radius: 14px;
+            clip: true;
+            VerticalLayout {
+                padding: 16px; spacing: 12px;
+
+                // VIEW A: SYNC CENTER (#d_tab-synccenter)
+                if !root.sync-show-backups: VerticalLayout {
+                    vertical-stretch: 1; spacing: 12px;
+                    // Header
+                    HorizontalLayout {
+                        alignment: space-between;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout { alignment: center; Rectangle { width: 4px; height: 22px; border-radius: 2px; background: Theme.primary; } }
+                            VerticalLayout {
+                                alignment: center; spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Text { text: "TRUNG TÂM ĐỒNG BỘ 2 CHIỀU (SYNC CENTER)"; font-size: 13px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                                    // Demo / Production Switcher
+                                    Rectangle {
+                                        height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                        HorizontalLayout {
+                                            padding: 2px; spacing: 2px;
+                                            Rectangle {
+                                                height: 24px; border-radius: 6px;
+                                                background: root.sync-env == "demo" ? Theme.primary : transparent;
+                                                HorizontalLayout {
+                                                    padding-left: 10px; padding-right: 10px; spacing: 5px;
+                                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/globe.svg"); size: 12px; icon-color: root.sync-env == "demo" ? #FFFFFF : Theme.text-muted; } }
+                                                    Text { text: "Demo"; font-size: 11.5px; font-weight: 700; color: root.sync-env == "demo" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                                }
+                                                TouchArea { mouse-cursor: pointer; clicked => { root.sync-set-env("demo"); } }
+                                            }
+                                            Rectangle {
+                                                height: 24px; border-radius: 6px;
+                                                background: root.sync-env == "prod" ? Theme.primary : transparent;
+                                                HorizontalLayout {
+                                                    padding-left: 10px; padding-right: 10px; spacing: 5px;
+                                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/harddrive.svg"); size: 12px; icon-color: root.sync-env == "prod" ? #FFFFFF : Theme.text-muted; } }
+                                                    Text { text: "Production"; font-size: 11.5px; font-weight: 700; color: root.sync-env == "prod" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                                }
+                                                TouchArea { mouse-cursor: pointer; clicked => { root.sync-set-env("prod"); } }
+                                            }
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.sync-env == "prod" ? "Tự động đối soát và đồng bộ mã nguồn giữa Local Workspace và Production Hosting" : "Tự động đối soát và đồng bộ mã nguồn giữa Local Workspace và Demo Hosting";
+                                    font-size: 11.5px; color: Theme.text-muted;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    height: 32px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px; spacing: 7px;
+                                        VerticalLayout { alignment: center; SwitchSmall { checked <=> root.sync-clear-data; } }
+                                        Text { text: "Đồng bộ ClearData"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/shield.svg"); label: "Lịch sử Backup"; small: true; variant: "ghost"; clicked => { root.sync-show-backups = true; root.backup-load(); } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Xoá Cache Compiled"; small: true; variant: "danger-ghost"; clicked => { root.fm-clear-compiled(); } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét & So sánh"; small: true; variant: "primary"; clicked => { root.sync-compare(); } } }
+                        }
+                    }
+
+                    // Action bar when diffs exist
+                    if root.sync-diff-entries.length > 0: Rectangle {
+                        height: 44px; border-radius: 10px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; alignment: space-between;
+                            Text { text: "Phát hiện " + root.sync-diff-entries.length + " file thay đổi giữa Local và Hosting"; font-size: 12px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/upload.svg"); label: "Đồng bộ File"; small: true; variant: "primary"; clicked => { root.sync-execute-files(); } } }
+                                VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/database.svg"); label: "Đồng bộ DB"; small: true; variant: "ghost"; clicked => { root.sync-execute-db(); } } }
+                            }
+                        }
+                    }
+
+                    // Content area
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-2;
+                        clip: true;
+
+                        if root.sync-diff-entries.length == 0: VerticalLayout {
+                            alignment: center; spacing: 10px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 52px; height: 52px; border-radius: 26px; background: Theme.surface-3;
+                                    SvgIcon { source: @image-url("icons/refresh.svg"); size: 22px; icon-color: Theme.text-muted; }
+                                }
+                            }
+                            Text { text: "Sẵn sàng đối soát mã nguồn"; font-size: 14.5px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center; }
+                            Text { text: "Nhấn \"Quét & So sánh\" để kiểm tra các file đã được AI hoặc thành viên khác chỉnh sửa."; font-size: 12px; color: Theme.text-muted; horizontal-alignment: center; }
+                        }
+
+                        if root.sync-diff-entries.length > 0: ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                alignment: start;
+                                for df in root.sync-diff-entries: Rectangle {
+                                    height: 36px;
+                                    background: dfta.has-hover ? Theme.surface-3 : transparent;
+                                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                    dfta := TouchArea { }
+                                    HorizontalLayout {
+                                        padding-left: 12px; padding-right: 12px; alignment: space-between;
+                                        Text { text: df.entry-path; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        VerticalLayout { alignment: center; Tag { label: df.sync-badge; tone: "warn"; } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // VIEW B: BACKUP & RESTORE HISTORY (#d_tab-backups)
+                if root.sync-show-backups: VerticalLayout {
+                    vertical-stretch: 1; spacing: 12px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        spacing: 12px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout { alignment: center; Rectangle { width: 4px; height: 22px; border-radius: 2px; background: Theme.primary; } }
+                            VerticalLayout {
+                                alignment: center; spacing: 2px;
+                                Text { text: "LỊCH SỬ SAO LƯU & KHÔI PHỤC (BACKUP SNAPSHOTS)"; font-size: 13px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; }
+                                Text { text: "Tự động lưu trữ bản gốc trước mọi thao tác ghi đè — Khôi phục 1-click độc lập theo môi trường Demo hoặc Production"; font-size: 11.5px; color: Theme.text-muted; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/arrow-left.svg"); label: "Quay lại Sync Center"; small: true; variant: "ghost"; clicked => { root.sync-show-backups = false; } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Tải lại"; small: true; variant: "ghost"; clicked => { root.backup-load(); } } }
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.surface-2;
+                        clip: true;
+                        ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                alignment: start;
+                                if root.backup-items.length == 0: Rectangle {
+                                    height: 90px;
+                                    Text { text: "Chưa có bản sao lưu nào."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                for bk in root.backup-items: Rectangle {
+                                    height: 50px;
+                                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                    HorizontalLayout {
+                                        padding-left: 12px; padding-right: 12px; alignment: space-between;
+                                        VerticalLayout {
+                                            alignment: center; spacing: 2px;
+                                            Text { text: bk.backup-id + " · " + bk.source-kind; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; }
+                                            Text { text: bk.created-at + " · " + bk.files-count-str; font-size: 11px; color: Theme.text-muted; }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            VerticalLayout { alignment: center; Btn { label: "Xem"; small: true; variant: "ghost"; clicked => { root.backup-view(bk.backup-id); } } }
+                                            VerticalLayout { alignment: center; Btn { label: "Khôi phục"; small: true; variant: "primary"; clicked => { root.backup-restore(bk.backup-id); } } }
+                                            VerticalLayout { alignment: center; IconBtn { size: 28px; variant: "danger"; icon: @image-url("icons/trash.svg"); clicked => { root.backup-delete(bk.backup-id); } } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.backup-preview-content != "": CustomTextArea { height: 160px; mono: true; read-only: true; text: root.backup-preview-content; font-size: 11.5px; }
+                }
+            }
+        }
+        }
+    }
+}

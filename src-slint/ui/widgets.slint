@@ -1,0 +1,801 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export component SvgIcon inherits Image {
+    in property <length> size: 15px;
+    in property <color> icon-color: Theme.text-secondary;
+    width: size;
+    height: size;
+    image-fit: contain;
+    colorize: icon-color;
+}
+
+export component Tile inherits Rectangle {
+    in property <string> tone: "indigo"; // indigo | violet | amber | green | rose | sky | slate
+    in property <image> icon;
+    in property <bool> small: false;
+
+    width: small ? 32px : 38px;
+    height: small ? 32px : 38px;
+    border-radius: small ? 9px : 10px;
+    border-width: 1px;
+    border-color:
+        tone == "violet" ? Theme.tile-violet-bd :
+        tone == "amber" ? Theme.tile-amber-bd :
+        tone == "green" ? Theme.tile-green-bd :
+        tone == "rose" ? Theme.tile-rose-bd :
+        tone == "sky" ? Theme.tile-sky-bd :
+        tone == "slate" ? Theme.tile-slate-bd :
+        Theme.tile-indigo-bd;
+    background:
+        tone == "violet" ? Theme.tile-violet-bg :
+        tone == "amber" ? Theme.tile-amber-bg :
+        tone == "green" ? Theme.tile-green-bg :
+        tone == "rose" ? Theme.tile-rose-bg :
+        tone == "sky" ? Theme.tile-sky-bg :
+        tone == "slate" ? Theme.tile-slate-bg :
+        Theme.tile-indigo-bg;
+
+    SvgIcon {
+        source: root.icon;
+        size: root.small ? 15px : 18px;
+        icon-color:
+            root.tone == "violet" ? Theme.tile-violet-fg :
+            root.tone == "amber" ? Theme.tile-amber-fg :
+            root.tone == "green" ? Theme.tile-green-fg :
+            root.tone == "rose" ? Theme.tile-rose-fg :
+            root.tone == "sky" ? Theme.tile-sky-fg :
+            root.tone == "slate" ? Theme.tile-slate-fg :
+            Theme.tile-indigo-fg;
+    }
+}
+
+export component Btn inherits Rectangle {
+    in property <string> label;
+    in property <string> variant: "default"; // "default" | "primary" | "ghost" | "success" | "danger" | "danger-ghost" | "outline"
+    in property <bool> small: false;
+    in property <bool> is-enabled: true;
+    in property <bool> active: false;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    callback clicked();
+
+    height: small ? 30px : 32px;
+    border-radius: 8px;
+    opacity: is-enabled ? 1.0 : 0.5;
+    border-width: (variant == "primary" || variant == "success") ? 0px : 1px;
+    border-color:
+        active ? Theme.primary :
+        (variant == "danger" || variant == "danger-ghost") ? (ta.has-hover ? transparent : Theme.border) :
+        variant == "ghost" ? (ta.has-hover ? Theme.border-strong : Theme.border) :
+        (ta.has-hover ? Theme.text-muted : Theme.border-strong);
+    background:
+        !is-enabled ? Theme.surface-3 :
+        variant == "primary" ? Theme.primary-grad :
+        variant == "success" ? (ta.has-hover ? Theme.success.brighter(0.08) : Theme.success) :
+        (variant == "danger" || variant == "danger-ghost") ? (ta.has-hover ? Theme.danger-soft : transparent) :
+        active ? Theme.primary-soft :
+        variant == "ghost" ? (ta.has-hover ? Theme.surface-3 : transparent) :
+        (ta.has-hover ? Theme.surface-2 : Theme.surface);
+    drop-shadow-blur: (variant == "primary" || variant == "success") ? 10px : (variant == "ghost" || variant == "danger-ghost" ? 0px : 2px);
+    drop-shadow-offset-y: (variant == "primary" || variant == "success") ? 3px : 1px;
+    drop-shadow-color:
+        variant == "primary" ? #6366F155 :
+        variant == "success" ? #10B98155 :
+        (variant == "ghost" || variant == "danger-ghost" ? transparent : Theme.shadow-sm);
+
+    HorizontalLayout {
+        padding-left: small ? 11px : 13px;
+        padding-right: small ? 11px : 13px;
+        spacing: 7px;
+        alignment: center;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: root.icon;
+                size: small ? 13px : 14px;
+                icon-color:
+                    (root.variant == "primary" || root.variant == "success") ? #FFFFFF :
+                    (root.variant == "danger" || root.variant == "danger-ghost") ? Theme.danger-text :
+                    root.active ? Theme.primary-text :
+                    Theme.text-primary;
+            }
+        }
+        Text {
+            text: label;
+            font-size: small ? 12px : 12.5px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            color:
+                (variant == "primary" || variant == "success") ? #FFFFFF :
+                (variant == "danger" || variant == "danger-ghost") ? Theme.danger-text :
+                active ? Theme.primary-text :
+                Theme.text-primary;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: root.is-enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconBtn inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 30px;
+    in property <length> icon-size: 14px;
+    in property <string> variant: "default"; // "default" | "ghost" | "on" | "warn" | "danger" | "primary" | "window" | "window-close"
+    in property <bool> is-enabled: true;
+    in property <bool> active: false;
+    callback clicked();
+
+    width: variant == "window" || variant == "window-close" ? 34px : size;
+    height: size;
+    border-radius: (variant == "window" || variant == "window-close") ? 7px : 8px;
+    opacity: is-enabled ? 1.0 : 0.45;
+    border-width: (variant == "ghost" || variant == "on" || variant == "warn" || variant == "primary" || variant == "window" || variant == "window-close" || (variant == "danger" && (ta.has-hover || active))) ? 0px : 1px;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+    background:
+        variant == "window-close" ? (ta.has-hover ? #E81123 : transparent) :
+        variant == "window" ? (ta.has-hover ? Theme.surface-3 : transparent) :
+        variant == "on" ? Theme.success-soft :
+        variant == "warn" ? Theme.warn-soft :
+        variant == "primary" ? Theme.primary-soft :
+        variant == "danger" ? ((ta.has-hover || active) ? Theme.danger-soft : Theme.surface) :
+        variant == "ghost" ? (ta.has-hover ? Theme.surface-3 : transparent) :
+        active ? Theme.primary-soft :
+        (ta.has-hover ? Theme.surface-3 : Theme.surface);
+
+    SvgIcon {
+        source: root.icon;
+        size: root.icon-size;
+        icon-color:
+            root.variant == "window-close" ? (ta.has-hover ? #FFFFFF : Theme.text-secondary) :
+            root.variant == "on" ? Theme.success-text :
+            root.variant == "warn" ? Theme.warn-text :
+            root.variant == "primary" || root.active ? Theme.primary-text :
+            root.variant == "danger" ? Theme.danger-text :
+            (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+    }
+
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: root.is-enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SwitchToggle inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> is-enabled: true;
+    callback toggled(bool);
+
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: checked ? Theme.success : Theme.surface-3;
+    border-width: checked ? 0px : 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-blur: checked ? 10px : 0px;
+    drop-shadow-color: checked ? #10B98166 : transparent;
+    animate background { duration: 180ms; }
+
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #FFFFFF;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000059;
+        y: 3px;
+        x: checked ? 21px : 3px;
+        animate x { duration: 180ms; easing: ease-out; }
+    }
+
+    TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component SwitchSmall inherits Rectangle {
+    in-out property <bool> checked: false;
+    in property <bool> is-enabled: true;
+    callback toggled(bool);
+
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: checked ? Theme.primary : Theme.surface-3;
+    border-width: checked ? 0px : 1px;
+    border-color: Theme.border-strong;
+    animate background { duration: 160ms; }
+
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #FFFFFF;
+        drop-shadow-blur: 2px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #0000004D;
+        y: 3px;
+        x: checked ? 19px : 3px;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+
+    TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component CustomInput inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "";
+    in property <InputType> input-type: InputType.text;
+    in property <bool> read-only: false;
+    in property <bool> small: false;
+    in property <bool> mono: false;
+    callback edited(string);
+    callback accepted(string);
+
+    height: small ? 30px : 34px;
+    border-radius: 8px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.primary : Theme.border-strong;
+    drop-shadow-blur: ti.has-focus ? 6px : 0px;
+    drop-shadow-color: ti.has-focus ? Theme.primary-ring : transparent;
+
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        Z := Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if root.text == "" && root.placeholder != "": Text {
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                font-size: small ? 12px : 12.5px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            ti := TextInput {
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
+                text <=> root.text;
+                input-type: root.input-type;
+                read-only: root.read-only;
+                font-size: small ? 12px : 12.5px;
+                font-family: root.mono ? "Cascadia Code" : "";
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+            }
+        }
+    }
+}
+
+export component CustomSearchBox inherits Rectangle {
+    in-out property <string> query-text;
+    in property <string> placeholder: "Tìm kiếm...";
+    in property <bool> small: false;
+    callback edited(string);
+
+    height: small ? 32px : 38px;
+    border-radius: small ? 8px : 10px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.primary : Theme.border;
+    drop-shadow-blur: ti.has-focus ? 6px : 3px;
+    drop-shadow-offset-y: ti.has-focus ? 0px : 1px;
+    drop-shadow-color: ti.has-focus ? Theme.primary-ring : Theme.shadow-sm;
+
+    HorizontalLayout {
+        padding-left: small ? 10px : 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: @image-url("icons/search.svg");
+                size: small ? 14px : 15px;
+                icon-color: ti.has-focus ? Theme.primary : Theme.text-muted;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if root.query-text == "": Text {
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
+                text: root.placeholder;
+                font-size: small ? 12.5px : 13px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            ti := TextInput {
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
+                text <=> root.query-text;
+                font-size: small ? 12.5px : 13px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                single-line: true;
+                edited => { root.edited(self.text); }
+            }
+        }
+    }
+}
+
+export component SearchInput inherits CustomSearchBox {}
+
+export component CustomSelect inherits Rectangle {
+    in property <[string]> model: [];
+    in-out property <string> current-value: "";
+    in-out property <int> current-index: -1;
+    in property <bool> small: false;
+    in property <string> placeholder: "Chọn...";
+    callback selected(string);
+
+    height: small ? 30px : 34px;
+    border-radius: 8px;
+    background: ta.has-hover ? Theme.surface-2 : Theme.surface;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.text-muted : Theme.border-strong;
+
+    HorizontalLayout {
+        padding-left: small ? 9px : 11px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.current-value != "" ? root.current-value : root.placeholder;
+            font-size: small ? 12px : 12.5px;
+            color: root.current-value != "" ? Theme.text-primary : Theme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: @image-url("icons/chevron-down.svg");
+                size: 13px;
+                icon-color: Theme.text-muted;
+            }
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if (root.model.length > 0) {
+                popup.show();
+            }
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: Math.max(root.width, 160px);
+        height: Math.min(Math.max(root.model.length, 1) * 30px + 10px, 240px);
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            border-radius: 10px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow-lg;
+
+            ScrollView {
+                width: 100%;
+                height: 100%;
+                VerticalLayout {
+                    padding: 4px;
+                    spacing: 2px;
+                    for item[idx] in root.model: Rectangle {
+                        height: 28px;
+                        border-radius: 6px;
+                        background: item == root.current-value ? Theme.primary-soft :
+                                    (opt-ta.has-hover ? Theme.surface-3 : transparent);
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 6px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: item;
+                                font-size: 12px;
+                                font-weight: item == root.current-value ? 700 : 500;
+                                color: item == root.current-value ? Theme.primary-text : Theme.text-primary;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if item == root.current-value: VerticalLayout {
+                                alignment: center;
+                                SvgIcon {
+                                    source: @image-url("icons/check.svg");
+                                    size: 12px;
+                                    icon-color: Theme.primary-text;
+                                }
+                            }
+                        }
+                        opt-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.current-value = item;
+                                root.current-index = idx;
+                                root.selected(item);
+                                popup.close();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CustomTextArea inherits Rectangle {
+    in-out property <string> text;
+    in property <bool> read-only: false;
+    in property <bool> mono: false;
+    in property <bool> console-style: false;
+    in property <length> font-size: 12px;
+    callback edited(string);
+
+    border-radius: 10px;
+    background: console-style ? Theme.console-bg : Theme.surface-2;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.primary : Theme.border;
+
+    sv := ScrollView {
+        width: 100%;
+        height: 100%;
+        VerticalLayout {
+            padding: 12px;
+            ti := TextInput {
+                width: Math.max(root.width - 32px, 80px);
+                text <=> root.text;
+                read-only: root.read-only;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: root.font-size;
+                font-family: (root.mono || root.console-style) ? "Cascadia Code" : "";
+                color: root.console-style ? #6EE7B7 : Theme.text-primary;
+                edited => { root.edited(self.text); }
+            }
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 14px;
+    drop-shadow-blur: 4px;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-color: Theme.shadow-sm;
+}
+
+export component Pill inherits Rectangle {
+    in property <string> label;
+    in property <string> tone: "muted"; // "muted" | "success" | "danger" | "warn" | "primary"
+
+    height: 22px;
+    border-radius: 11px;
+    background: tone == "success" ? Theme.success-soft :
+                tone == "danger" ? Theme.danger-soft :
+                tone == "warn" ? Theme.warn-soft :
+                tone == "primary" ? Theme.primary-soft :
+                Theme.surface-3;
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 6px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: tone == "success" ? Theme.success :
+                            tone == "danger" ? Theme.danger :
+                            tone == "warn" ? Theme.warn :
+                            tone == "primary" ? Theme.primary :
+                            Theme.text-muted;
+            }
+        }
+        Text {
+            text: label;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            color: tone == "success" ? Theme.success-text :
+                   tone == "danger" ? Theme.danger-text :
+                   tone == "warn" ? Theme.warn-text :
+                   tone == "primary" ? Theme.primary-text :
+                   Theme.text-secondary;
+        }
+    }
+}
+
+export component Tag inherits Rectangle {
+    in property <string> label;
+    in property <string> tone: "muted"; // "muted" | "success" | "warn" | "primary" | "danger"
+
+    height: 19px;
+    border-radius: 9.5px;
+    background: tone == "success" ? Theme.success-soft :
+                tone == "danger" ? Theme.danger-soft :
+                tone == "warn" ? Theme.warn-soft :
+                tone == "primary" ? Theme.primary-soft :
+                Theme.surface-3;
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        alignment: center;
+        Text {
+            text: label;
+            font-size: 10.5px;
+            font-weight: 600;
+            vertical-alignment: center;
+            color: tone == "success" ? Theme.success-text :
+                   tone == "danger" ? Theme.danger-text :
+                   tone == "warn" ? Theme.warn-text :
+                   tone == "primary" ? Theme.primary-text :
+                   Theme.text-secondary;
+        }
+    }
+}
+
+export component SegBar inherits Rectangle {
+    in property <bool> small: false;
+    border-radius: 10px;
+    background: Theme.surface-3;
+    border-width: 1px;
+    border-color: Theme.border;
+    height: small ? 36px : 38px;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        @children
+    }
+}
+
+export component SegBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> small: false;
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    height: small ? 28px : 30px;
+    border-radius: 7px;
+    background: active ? Theme.surface : transparent;
+    border-width: active ? 1px : 0px;
+    border-color: Theme.border;
+    drop-shadow-blur: active ? 3px : 0px;
+    drop-shadow-offset-y: active ? 1px : 0px;
+    drop-shadow-color: active ? Theme.shadow-sm : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: center;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: root.icon;
+                size: 13px;
+                icon-color: root.active ? Theme.text-primary : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+            }
+        }
+        Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.active ? Theme.text-primary : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> desc: "";
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    border-radius: 10px;
+    background: Theme.surface-2;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
+
+    HorizontalLayout {
+        padding-top: 10px;
+        padding-bottom: 10px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        alignment: space-between;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: 12.5px;
+                font-weight: 600;
+                color: Theme.text-primary;
+                wrap: word-wrap;
+            }
+            if root.desc != "": Text {
+                text: root.desc;
+                font-size: 11px;
+                color: Theme.text-muted;
+                wrap: word-wrap;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            SwitchSmall {
+                checked <=> root.checked;
+                toggled(v) => { root.toggled(v); }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+export component ProgressBarCustom inherits Rectangle {
+    in property <float> value: 0.0; // 0..100
+    in property <brush> fill-brush: @linear-gradient(90deg, #00D2D3 0%, #10B981 100%);
+
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.surface-3;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: parent.height;
+        width: parent.width * Math.clamp(value / 100.0, 0.0, 1.0);
+        border-radius: 3px;
+        background: fill-brush;
+        animate width { duration: 200ms; }
+    }
+}
+
+export component SectionHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+
+    alignment: space-between;
+    spacing: 16px;
+    padding-bottom: 4px;
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 3px;
+        Text {
+            text: title;
+            font-size: 20px;
+            font-weight: 700;
+            color: Theme.text-primary;
+        }
+        if subtitle != "": Text {
+            text: subtitle;
+            font-size: 12.5px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        @children
+    }
+}
+
+export component ToastPopup inherits Rectangle {
+    in property <string> message;
+    in property <string> kind: "info"; // "info" | "success" | "error" | "warn"
+    in property <bool> shown: false;
+
+    visible: shown && message != "";
+    width: 340px;
+    height: Math.max(44px, self.preferred-height);
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    background: Theme.surface;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 10px;
+    drop-shadow-color: Theme.shadow-lg;
+
+    HorizontalLayout {
+        padding-top: 11px;
+        padding-bottom: 11px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: kind == "success" ? @image-url("icons/checkCircle.svg") :
+                        kind == "error" ? @image-url("icons/xCircle.svg") :
+                        kind == "warn" ? @image-url("icons/alertTriangle.svg") :
+                        @image-url("icons/info.svg");
+                size: 16px;
+                icon-color: kind == "success" ? Theme.success-text :
+                            kind == "error" ? Theme.danger-text :
+                            kind == "warn" ? Theme.warn-text :
+                            Theme.primary-text;
+            }
+        }
+
+        Text {
+            text: message;
+            font-size: 12.5px;
+            font-weight: 500;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+        }
+    }
+}
