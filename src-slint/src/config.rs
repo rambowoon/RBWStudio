@@ -1,8 +1,10 @@
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -421,18 +423,239 @@ pub fn get_sites_root_dir() -> PathBuf {
     www
 }
 
+/// Parse các định dạng thư mục tháng phổ biến thành `(year, month)`.
+/// `year == 0` khi thư mục tháng không chứa năm (vd: `thang12`).
+pub fn parse_month_folder(rel: &str) -> Option<(u32, u32)> {
+    static RE_YYYY_SEP_MM: OnceLock<Regex> = OnceLock::new();
+    static RE_THANG_SEP_YYYY: OnceLock<Regex> = OnceLock::new();
+    static RE_MM_SEP_YYYY: OnceLock<Regex> = OnceLock::new();
+    static RE_YYYY_THANG_MM: OnceLock<Regex> = OnceLock::new();
+    static RE_YYYY_YYT_MM: OnceLock<Regex> = OnceLock::new();
+    static RE_YYYY_SLASH_MM: OnceLock<Regex> = OnceLock::new();
+    static RE_THANG_ONLY: OnceLock<Regex> = OnceLock::new();
+    static RE_YYT_MM: OnceLock<Regex> = OnceLock::new();
+
+    let clean = rel.replace('\\', "/");
+    let clean = clean.trim().trim_matches('/');
+    if clean.is_empty() {
+        return None;
+    }
+
+    if let Some(c) = RE_YYYY_SEP_MM
+        .get_or_init(|| Regex::new(r"^(20\d{2})[_\-](\d{1,2})$").unwrap())
+        .captures(clean)
+    {
+        let y: u32 = c[1].parse().ok()?;
+        let m: u32 = c[2].parse().ok()?;
+        if (1..=12).contains(&m) {
+            return Some((y, m));
+        }
+    }
+
+    if let Some(c) = RE_THANG_SEP_YYYY
+        .get_or_init(|| Regex::new(r"(?i)^(?:thang|t)[_\-]?(\d{1,2})[_\-](20\d{2})$").unwrap())
+        .captures(clean)
+    {
+        let m: u32 = c[1].parse().ok()?;
+        let y: u32 = c[2].parse().ok()?;
+        if (1..=12).contains(&m) {
+            return Some((y, m));
+        }
+    }
+
+    if let Some(c) = RE_MM_SEP_YYYY
+        .get_or_init(|| Regex::new(r"^(\d{1,2})[_\-](20\d{2})$").unwrap())
+        .captures(clean)
+    {
+        let m: u32 = c[1].parse().ok()?;
+        let y: u32 = c[2].parse().ok()?;
+        if (1..=12).contains(&m) {
+            return Some((y, m));
+        }
+    }
+
+    if let Some(c) = RE_YYYY_THANG_MM
+        .get_or_init(|| Regex::new(r"(?i)^(20\d{2})/(?:thang|t)[_\-]?(\d{1,2})$").unwrap())
+        .captures(clean)
+    {
+        let y: u32 = c[1].parse().ok()?;
+        let m: u32 = c[2].parse().ok()?;
+        if (1..=12).contains(&m) {
+            return Some((y, m));
+        }
+    }
+
+    if let Some(c) = RE_YYYY_YYT_MM
+        .get_or_init(|| Regex::new(r"(?i)^(20\d{2})/(\d{2})t(\d{1,2})$").unwrap())
+        .captures(clean)
+    {
+        let y: u32 = c[1].parse().ok()?;
+        let m: u32 = c[3].parse().ok()?;
+        if (1..=12).contains(&m) {
+            return Some((y, m));
+        }
+    }
+
+    if let Some(c) = RE_YYYY_SLASH_MM
+        .get_or_init(|| Regex::new(r"^(20\d{2})/(\d{1,2})$").unwrap())
+        .captures(clean)
+    {
+        let y: u32 = c[1].parse().ok()?;
+        let m: u32 = c[2].parse().ok()?;
+        if (1..=12).contains(&m) {
+            return Some((y, m));
+        }
+    }
+
+    if let Some(c) = RE_THANG_ONLY
+        .get_or_init(|| Regex::new(r"(?i)^thang[_\-]?(\d{1,2})$").unwrap())
+        .captures(clean)
+    {
+        let m: u32 = c[1].parse().ok()?;
+        if (1..=12).contains(&m) {
+            return Some((0, m));
+        }
+    }
+
+    if let Some(c) = RE_YYT_MM
+        .get_or_init(|| Regex::new(r"(?i)^(\d{2})t(\d{1,2})$").unwrap())
+        .captures(clean)
+    {
+        let yy: u32 = c[1].parse().ok()?;
+        let m: u32 = c[2].parse().ok()?;
+        if (1..=12).contains(&m) {
+            return Some((2000 + yy, m));
+        }
+    }
+
+    None
+}
+
+/// Khớp một đường dẫn tương đối theo mẫu custom chứa `{YYYY}`, `{YY}`, `{MM}`, `{M}`.
+pub fn match_custom_month_folder_pattern(rel: &str, custom_pattern: &str) -> Option<(u32, u32)> {
+    let clean = rel.replace('\\', "/");
+    let clean = clean.trim().trim_matches('/');
+    let pat = custom_pattern.replace('\\', "/");
+    let pat = pat.trim().trim_matches('/');
+    if clean.is_empty() || pat.is_empty() || (!pat.contains("{MM}") && !pat.contains("{M}")) {
+        return None;
+    }
+
+    let mut regex_str = String::from("(?i)^");
+    let mut rest = pat;
+    let mut has_yyyy = false;
+    let mut has_yy = false;
+    let mut has_mm = false;
+    let mut has_m = false;
+
+    while !rest.is_empty() {
+        let next_tok = ["{YYYY}", "{YY}", "{MM}", "{M}"]
+            .iter()
+            .filter_map(|tok| rest.find(tok).map(|idx| (idx, *tok)))
+            .min_by_key(|(idx, _)| *idx);
+
+        match next_tok {
+            Some((idx, tok)) => {
+                if idx > 0 {
+                    regex_str.push_str(&regex::escape(&rest[..idx]));
+                }
+                match tok {
+                    "{YYYY}" => {
+                        if !has_yyyy {
+                            regex_str.push_str(r"(?P<yyyy>20\d{2})");
+                            has_yyyy = true;
+                        } else {
+                            regex_str.push_str(r"20\d{2}");
+                        }
+                    }
+                    "{YY}" => {
+                        if !has_yy {
+                            regex_str.push_str(r"(?P<yy>\d{2})");
+                            has_yy = true;
+                        } else {
+                            regex_str.push_str(r"\d{2}");
+                        }
+                    }
+                    "{MM}" => {
+                        if !has_mm {
+                            regex_str.push_str(r"(?P<mm>\d{2})");
+                            has_mm = true;
+                        } else {
+                            regex_str.push_str(r"\d{2}");
+                        }
+                    }
+                    "{M}" => {
+                        if !has_m {
+                            regex_str.push_str(r"(?P<m>\d{1,2})");
+                            has_m = true;
+                        } else {
+                            regex_str.push_str(r"\d{1,2}");
+                        }
+                    }
+                    _ => {}
+                }
+                rest = &rest[idx + tok.len()..];
+            }
+            None => {
+                regex_str.push_str(&regex::escape(rest));
+                break;
+            }
+        }
+    }
+    regex_str.push('$');
+
+    let re = Regex::new(&regex_str).ok()?;
+    let caps = re.captures(clean)?;
+    let month: u32 = caps
+        .name("mm")
+        .or_else(|| caps.name("m"))
+        .and_then(|m| m.as_str().parse().ok())?;
+    if !(1..=12).contains(&month) {
+        return None;
+    }
+    let year: u32 = if let Some(y) = caps.name("yyyy").and_then(|m| m.as_str().parse::<u32>().ok()) {
+        y
+    } else if let Some(yy) = caps.name("yy").and_then(|m| m.as_str().parse::<u32>().ok()) {
+        2000 + yy
+    } else {
+        0
+    };
+    Some((year, month))
+}
+
+/// Đọc pattern thư mục tháng custom trong cấu hình chung `pro_settings` (nếu đang chọn `custom`).
+pub fn get_configured_custom_month_pattern() -> Option<String> {
+    let settings = crate::db::get_json_setting("pro_settings")?;
+    let fmt = settings
+        .get("month_folder_format")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if fmt.eq_ignore_ascii_case("custom") {
+        let pat = settings
+            .get("month_folder_custom_pattern")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        if !pat.is_empty() {
+            return Some(pat.to_string());
+        }
+    }
+    None
+}
+
+pub fn parse_month_folder_with_config(rel: &str) -> Option<(u32, u32)> {
+    if let Some(parsed) = parse_month_folder(rel) {
+        return Some(parsed);
+    }
+    if let Some(custom_pat) = get_configured_custom_month_pattern() {
+        return match_custom_month_folder_pattern(rel, &custom_pat);
+    }
+    None
+}
+
 pub fn is_month_or_cat_folder(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    if lower.len() == 7 && lower.chars().nth(4) == Some('_') {
-        let (y, m) = lower.split_at(4);
-        let m_num = &m[1..];
-        return y.chars().all(|c| c.is_ascii_digit()) && m_num.chars().all(|c| c.is_ascii_digit());
-    }
-    if lower.starts_with("thang") {
-        let rest = &lower[5..];
-        return !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit());
-    }
-    false
+    parse_month_folder_with_config(name).is_some()
 }
 
 pub fn get_www_base_dir() -> PathBuf {
@@ -560,6 +783,26 @@ pub fn resolve_site_dir(site_name: &str) -> Option<PathBuf> {
                     let candidate = sub_dir.join(clean);
                     if candidate.is_dir() {
                         return Some(candidate);
+                    }
+                } else if folder_name.len() == 4
+                    && folder_name.starts_with("20")
+                    && folder_name.chars().all(|c| c.is_ascii_digit())
+                {
+                    if let Ok(sub_entries) = fs::read_dir(&sub_dir) {
+                        for sub in sub_entries.flatten() {
+                            let m_path = sub.path();
+                            if !m_path.is_dir() {
+                                continue;
+                            }
+                            let sub_name = sub.file_name().to_string_lossy().to_string();
+                            let rel = format!("{}/{}", folder_name, sub_name);
+                            if parse_month_folder_with_config(&rel).is_some() {
+                                let candidate = m_path.join(clean);
+                                if candidate.is_dir() {
+                                    return Some(candidate);
+                                }
+                            }
+                        }
                     }
                 }
             }

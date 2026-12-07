@@ -1494,10 +1494,20 @@ fn ftp_delete_recursive_with_progress(
     if is_protected_remote_path(&norm) {
         return Err(format!("Từ chối xóa thư mục hệ thống: {}", norm));
     }
+    let is_not_found = |e: &str| {
+        let l = e.to_lowercase();
+        l.contains("550")
+            && (l.contains("no such file")
+                || l.contains("not found")
+                || l.contains("cannot find")
+                || l.contains("does not exist"))
+    };
     if !is_dir {
-        stream
-            .rm(&norm)
-            .map_err(|e| format!("Không thể xóa file {}: {}", norm, e))?;
+        match stream.rm(&norm) {
+            Ok(()) => {}
+            Err(e) if is_not_found(&e.to_string()) => {}
+            Err(e) => return Err(format!("Không thể xóa file {}: {}", norm, e)),
+        }
         *removed_count += 1;
         on_progress(
             *removed_count,
@@ -1506,9 +1516,12 @@ fn ftp_delete_recursive_with_progress(
         return Ok(());
     }
 
-    stream
-        .cwd(&norm)
-        .map_err(|e| format!("Không mở được thư mục {}: {}", norm, e))?;
+    if let Err(e) = stream.cwd(&norm) {
+        if is_not_found(&e.to_string()) {
+            return Ok(());
+        }
+        return Err(format!("Không mở được thư mục {}: {}", norm, e));
+    }
     let lines = match stream.mlsd(None) {
         Ok(l) => (l, true),
         Err(_) => (
@@ -1533,9 +1546,11 @@ fn ftp_delete_recursive_with_progress(
             if cancel_flag.map(|f| f.load(Ordering::SeqCst)).unwrap_or(false) {
                 return Err("CANCELLED".to_string());
             }
-            stream
-                .rm(&ch.path)
-                .map_err(|e| format!("Không thể xóa file {}: {}", ch.path, e))?;
+            match stream.rm(&ch.path) {
+                Ok(()) => {}
+                Err(e) if is_not_found(&e.to_string()) => {}
+                Err(e) => return Err(format!("Không thể xóa file {}: {}", ch.path, e)),
+            }
             *removed_count += 1;
             on_progress(
                 *removed_count,
@@ -1548,9 +1563,11 @@ fn ftp_delete_recursive_with_progress(
     }
     let (parent, _) = remote_parent_and_name(&norm);
     let _ = stream.cwd(&parent);
-    stream
-        .rmdir(&norm)
-        .map_err(|e| format!("Không thể xóa thư mục {}: {}", norm, e))?;
+    match stream.rmdir(&norm) {
+        Ok(()) => {}
+        Err(e) if is_not_found(&e.to_string()) => {}
+        Err(e) => return Err(format!("Không thể xóa thư mục {}: {}", norm, e)),
+    }
     *removed_count += 1;
     on_progress(
         *removed_count,
@@ -5704,10 +5721,11 @@ pub fn fz_download_full_project_zip(
             trimmed.to_string()
         }
     };
+    let ts = rbw_pro_backend::now_unix();
     let local_zip_name = if clean_mode {
-        format!("{}_{}.zip", folder_display_name, rbw_pro_backend::now_unix())
+        format!("{}_empty_{}.zip", folder_display_name, ts)
     } else {
-        format!("{}.zip", folder_display_name)
+        format!("{}_full_{}.zip", folder_display_name, ts)
     };
     let proj_slug: String = folder_display_name
         .chars()
@@ -5918,7 +5936,7 @@ pub fn fz_download_full_project_zip(
             .map(|s| s.to_string())
             .unwrap_or_else(|| {
                 if clean_mode {
-                    format!("{}_{}.zip", proj_slug, rbw_pro_backend::now_unix())
+                    format!("{}_empty_{}.zip", proj_slug, rbw_pro_backend::now_unix())
                 } else {
                     format!("{}_full_{}.zip", proj_slug, rbw_pro_backend::now_unix())
                 }

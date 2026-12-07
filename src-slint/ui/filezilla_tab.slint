@@ -1,71 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { FzFileRow, FzQueueItemRow } from "types.slint";
+import { FzFileRow, FzHistoryRow, FzQueueItemRow } from "types.slint";
 import { Btn, CustomInput, CustomSelect, CustomTextArea, IconBtn, SvgIcon } from "widgets.slint";
-
-component CheckboxChip inherits Rectangle {
-    in-out property <bool> checked: false;
-    in property <string> label: "";
-    in property <image> icon;
-    in property <bool> has-icon: false;
-    in property <color> icon-color: Theme.primary-text;
-    callback toggled(bool);
-
-    height: 30px;
-    border-radius: 7px;
-    border-width: 1px;
-    border-color: ta.has-hover ? Theme.border-strong : Theme.border;
-    background: ta.has-hover ? Theme.surface-2 : Theme.surface;
-
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 10px;
-        spacing: 6px;
-        alignment: center;
-
-        VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 14px;
-                height: 14px;
-                border-radius: 4px;
-                border-width: 1px;
-                border-color: root.checked ? Theme.primary : Theme.border-strong;
-                background: root.checked ? Theme.primary : Theme.surface;
-                if root.checked: SvgIcon {
-                    source: @image-url("icons/check.svg");
-                    size: 10px;
-                    icon-color: #FFFFFF;
-                }
-            }
-        }
-
-        if root.has-icon: VerticalLayout {
-            alignment: center;
-            SvgIcon {
-                source: root.icon;
-                size: 13px;
-                icon-color: root.icon-color;
-            }
-        }
-
-        Text {
-            text: root.label;
-            font-size: 11.5px;
-            font-weight: 600;
-            color: Theme.text-primary;
-            vertical-alignment: center;
-        }
-    }
-
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
-        }
-    }
-}
 
 component MiniChip inherits Rectangle {
     in property <string> label: "";
@@ -163,7 +99,49 @@ component QueueTabChip inherits Rectangle {
     }
 }
 
-export component FilezillaTab inherits VerticalLayout {
+component CtxMenuItem inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> danger: false;
+    in property <bool> is-enabled: true;
+    callback clicked();
+
+    height: 28px;
+    border-radius: 5px;
+    opacity: is-enabled ? 1.0 : 0.45;
+    background: (is-enabled && ta.has-hover) ? (danger ? Theme.danger-soft : Theme.primary-soft) : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.label;
+            font-size: 11.5px;
+            font-weight: 500;
+            color: danger ? Theme.danger-text : (ta.has-hover && is-enabled ? Theme.primary-text : Theme.text-primary);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    ta := TouchArea {
+        enabled: root.is-enabled;
+        mouse-cursor: root.is-enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CtxSep inherits Rectangle {
+    height: 5px;
+    Rectangle {
+        y: 2px;
+        x: 6px;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+export component FilezillaTab inherits Rectangle {
     in property <[string]> preset-labels: [];
     in-out property <int> selected-preset-index: -1;
     in-out property <string> host: "";
@@ -175,11 +153,13 @@ export component FilezillaTab inherits VerticalLayout {
     in property <string> conn-badge: "Chưa kết nối";
 
     in property <[string]> local-roots: [];
+    in property <[string]> local-crumbs: [];
     in-out property <string> local-path: "";
     in property <[FzFileRow]> local-entries: [];
     in-out property <string> local-filter: "";
     in property <int> local-selected-count: 0;
 
+    in property <[string]> remote-crumbs: [];
     in-out property <string> remote-path: "/";
     in property <[FzFileRow]> remote-entries: [];
     in-out property <string> remote-filter: "";
@@ -188,11 +168,14 @@ export component FilezillaTab inherits VerticalLayout {
     in-out property <bool> auto-zip: true;
     in-out property <bool> auto-save-ext: false;
     in-out property <string> conflict-policy: "overwrite";
+    in-out property <float> split-ratio: 0.5;
+    in-out property <length> queue-height: 195px;
 
     in property <string> active-watch-id: "";
     in property <string> active-watch-file: "";
 
     in property <[FzQueueItemRow]> queue-items: [];
+    in property <[FzHistoryRow]> history-items: [];
     in property <string> queue-summary: "Đang chạy: 0 · Chờ: 0 · Xong: 0";
     in-out property <string> queue-active-tab: "active";
     in-out property <bool> queue-collapsed: false;
@@ -212,8 +195,11 @@ export component FilezillaTab inherits VerticalLayout {
     callback disconnect-server();
     callback diagnose-server();
     callback download-full-zip();
+    callback download-clean-zip();
+    callback open-fz-settings();
 
     callback local-root-selected(string);
+    callback local-crumb-clicked(int);
     callback local-navigate(string);
     callback local-filter-changed(string);
     callback local-up();
@@ -221,12 +207,18 @@ export component FilezillaTab inherits VerticalLayout {
     callback local-mkdir(string);
     callback local-new-file(string);
     callback local-rename(string);
+    callback local-move(string);
     callback local-delete();
     callback local-open-explorer();
+    callback local-open-explorer-path(string);
+    callback local-open-editor(string);
+    callback local-read-text(string);
     callback toggle-local-select(int);
+    callback select-local-single(int);
     callback upload-selected();
 
     callback remote-navigate(string);
+    callback remote-crumb-clicked(int);
     callback remote-home();
     callback remote-filter-changed(string);
     callback remote-up();
@@ -234,21 +226,31 @@ export component FilezillaTab inherits VerticalLayout {
     callback remote-mkdir(string);
     callback remote-new-file(string);
     callback remote-rename(string);
+    callback remote-move(string);
     callback remote-delete();
     callback remote-chmod(string);
     callback remote-open-editor(string);
     callback remote-read-text(string);
     callback remote-extract-zip(string);
     callback toggle-remote-select(int);
+    callback select-remote-single(int);
     callback download-selected();
     callback save-inline-text();
+    callback copy-text(string);
 
     callback confirm-upload-edited();
     callback stop-edit-watch();
 
     callback cancel-queue();
+    callback cancel-queue-job(int);
     callback retry-failed();
+    callback retry-queue-job(int);
+    callback open-queue-local(string);
     callback clear-finished();
+    callback undo-history(int);
+    callback clear-history();
+    callback drag-started(string, int);
+    callback drag-drop-execute(string, string);
 
     in-out property <string> action-input-text: "";
     in-out property <bool> show-pass: false;
@@ -258,8 +260,75 @@ export component FilezillaTab inherits VerticalLayout {
     in-out property <string> remote-prompt-mode: "";  // "" | "mkdir" | "newfile" | "rename" | "chmod"
     in-out property <string> remote-prompt-text: "";
 
-    padding: 12px;
-    spacing: 10px;
+    // Floating Right-Click Context Menu state
+    in-out property <bool> ctx-open: false;
+    in-out property <string> ctx-pane: ""; // "local" | "remote" | "remote-bg"
+    in-out property <length> ctx-x: 0px;
+    in-out property <length> ctx-y: 0px;
+    in-out property <bool> ctx-is-dir: false;
+    in-out property <bool> ctx-is-zip: false;
+    in-out property <string> ctx-entry-path: "";
+    in-out property <string> ctx-entry-name: "";
+
+    // Pointer Drag & Drop state (cross-pane Upload/Download & same-pane Move)
+    in-out property <bool> fz-dragging: false;
+    in-out property <string> fz-drag-pane: "";
+    in-out property <string> fz-drag-label: "";
+    in-out property <string> fz-drag-src-path: "";
+    in-out property <length> fz-drag-x: 0px;
+    in-out property <length> fz-drag-y: 0px;
+    private property <bool> fz-did-drag: false;
+    private property <bool> fz-ctrl-down: false;
+    private property <string> fz-hover-pane: "";
+    private property <int> fz-hover-row: -2;     // -1: ".." parent row, >=0: folder row, -2: pane body
+    private property <string> fz-hover-dir: "";  // "__PARENT__" | target folder path | ""
+    private property <string> fz-hover-name: "";
+    private property <string> fz-active-pane: "local";
+    private property <string> fz-spring-target: "";
+    private property <int> fz-spring-ticks: 0;
+
+    fz-focus := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(ev) => {
+            if (ev.text == Key.Delete) {
+                if (root.fz-active-pane == "remote" && root.is-connected && root.remote-selected-count > 0) {
+                    root.remote-delete();
+                    return accept;
+                } else if (root.fz-active-pane == "local" && root.local-selected-count > 0) {
+                    root.local-delete();
+                    return accept;
+                }
+            }
+            if (ev.text == Key.F2) {
+                if (root.fz-active-pane == "remote" && root.is-connected && root.remote-selected-count == 1) {
+                    root.remote-prompt-mode = "rename";
+                    root.remote-prompt-text = "";
+                    return accept;
+                } else if (root.fz-active-pane == "local" && root.local-selected-count == 1) {
+                    root.local-prompt-mode = "rename";
+                    root.local-prompt-text = "";
+                    return accept;
+                }
+            }
+            if (ev.text == Key.Escape) {
+                root.ctx-open = false;
+                root.local-prompt-mode = "";
+                root.remote-prompt-mode = "";
+                root.fz-dragging = false;
+                root.fz-spring-ticks = 0;
+                root.fz-spring-target = "";
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+        padding: 12px;
+        spacing: 10px;
 
     // 1. TOP TOOLBAR (.fz-toolbar)
     Rectangle {
@@ -334,24 +403,17 @@ export component FilezillaTab inherits VerticalLayout {
                 }
             }
 
-            // Kết nối / Ngắt
+            // Kết nối / Ngắt kết nối (1 nút chuyển trạng thái)
             VerticalLayout {
                 alignment: center;
                 Btn {
                     small: true;
-                    label: "Kết nối";
-                    variant: "primary";
-                    is-enabled: !root.is-connected;
-                    clicked => { root.connect-server(); }
-                }
-            }
-            if root.is-connected: VerticalLayout {
-                alignment: center;
-                Btn {
-                    small: true;
-                    label: "Ngắt";
-                    variant: "danger-ghost";
-                    clicked => { root.disconnect-server(); }
+                    label: root.is-connected ? "Ngắt kết nối" : "Kết nối";
+                    variant: root.is-connected ? "danger" : "primary";
+                    clicked => {
+                        if (root.is-connected) { root.disconnect-server(); }
+                        else { root.connect-server(); }
+                    }
                 }
             }
 
@@ -398,6 +460,7 @@ export component FilezillaTab inherits VerticalLayout {
                 alignment: center;
                 IconBtn {
                     size: 30px;
+                    tooltip: "Nhập thông số FTP thủ công";
                     icon: @image-url("icons/sliders.svg");
                     active: root.show-quick-connect;
                     clicked => { root.show-quick-connect = !root.show-quick-connect; }
@@ -407,45 +470,15 @@ export component FilezillaTab inherits VerticalLayout {
             // Spacer
             Rectangle { horizontal-stretch: 1; }
 
-            // Auto-Zip
+            // Settings modal button (Auto-Zip, Auto-Save, Conflict policy)
             VerticalLayout {
                 alignment: center;
-                CheckboxChip {
-                    checked <=> root.auto-zip;
-                    label: "Auto-Zip";
-                    icon: @image-url("icons/zap.svg");
-                    has-icon: true;
-                    icon-color: #D97706;
-                }
-            }
-
-            // Auto-Lưu Host
-            VerticalLayout {
-                alignment: center;
-                CheckboxChip {
-                    checked <=> root.auto-save-ext;
-                    label: "Auto-Lưu Host";
-                }
-            }
-
-            // Trùng file
-            Text {
-                text: "Trùng file";
-                font-size: 11.5px;
-                color: Theme.text-muted;
-                vertical-alignment: center;
-            }
-            VerticalLayout {
-                alignment: center;
-                CustomSelect {
-                    width: 132px;
+                Btn {
                     small: true;
-                    model: ["Ghi đè", "Mới hơn mới đè", "Bỏ qua file trùng"];
-                    current-index: root.conflict-policy == "newer" ? 1 : (root.conflict-policy == "skip" ? 2 : 0);
-                    current-value: root.conflict-policy == "newer" ? "Mới hơn mới đè" : (root.conflict-policy == "skip" ? "Bỏ qua file trùng" : "Ghi đè");
-                    selected(_) => {
-                        root.conflict-policy = self.current-index == 1 ? "newer" : (self.current-index == 2 ? "skip" : "overwrite");
-                    }
+                    has-icon: true;
+                    icon: @image-url("icons/settings.svg");
+                    label: "Cài đặt";
+                    clicked => { root.open-fz-settings(); }
                 }
             }
         }
@@ -564,7 +597,7 @@ export component FilezillaTab inherits VerticalLayout {
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                Btn { small: true; label: "Lưu lên Host"; variant: "primary"; clicked => { root.save-inline-text(); } }
+                Btn { small: true; label: "Lưu thay đổi"; variant: "primary"; clicked => { root.save-inline-text(); } }
                 Btn { small: true; label: "Đóng"; variant: "ghost"; clicked => { root.text-editor-open = false; } }
             }
             CustomTextArea {
@@ -582,12 +615,13 @@ export component FilezillaTab inherits VerticalLayout {
         spacing: 0px;
 
         // ==== LEFT PANE: MÁY TÍNH (LOCAL) ====
-        Rectangle {
-            horizontal-stretch: 1;
+        lpane := Rectangle {
+            horizontal-stretch: root.split-ratio;
+            min-width: 240px;
             border-radius: 10px;
             background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border;
+            border-width: (root.fz-dragging && root.fz-hover-pane == "local" && (root.fz-drag-pane == "remote" || root.fz-hover-dir != "")) ? 1.5px : 1px;
+            border-color: (root.fz-dragging && root.fz-hover-pane == "local" && (root.fz-drag-pane == "remote" || root.fz-hover-dir != "")) ? Theme.primary : Theme.border;
             clip: true;
 
             VerticalLayout {
@@ -595,7 +629,7 @@ export component FilezillaTab inherits VerticalLayout {
 
                 // Header bar
                 Rectangle {
-                    height: 34px;
+                    height: 36px;
                     background: Theme.surface-2;
                     HorizontalLayout {
                         padding-left: 10px;
@@ -622,13 +656,6 @@ export component FilezillaTab inherits VerticalLayout {
                                 MiniChip {
                                     label: r;
                                     clicked => { root.local-root-selected(r); }
-                                }
-                            }
-                            VerticalLayout {
-                                alignment: center;
-                                MiniChip {
-                                    label: "Explorer";
-                                    clicked => { root.local-open-explorer(); }
                                 }
                             }
                         }
@@ -733,7 +760,8 @@ export component FilezillaTab inherits VerticalLayout {
                         spacing: 6px;
                         Text {
                             text: root.local-prompt-mode == "mkdir" ? "Tên thư mục mới:" :
-                                  root.local-prompt-mode == "newfile" ? "Tên tệp mới:" : "Đổi tên thành:";
+                                  root.local-prompt-mode == "newfile" ? "Tên tệp mới:" :
+                                  root.local-prompt-mode == "move" ? "Di chuyển tới thư mục:" : "Đổi tên thành:";
                             font-size: 11px;
                             font-weight: 700;
                             color: Theme.primary-text;
@@ -745,10 +773,11 @@ export component FilezillaTab inherits VerticalLayout {
                             CustomInput {
                                 small: true;
                                 text <=> root.local-prompt-text;
-                                placeholder: "Nhập tên...";
+                                placeholder: root.local-prompt-mode == "move" ? "VD: D:\\RBWStudio\\www\\..." : "Nhập tên...";
                                 accepted(t) => {
                                     if (root.local-prompt-mode == "mkdir") { root.local-mkdir(t); }
                                     else if (root.local-prompt-mode == "newfile") { root.local-new-file(t); }
+                                    else if (root.local-prompt-mode == "move") { root.local-move(t); }
                                     else if (root.local-prompt-mode == "rename") { root.local-rename(t); }
                                     root.local-prompt-mode = "";
                                 }
@@ -763,6 +792,7 @@ export component FilezillaTab inherits VerticalLayout {
                                 clicked => {
                                     if (root.local-prompt-mode == "mkdir") { root.local-mkdir(root.local-prompt-text); }
                                     else if (root.local-prompt-mode == "newfile") { root.local-new-file(root.local-prompt-text); }
+                                    else if (root.local-prompt-mode == "move") { root.local-move(root.local-prompt-text); }
                                     else if (root.local-prompt-mode == "rename") { root.local-rename(root.local-prompt-text); }
                                     root.local-prompt-mode = "";
                                 }
@@ -780,22 +810,50 @@ export component FilezillaTab inherits VerticalLayout {
                     Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
                 }
 
-                // Breadcrumb + selection action bar
+                // Clickable Breadcrumb + selection action bar
                 Rectangle {
-                    height: 28px;
+                    height: 30px;
                     background: Theme.surface;
                     HorizontalLayout {
-                        padding-left: 10px;
+                        padding-left: 8px;
                         padding-right: 8px;
-                        spacing: 6px;
-                        Text {
+                        spacing: 4px;
+                        ScrollView {
                             horizontal-stretch: 1;
-                            text: root.local-path;
-                            font-size: 11px;
-                            font-family: "Cascadia Code";
-                            color: Theme.text-muted;
-                            vertical-alignment: center;
-                            overflow: elide;
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            HorizontalLayout {
+                                spacing: 2px;
+                                alignment: start;
+                                for seg[cidx] in root.local-crumbs: HorizontalLayout {
+                                    spacing: 2px;
+                                    if cidx > 0: VerticalLayout {
+                                        alignment: center;
+                                        height: 28px;
+                                        Text { text: "/"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        height: 28px;
+                                        Rectangle {
+                                            height: 22px; border-radius: 5px;
+                                            background: lcta.has-hover ? Theme.surface-3 : transparent;
+                                            HorizontalLayout {
+                                                padding-left: 5px; padding-right: 5px;
+                                                Text {
+                                                    text: seg;
+                                                    font-size: 11px;
+                                                    font-family: "Cascadia Code";
+                                                    font-weight: cidx == root.local-crumbs.length - 1 ? 700 : 500;
+                                                    color: lcta.has-hover || cidx == root.local-crumbs.length - 1 ? Theme.text-primary : Theme.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            lcta := TouchArea { mouse-cursor: pointer; clicked => { root.local-crumb-clicked(cidx); } }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         if root.local-selected-count > 0: HorizontalLayout {
                             spacing: 4px;
@@ -806,6 +864,16 @@ export component FilezillaTab inherits VerticalLayout {
                                     clicked => {
                                         root.local-prompt-mode = "rename";
                                         root.local-prompt-text = "";
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                MiniChip {
+                                    label: "Di chuyển";
+                                    clicked => {
+                                        root.local-prompt-mode = "move";
+                                        root.local-prompt-text = root.local-path;
                                     }
                                 }
                             }
@@ -829,13 +897,21 @@ export component FilezillaTab inherits VerticalLayout {
                         padding-left: 10px;
                         padding-right: 12px;
                         spacing: 8px;
-                        Text {
+                        HorizontalLayout {
                             horizontal-stretch: 1;
-                            text: "TÊN ▾";
-                            font-size: 10px;
-                            font-weight: 700;
-                            color: Theme.text-muted;
-                            vertical-alignment: center;
+                            spacing: 4px;
+                            alignment: start;
+                            Text {
+                                text: "TÊN";
+                                font-size: 10px;
+                                font-weight: 700;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                SvgIcon { source: @image-url("icons/chevron-down.svg"); size: 10px; icon-color: Theme.text-muted; }
+                            }
                         }
                         Text {
                             width: 72px;
@@ -860,27 +936,30 @@ export component FilezillaTab inherits VerticalLayout {
                 }
 
                 // Scrollable local list
-                ScrollView {
+                lscroll-box := Rectangle {
                     vertical-stretch: 1;
+                    lscroll := ScrollView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        width: 100%; height: 100%;
                     VerticalLayout {
                         spacing: 0px;
                         alignment: start;
 
-                        // Parent directory row (↩ .. Thư mục cha)
+                        // Parent directory row (.. Thư mục cha)
                         Rectangle {
                             height: 30px;
-                            background: lparent-ta.has-hover ? Theme.surface-2 : transparent;
+                            background: (root.fz-dragging && root.fz-hover-pane == "local" && root.fz-hover-row == -1) ? Theme.primary-soft : (lparent-ta.has-hover ? Theme.surface-2 : transparent);
+                            border-width: (root.fz-dragging && root.fz-hover-pane == "local" && root.fz-hover-row == -1) ? 1px : 0px;
+                            border-color: Theme.primary;
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 12px;
                                 spacing: 8px;
-                                Text {
+                                VerticalLayout {
                                     width: 18px;
-                                    text: "↩";
-                                    font-size: 12px;
-                                    color: Theme.text-muted;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
+                                    alignment: center;
+                                    SvgIcon { source: @image-url("icons/arrow-left.svg"); size: 12px; icon-color: Theme.text-muted; }
                                 }
                                 Text {
                                     text: "..";
@@ -914,7 +993,11 @@ export component FilezillaTab inherits VerticalLayout {
 
                         for entry[idx] in root.local-entries: Rectangle {
                             height: 30px;
-                            background: entry.is-selected ? Theme.primary-soft : (lrow-ta.has-hover ? Theme.surface-2 : transparent);
+                            background: (root.fz-dragging && root.fz-hover-pane == "local" && root.fz-hover-row == idx) ? Theme.primary-soft :
+                                        entry.is-selected ? Theme.primary-soft :
+                                        (lrow-ta.has-hover ? Theme.surface-2 : transparent);
+                            border-width: (root.fz-dragging && root.fz-hover-pane == "local" && root.fz-hover-row == idx) ? 1px : 0px;
+                            border-color: Theme.primary;
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 12px;
@@ -957,17 +1040,83 @@ export component FilezillaTab inherits VerticalLayout {
                             }
                             lrow-ta := TouchArea {
                                 mouse-cursor: pointer;
-                                clicked => { root.toggle-local-select(idx); }
+                                clicked => {
+                                    if (root.fz-did-drag) {
+                                        root.fz-did-drag = false;
+                                    } else if (root.fz-ctrl-down) {
+                                        root.toggle-local-select(idx);
+                                    } else {
+                                        root.select-local-single(idx);
+                                    }
+                                }
                                 double-clicked => {
                                     if (entry.is-dir) {
                                         root.local-navigate(entry.entry-path);
                                     } else {
-                                        root.remote-read-text(entry.entry-path);
+                                        root.local-open-editor(entry.entry-path);
+                                    }
+                                }
+                                moved => {
+                                    if (self.pressed && (Math.abs(self.mouse-x - self.pressed-x) > 6px || Math.abs(self.mouse-y - self.pressed-y) > 6px)) {
+                                        if (!root.fz-dragging) {
+                                            root.fz-did-drag = true;
+                                            root.drag-started("local", idx);
+                                            root.fz-drag-pane = "local";
+                                            root.fz-drag-src-path = entry.entry-path;
+                                            root.fz-drag-label = root.local-selected-count > 1 ? (root.local-selected-count + " mục") : entry.entry-name;
+                                            root.fz-dragging = true;
+                                        }
+                                        root.fz-drag-x = self.absolute-position.x + self.mouse-x - root.absolute-position.x;
+                                        root.fz-drag-y = self.absolute-position.y + self.mouse-y - root.absolute-position.y;
+                                        root.update-drag-hover();
+                                    }
+                                }
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down) {
+                                        root.fz-active-pane = "local";
+                                        fz-focus.focus();
+                                    }
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                        root.fz-did-drag = false;
+                                        root.fz-ctrl-down = ev.modifiers.control;
+                                    }
+                                    if (ev.kind == PointerEventKind.up && root.fz-dragging) {
+                                        root.drag-drop-execute(root.fz-hover-pane, root.fz-hover-dir);
+                                        root.fz-dragging = false;
+                                        root.fz-hover-pane = "";
+                                        root.fz-hover-row = -2;
+                                        root.fz-hover-dir = "";
+                                        root.fz-hover-name = "";
+                                    }
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                        if (!entry.is-selected) {
+                                            root.select-local-single(idx);
+                                        }
+                                        root.ctx-pane = "local";
+                                        root.ctx-entry-path = entry.entry-path;
+                                        root.ctx-entry-name = entry.entry-name;
+                                        root.ctx-is-dir = entry.is-dir;
+                                        root.ctx-is-zip = entry.is-zip;
+                                        root.ctx-x = max(8px, min(self.absolute-position.x + self.mouse-x - root.absolute-position.x, root.width - 238px));
+                                        root.ctx-y = max(8px, min(self.absolute-position.y + self.mouse-y - root.absolute-position.y, root.height - 340px));
+                                        root.ctx-open = true;
                                     }
                                 }
                             }
                         }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            min-height: 48px;
+                            TouchArea {
+                                clicked => {
+                                    root.fz-active-pane = "local";
+                                    fz-focus.focus();
+                                    root.select-local-single(-1);
+                                }
+                            }
+                        }
                     }
+                }
                 }
 
                 // Local footer
@@ -1015,7 +1164,19 @@ export component FilezillaTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 alignment: center;
-                Rectangle { width: 1px; height: 28px; background: Theme.border; }
+                Rectangle {
+                    width: 8px; height: 42px; border-radius: 4px;
+                    background: vsplit-ta.has-hover ? Theme.primary-soft : transparent;
+                    Rectangle { x: 3px; width: 2px; height: 28px; y: 7px; border-radius: 1px; background: vsplit-ta.has-hover ? Theme.primary : Theme.border-strong; }
+                    vsplit-ta := TouchArea {
+                        mouse-cursor: col-resize;
+                        moved => {
+                            if (self.pressed) {
+                                root.split-ratio = Math.clamp(root.split-ratio + (self.mouse-x - self.pressed-x) / Math.max(root.width, 600px), 0.25, 0.75);
+                            }
+                        }
+                    }
+                }
             }
             HorizontalLayout {
                 alignment: center;
@@ -1031,12 +1192,13 @@ export component FilezillaTab inherits VerticalLayout {
         }
 
         // ==== RIGHT PANE: MÁY CHỦ (REMOTE HOST) ====
-        Rectangle {
-            horizontal-stretch: 1;
+        rpane := Rectangle {
+            horizontal-stretch: 1.0 - root.split-ratio;
+            min-width: 240px;
             border-radius: 10px;
             background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border;
+            border-width: (root.fz-dragging && root.fz-hover-pane == "remote" && (root.fz-drag-pane == "local" || root.fz-hover-dir != "")) ? 1.5px : 1px;
+            border-color: (root.fz-dragging && root.fz-hover-pane == "remote" && (root.fz-drag-pane == "local" || root.fz-hover-dir != "")) ? Theme.primary : Theme.border;
             clip: true;
 
             VerticalLayout {
@@ -1197,6 +1359,7 @@ export component FilezillaTab inherits VerticalLayout {
                         Text {
                             text: root.remote-prompt-mode == "mkdir" ? "Tên thư mục mới:" :
                                   root.remote-prompt-mode == "newfile" ? "Tên tệp mới:" :
+                                  root.remote-prompt-mode == "move" ? "Di chuyển tới thư mục:" :
                                   root.remote-prompt-mode == "chmod" ? "Quyền (VD 755 / 644):" : "Đổi tên thành:";
                             font-size: 11px;
                             font-weight: 700;
@@ -1209,11 +1372,13 @@ export component FilezillaTab inherits VerticalLayout {
                             CustomInput {
                                 small: true;
                                 text <=> root.remote-prompt-text;
-                                placeholder: root.remote-prompt-mode == "chmod" ? "755" : "Nhập tên...";
+                                placeholder: root.remote-prompt-mode == "chmod" ? "755" :
+                                             root.remote-prompt-mode == "move" ? "VD: /domains/.../public_html/..." : "Nhập tên...";
                                 accepted(t) => {
                                     if (root.remote-prompt-mode == "mkdir") { root.remote-mkdir(t); }
                                     else if (root.remote-prompt-mode == "newfile") { root.remote-new-file(t); }
                                     else if (root.remote-prompt-mode == "chmod") { root.remote-chmod(t); }
+                                    else if (root.remote-prompt-mode == "move") { root.remote-move(t); }
                                     else if (root.remote-prompt-mode == "rename") { root.remote-rename(t); }
                                     root.remote-prompt-mode = "";
                                 }
@@ -1229,6 +1394,7 @@ export component FilezillaTab inherits VerticalLayout {
                                     if (root.remote-prompt-mode == "mkdir") { root.remote-mkdir(root.remote-prompt-text); }
                                     else if (root.remote-prompt-mode == "newfile") { root.remote-new-file(root.remote-prompt-text); }
                                     else if (root.remote-prompt-mode == "chmod") { root.remote-chmod(root.remote-prompt-text); }
+                                    else if (root.remote-prompt-mode == "move") { root.remote-move(root.remote-prompt-text); }
                                     else if (root.remote-prompt-mode == "rename") { root.remote-rename(root.remote-prompt-text); }
                                     root.remote-prompt-mode = "";
                                 }
@@ -1246,76 +1412,49 @@ export component FilezillaTab inherits VerticalLayout {
                     Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
                 }
 
-                // Remote file actions bar (shown when connected)
+                // Clickable Remote Breadcrumb Bar
                 if root.is-connected: Rectangle {
-                    height: 32px;
+                    height: 30px;
                     background: Theme.surface;
                     HorizontalLayout {
                         padding-left: 8px;
                         padding-right: 8px;
                         spacing: 4px;
-                        alignment: start;
-
-                        VerticalLayout {
-                            alignment: center;
-                            MiniChip {
-                                label: "Sửa nhanh";
-                                is-enabled: root.remote-selected-count > 0;
-                                clicked => { root.remote-read-text(""); }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            MiniChip {
-                                label: "Mở Editor";
-                                is-enabled: root.remote-selected-count > 0;
-                                clicked => { root.remote-open-editor(""); }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            MiniChip {
-                                label: "Đổi tên";
-                                is-enabled: root.remote-selected-count > 0;
-                                clicked => {
-                                    root.remote-prompt-mode = "rename";
-                                    root.remote-prompt-text = "";
+                        ScrollView {
+                            horizontal-stretch: 1;
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            HorizontalLayout {
+                                spacing: 2px;
+                                alignment: start;
+                                for seg[cidx] in root.remote-crumbs: HorizontalLayout {
+                                    spacing: 2px;
+                                    if cidx > 1: VerticalLayout {
+                                        alignment: center;
+                                        height: 28px;
+                                        Text { text: "/"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        height: 28px;
+                                        Rectangle {
+                                            height: 22px; border-radius: 5px;
+                                            background: rcta.has-hover ? Theme.surface-3 : transparent;
+                                            HorizontalLayout {
+                                                padding-left: 5px; padding-right: 5px;
+                                                Text {
+                                                    text: seg;
+                                                    font-size: 11px;
+                                                    font-family: "Cascadia Code";
+                                                    font-weight: cidx == root.remote-crumbs.length - 1 ? 700 : 500;
+                                                    color: rcta.has-hover || cidx == root.remote-crumbs.length - 1 ? Theme.primary-text : Theme.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            rcta := TouchArea { mouse-cursor: pointer; clicked => { root.remote-crumb-clicked(cidx); } }
+                                        }
+                                    }
                                 }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            MiniChip {
-                                label: "Chmod";
-                                is-enabled: root.remote-selected-count > 0;
-                                clicked => {
-                                    root.remote-prompt-mode = "chmod";
-                                    root.remote-prompt-text = "755";
-                                }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            MiniChip {
-                                label: "Unzip";
-                                is-enabled: root.remote-selected-count > 0;
-                                clicked => { root.remote-extract-zip(""); }
-                            }
-                        }
-                        VerticalLayout {
-                            alignment: center;
-                            MiniChip {
-                                label: "Xóa";
-                                is-enabled: root.remote-selected-count > 0;
-                                clicked => { root.remote-delete(); }
-                            }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        VerticalLayout {
-                            alignment: center;
-                            MiniChip {
-                                label: "Tải Full ZIP";
-                                clicked => { root.download-full-zip(); }
                             }
                         }
                     }
@@ -1330,13 +1469,21 @@ export component FilezillaTab inherits VerticalLayout {
                         padding-left: 10px;
                         padding-right: 12px;
                         spacing: 8px;
-                        Text {
+                        HorizontalLayout {
                             horizontal-stretch: 1;
-                            text: "TÊN ▾";
-                            font-size: 10px;
-                            font-weight: 700;
-                            color: Theme.text-muted;
-                            vertical-alignment: center;
+                            spacing: 4px;
+                            alignment: start;
+                            Text {
+                                text: "TÊN";
+                                font-size: 10px;
+                                font-weight: 700;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                SvgIcon { source: @image-url("icons/chevron-down.svg"); size: 10px; icon-color: Theme.text-muted; }
+                            }
                         }
                         Text {
                             width: 68px;
@@ -1370,9 +1517,10 @@ export component FilezillaTab inherits VerticalLayout {
                 }
 
                 // Remote list or disconnected placeholder
-                if !root.is-connected && root.remote-entries.length == 0: Rectangle {
+                rscroll-box := Rectangle {
                     vertical-stretch: 1;
-                    VerticalLayout {
+
+                    if !root.is-connected && root.remote-entries.length == 0: VerticalLayout {
                         alignment: center;
                         Text {
                             text: "Chọn Host ở thanh trên (hoặc mở Quản lý Host) và nhấn Kết nối";
@@ -1381,10 +1529,28 @@ export component FilezillaTab inherits VerticalLayout {
                             horizontal-alignment: center;
                         }
                     }
-                }
 
-                if root.is-connected || root.remote-entries.length > 0: ScrollView {
-                    vertical-stretch: 1;
+                    if root.is-connected: TouchArea {
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                root.ctx-pane = "remote-bg";
+                                root.ctx-entry-path = root.remote-path;
+                                root.ctx-entry-name = "";
+                                root.ctx-is-dir = true;
+                                root.ctx-is-zip = false;
+                                root.ctx-x = max(8px, min(self.absolute-position.x + self.mouse-x - root.absolute-position.x, root.width - 238px));
+                                root.ctx-y = max(8px, min(self.absolute-position.y + self.mouse-y - root.absolute-position.y, root.height - 220px));
+                                root.ctx-open = true;
+                            }
+                        }
+                    }
+
+                rscroll := ScrollView {
+                    visible: root.is-connected || root.remote-entries.length > 0;
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    width: 100%;
+                    height: 100%;
                     VerticalLayout {
                         spacing: 0px;
                         alignment: start;
@@ -1392,18 +1558,17 @@ export component FilezillaTab inherits VerticalLayout {
                         // Parent directory row
                         Rectangle {
                             height: 30px;
-                            background: rparent-ta.has-hover ? Theme.surface-2 : transparent;
+                            background: (root.fz-dragging && root.fz-hover-pane == "remote" && root.fz-hover-row == -1) ? Theme.primary-soft : (rparent-ta.has-hover ? Theme.surface-2 : transparent);
+                            border-width: (root.fz-dragging && root.fz-hover-pane == "remote" && root.fz-hover-row == -1) ? 1px : 0px;
+                            border-color: Theme.primary;
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 12px;
                                 spacing: 8px;
-                                Text {
+                                VerticalLayout {
                                     width: 18px;
-                                    text: "↩";
-                                    font-size: 12px;
-                                    color: Theme.text-muted;
-                                    vertical-alignment: center;
-                                    horizontal-alignment: center;
+                                    alignment: center;
+                                    SvgIcon { source: @image-url("icons/arrow-left.svg"); size: 12px; icon-color: Theme.text-muted; }
                                 }
                                 Text {
                                     text: "..";
@@ -1431,7 +1596,11 @@ export component FilezillaTab inherits VerticalLayout {
 
                         for entry[idx] in root.remote-entries: Rectangle {
                             height: 30px;
-                            background: entry.is-selected ? Theme.primary-soft : (rrow-ta.has-hover ? Theme.surface-2 : transparent);
+                            background: (root.fz-dragging && root.fz-hover-pane == "remote" && root.fz-hover-row == idx) ? Theme.primary-soft :
+                                        entry.is-selected ? Theme.primary-soft :
+                                        (rrow-ta.has-hover ? Theme.surface-2 : transparent);
+                            border-width: (root.fz-dragging && root.fz-hover-pane == "remote" && root.fz-hover-row == idx) ? 1px : 0px;
+                            border-color: Theme.primary;
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 12px;
@@ -1483,17 +1652,83 @@ export component FilezillaTab inherits VerticalLayout {
                             }
                             rrow-ta := TouchArea {
                                 mouse-cursor: pointer;
-                                clicked => { root.toggle-remote-select(idx); }
+                                clicked => {
+                                    if (root.fz-did-drag) {
+                                        root.fz-did-drag = false;
+                                    } else if (root.fz-ctrl-down) {
+                                        root.toggle-remote-select(idx);
+                                    } else {
+                                        root.select-remote-single(idx);
+                                    }
+                                }
                                 double-clicked => {
                                     if (entry.is-dir) {
                                         root.remote-navigate(entry.entry-path);
                                     } else {
-                                        root.remote-read-text(entry.entry-path);
+                                        root.remote-open-editor(entry.entry-path);
+                                    }
+                                }
+                                moved => {
+                                    if (self.pressed && (Math.abs(self.mouse-x - self.pressed-x) > 6px || Math.abs(self.mouse-y - self.pressed-y) > 6px)) {
+                                        if (!root.fz-dragging) {
+                                            root.fz-did-drag = true;
+                                            root.drag-started("remote", idx);
+                                            root.fz-drag-pane = "remote";
+                                            root.fz-drag-src-path = entry.entry-path;
+                                            root.fz-drag-label = root.remote-selected-count > 1 ? (root.remote-selected-count + " mục") : entry.entry-name;
+                                            root.fz-dragging = true;
+                                        }
+                                        root.fz-drag-x = self.absolute-position.x + self.mouse-x - root.absolute-position.x;
+                                        root.fz-drag-y = self.absolute-position.y + self.mouse-y - root.absolute-position.y;
+                                        root.update-drag-hover();
+                                    }
+                                }
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down) {
+                                        root.fz-active-pane = "remote";
+                                        fz-focus.focus();
+                                    }
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                        root.fz-did-drag = false;
+                                        root.fz-ctrl-down = ev.modifiers.control;
+                                    }
+                                    if (ev.kind == PointerEventKind.up && root.fz-dragging) {
+                                        root.drag-drop-execute(root.fz-hover-pane, root.fz-hover-dir);
+                                        root.fz-dragging = false;
+                                        root.fz-hover-pane = "";
+                                        root.fz-hover-row = -2;
+                                        root.fz-hover-dir = "";
+                                        root.fz-hover-name = "";
+                                    }
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                        if (!entry.is-selected) {
+                                            root.select-remote-single(idx);
+                                        }
+                                        root.ctx-pane = "remote";
+                                        root.ctx-entry-path = entry.entry-path;
+                                        root.ctx-entry-name = entry.entry-name;
+                                        root.ctx-is-dir = entry.is-dir;
+                                        root.ctx-is-zip = entry.is-zip;
+                                        root.ctx-x = max(8px, min(self.absolute-position.x + self.mouse-x - root.absolute-position.x, root.width - 238px));
+                                        root.ctx-y = max(8px, min(self.absolute-position.y + self.mouse-y - root.absolute-position.y, root.height - 390px));
+                                        root.ctx-open = true;
                                     }
                                 }
                             }
                         }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            min-height: 48px;
+                            TouchArea {
+                                clicked => {
+                                    root.fz-active-pane = "remote";
+                                    fz-focus.focus();
+                                    root.select-remote-single(-1);
+                                }
+                            }
+                        }
                     }
+                }
                 }
 
                 // Remote footer
@@ -1525,8 +1760,24 @@ export component FilezillaTab inherits VerticalLayout {
         }
     }
 
+    // Horizontal Drag Splitter above Queue
+    Rectangle {
+        height: 6px;
+        background: hsplit-ta.has-hover ? Theme.primary-soft : transparent;
+        Rectangle { x: parent.width / 2 - 24px; y: 2px; width: 48px; height: 2px; border-radius: 1px; background: hsplit-ta.has-hover ? Theme.primary : Theme.border-strong; }
+        hsplit-ta := TouchArea {
+            mouse-cursor: row-resize;
+            moved => {
+                if (self.pressed && !root.queue-collapsed) {
+                    root.queue-height = Math.clamp(root.queue-height - (self.mouse-y - self.pressed-y), 110px, 420px);
+                }
+            }
+        }
+    }
+
     // 3. BOTTOM QUEUE DRAWER (.fz-queue)
     Rectangle {
+        height: root.queue-collapsed ? 42px : root.queue-height;
         border-radius: 10px;
         background: Theme.surface;
         border-width: 1px;
@@ -1619,7 +1870,14 @@ export component FilezillaTab inherits VerticalLayout {
                     }
                     VerticalLayout {
                         alignment: center;
-                        Btn { small: true; label: "Xóa mục xong"; clicked => { root.clear-finished(); } }
+                        Btn {
+                            small: true;
+                            label: root.queue-active-tab == "history" ? "Xóa lịch sử" : "Xóa mục xong";
+                            clicked => {
+                                if (root.queue-active-tab == "history") { root.clear-history(); }
+                                else { root.clear-finished(); }
+                            }
+                        }
                     }
                     VerticalLayout {
                         alignment: center;
@@ -1630,12 +1888,16 @@ export component FilezillaTab inherits VerticalLayout {
                             border-width: 1px;
                             border-color: Theme.border;
                             background: col-ta.has-hover ? Theme.surface-2 : Theme.surface;
-                            Text {
-                                text: root.queue-collapsed ? "▴" : "▾";
-                                font-size: 12px;
-                                color: Theme.text-secondary;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            VerticalLayout {
+                                alignment: center;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    SvgIcon {
+                                        source: root.queue-collapsed ? @image-url("icons/arrowUp.svg") : @image-url("icons/chevron-down.svg");
+                                        size: 13px;
+                                        icon-color: Theme.text-secondary;
+                                    }
+                                }
                             }
                             col-ta := TouchArea {
                                 mouse-cursor: pointer;
@@ -1664,18 +1926,19 @@ export component FilezillaTab inherits VerticalLayout {
                         padding-left: 12px;
                         padding-right: 12px;
                         spacing: 8px;
-                        Text { width: 76px; text: "Hướng"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { horizontal-stretch: 1; text: "Tên tệp"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { width: 96px; text: "Hướng"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { width: 170px; text: "Tên tệp"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
                         Text { horizontal-stretch: 1; text: "Đích đến"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { width: 76px; text: "Size"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
-                        Text { width: 130px; text: "Trạng thái"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { width: 76px; text: "Thao tác"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 72px; text: root.queue-active-tab == "history" ? "Giờ" : "Size"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 220px; text: "Trạng thái"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { width: 96px; text: "Thao tác"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                     }
                     Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
                 }
 
-                // Body content
-                if root.queue-items.length == 0 || (
+                // Empty state
+                if (
+                    (root.queue-active-tab == "history" && root.history-items.length == 0) ||
                     (root.queue-active-tab == "active" && root.queue-count-active == 0) ||
                     (root.queue-active-tab == "done" && root.queue-count-done == 0) ||
                     (root.queue-active-tab == "failed" && root.queue-count-failed == 0)
@@ -1684,7 +1947,7 @@ export component FilezillaTab inherits VerticalLayout {
                     Text {
                         text: root.queue-active-tab == "done" ? "Chưa có tiến trình hoàn thành" :
                               root.queue-active-tab == "failed" ? "Không có tiến trình lỗi" :
-                              root.queue-active-tab == "history" ? "Chưa có lịch sử truyền tải" :
+                              root.queue-active-tab == "history" ? "Chưa có lịch sử di chuyển / thao tác tệp nào" :
                               "Không có tiến trình nào đang chạy";
                         font-size: 11.5px;
                         color: Theme.text-muted;
@@ -1693,20 +1956,125 @@ export component FilezillaTab inherits VerticalLayout {
                     }
                 }
 
-                if root.queue-items.length > 0 && !(
+                // History table rows
+                if root.queue-active-tab == "history" && root.history-items.length > 0: ScrollView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    height: 112px;
+                    VerticalLayout {
+                        spacing: 0px;
+                        alignment: start;
+                        for h in root.history-items: Rectangle {
+                            height: 30px;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 8px;
+                                Text {
+                                    width: 96px;
+                                    text: h.label;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    color: Theme.primary-text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    width: 170px;
+                                    text: h.item-name;
+                                    font-size: 11.5px;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: h.detail;
+                                    font-size: 11px;
+                                    font-family: "Cascadia Code";
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    width: 72px;
+                                    text: h.time-str;
+                                    font-size: 11px;
+                                    font-family: "Cascadia Code";
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    width: 220px;
+                                    text: h.undone ? "Đã hoàn tác" : h.status-str;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: h.undone ? Theme.text-muted : Theme.success-text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                Rectangle {
+                                    width: 96px;
+                                    if h.undoable && !h.undone: Rectangle {
+                                        x: parent.width - self.width;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 82px;
+                                        height: 22px;
+                                        border-radius: 5px;
+                                        border-width: 1px;
+                                        border-color: Theme.border-strong;
+                                        background: undo-ta.has-hover ? Theme.surface-3 : Theme.surface;
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 4px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                SvgIcon { source: @image-url("icons/arrow-left.svg"); size: 10px; icon-color: Theme.primary-text; }
+                                            }
+                                            Text {
+                                                text: "Hoàn tác";
+                                                font-size: 10.5px;
+                                                font-weight: 600;
+                                                color: Theme.primary-text;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        undo-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.undo-history(h.hist-id); }
+                                        }
+                                    }
+                                    if !(h.undoable && !h.undone): Text {
+                                        text: "—";
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: right;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                        }
+                    }
+                }
+
+                // Transfer / Delete queue rows
+                if root.queue-active-tab != "history" && root.queue-items.length > 0 && !(
                     (root.queue-active-tab == "active" && root.queue-count-active == 0) ||
                     (root.queue-active-tab == "done" && root.queue-count-done == 0) ||
                     (root.queue-active-tab == "failed" && root.queue-count-failed == 0)
                 ): ScrollView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     height: 112px;
                     VerticalLayout {
                         spacing: 0px;
                         alignment: start;
                         for q in root.queue-items: VerticalLayout {
                             if (
-                                root.queue-active-tab == "history" ||
                                 (root.queue-active-tab == "active" && (q.status-key == "queued" || q.status-key == "running" || q.status-key == "zipping" || q.status-key == "extracting")) ||
-                                (root.queue-active-tab == "done" && q.status-key == "completed") ||
+                                (root.queue-active-tab == "done" && (q.status-key == "completed" || q.status-key == "skipped")) ||
                                 (root.queue-active-tab == "failed" && (q.status-key == "failed" || q.status-key == "error" || q.status-key == "cancelled"))
                             ): Rectangle {
                                 height: 30px;
@@ -1715,16 +2083,35 @@ export component FilezillaTab inherits VerticalLayout {
                                     padding-left: 12px;
                                     padding-right: 12px;
                                     spacing: 8px;
-                                    Text {
-                                        width: 76px;
-                                        text: q.direction == "upload" ? "↑ Upload" : "↓ Tải về";
-                                        font-size: 11px;
-                                        font-weight: 700;
-                                        color: q.direction == "upload" ? Theme.primary-text : Theme.success-text;
-                                        vertical-alignment: center;
+                                    HorizontalLayout {
+                                        width: 96px;
+                                        spacing: 5px;
+                                        alignment: start;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            SvgIcon {
+                                                source: q.direction == "upload" ? @image-url("icons/upload.svg") :
+                                                        (q.direction == "delete_remote" || q.direction == "delete_local") ? @image-url("icons/trash.svg") :
+                                                        @image-url("icons/download.svg");
+                                                size: 12px;
+                                                icon-color: q.direction == "upload" ? Theme.primary-text :
+                                                            (q.direction == "delete_remote" || q.direction == "delete_local") ? Theme.danger-text : Theme.success-text;
+                                            }
+                                        }
+                                        Text {
+                                            text: q.direction == "upload" ? "Upload" :
+                                                  q.direction == "delete_remote" ? "Xóa (Host)" :
+                                                  q.direction == "delete_local" ? "Xóa (Local)" : "Tải về";
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            color: q.direction == "upload" ? Theme.primary-text :
+                                                   (q.direction == "delete_remote" || q.direction == "delete_local") ? Theme.danger-text : Theme.success-text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
                                     }
                                     Text {
-                                        horizontal-stretch: 1;
+                                        width: 170px;
                                         text: q.file-name;
                                         font-size: 11.5px;
                                         color: Theme.text-primary;
@@ -1733,7 +2120,7 @@ export component FilezillaTab inherits VerticalLayout {
                                     }
                                     Text {
                                         horizontal-stretch: 1;
-                                        text: q.direction == "upload" ? q.remote-path : q.local-path;
+                                        text: (q.direction == "upload" || q.direction == "delete_remote") ? q.remote-path : q.local-path;
                                         font-size: 11px;
                                         font-family: "Cascadia Code";
                                         color: Theme.text-muted;
@@ -1741,7 +2128,7 @@ export component FilezillaTab inherits VerticalLayout {
                                         overflow: elide;
                                     }
                                     Text {
-                                        width: 76px;
+                                        width: 72px;
                                         text: q.size-str;
                                         font-size: 11px;
                                         font-family: "Cascadia Code";
@@ -1750,21 +2137,84 @@ export component FilezillaTab inherits VerticalLayout {
                                         vertical-alignment: center;
                                     }
                                     Text {
-                                        width: 130px;
-                                        text: q.error-msg != "" ? q.error-msg : (q.status-str + " (" + Math.round(q.progress) + "%)");
+                                        width: 220px;
+                                        text: q.error-msg != "" ? q.error-msg :
+                                              (q.size-str == "—" || q.status-key == "completed" || q.status-key == "cancelled" || q.status-key == "skipped") ? q.status-str :
+                                              (q.status-str + " (" + Math.round(q.progress) + "%)");
                                         font-size: 11px;
-                                        color: q.error-msg != "" ? Theme.danger-text : Theme.text-secondary;
+                                        color: q.error-msg != "" ? Theme.danger-text :
+                                               q.status-key == "completed" ? Theme.success-text : Theme.text-secondary;
                                         vertical-alignment: center;
                                         overflow: elide;
                                     }
-                                    Text {
-                                        width: 76px;
-                                        text: q.status-key == "completed" ? "✓ Xong" : (q.status-key == "failed" ? "Lỗi" : "Đang chạy");
-                                        font-size: 11px;
-                                        font-weight: 600;
-                                        color: q.status-key == "completed" ? Theme.success-text : (q.status-key == "failed" ? Theme.danger-text : Theme.text-muted);
-                                        horizontal-alignment: right;
-                                        vertical-alignment: center;
+                                    Rectangle {
+                                        width: 96px;
+                                        if (q.status-key == "queued" || q.status-key == "running" || q.status-key == "zipping" || q.status-key == "extracting"): Rectangle {
+                                            x: parent.width - self.width;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 56px;
+                                            height: 22px;
+                                            border-radius: 5px;
+                                            border-width: 1px;
+                                            border-color: Theme.border-strong;
+                                            background: can-ta.has-hover ? Theme.danger-soft : Theme.surface;
+                                            Text {
+                                                text: "Hủy";
+                                                font-size: 10.5px;
+                                                font-weight: 600;
+                                                color: Theme.danger-text;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                            can-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.cancel-queue-job(q.job-id); }
+                                            }
+                                        }
+                                        if ((q.status-key == "failed" || q.status-key == "error" || q.status-key == "cancelled") && q.direction != "delete_remote" && q.direction != "delete_local"): Rectangle {
+                                            x: parent.width - self.width;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 66px;
+                                            height: 22px;
+                                            border-radius: 5px;
+                                            border-width: 1px;
+                                            border-color: Theme.border-strong;
+                                            background: ret-ta.has-hover ? Theme.surface-3 : Theme.surface;
+                                            Text {
+                                                text: "Thử lại";
+                                                font-size: 10.5px;
+                                                font-weight: 600;
+                                                color: Theme.primary-text;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                            ret-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.retry-queue-job(q.job-id); }
+                                            }
+                                        }
+                                        if (q.status-key == "completed" && q.direction == "download" && q.local-path != ""): Rectangle {
+                                            x: parent.width - self.width;
+                                            y: (parent.height - self.height) / 2;
+                                            width: 60px;
+                                            height: 22px;
+                                            border-radius: 5px;
+                                            border-width: 1px;
+                                            border-color: Theme.border-strong;
+                                            background: opn-ta.has-hover ? Theme.surface-3 : Theme.surface;
+                                            Text {
+                                                text: "Mở";
+                                                font-size: 10.5px;
+                                                font-weight: 600;
+                                                color: Theme.primary-text;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                            opn-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.open-queue-local(q.local-path); }
+                                            }
+                                        }
                                     }
                                 }
                                 Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
@@ -1772,6 +2222,373 @@ export component FilezillaTab inherits VerticalLayout {
                         }
                     }
                 }
+            }
+        }
+    }
+    } // end inner VerticalLayout
+
+    // FLOATING RIGHT-CLICK CONTEXT MENU OVERLAY
+    if root.ctx-open: Rectangle {
+        width: 100%;
+        height: 100%;
+
+        // Backdrop closes on left or right click
+        TouchArea {
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down) {
+                    root.ctx-open = false;
+                }
+            }
+        }
+
+        Rectangle {
+            x: root.ctx-x;
+            y: root.ctx-y;
+            width: 228px;
+            height: ctx-col.preferred-height + 12px;
+            border-radius: 9px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.shadow-lg;
+
+            // Absorb clicks inside menu background
+            TouchArea {}
+
+            ctx-col := VerticalLayout {
+                padding: 6px;
+                spacing: 1px;
+
+                if root.ctx-pane == "local": VerticalLayout {
+                    spacing: 1px;
+                    CtxMenuItem {
+                        label: "↑ Upload lên Host";
+                        is-enabled: root.is-connected;
+                        clicked => { root.ctx-open = false; root.upload-selected(); }
+                    }
+                    if !root.ctx-is-dir: CtxMenuItem {
+                        label: "Mở / Sửa bằng Code Editor";
+                        clicked => { root.ctx-open = false; root.local-open-editor(root.ctx-entry-path); }
+                    }
+                    if !root.ctx-is-dir: CtxMenuItem {
+                        label: "Sửa nhanh (Inline)";
+                        clicked => { root.ctx-open = false; root.local-read-text(root.ctx-entry-path); }
+                    }
+                    CtxSep {}
+                    CtxMenuItem {
+                        label: "Tạo thư mục mới";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.local-prompt-mode = "mkdir";
+                            root.local-prompt-text = "";
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Tạo tệp mới";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.local-prompt-mode = "newfile";
+                            root.local-prompt-text = "";
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Đổi tên";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.local-prompt-mode = "rename";
+                            root.local-prompt-text = root.ctx-entry-name;
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Di chuyển";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.local-prompt-mode = "move";
+                            root.local-prompt-text = root.local-path;
+                        }
+                    }
+                    CtxSep {}
+                    CtxMenuItem {
+                        label: "Mở trong File Explorer";
+                        clicked => { root.ctx-open = false; root.local-open-explorer-path(root.ctx-entry-path); }
+                    }
+                    CtxMenuItem {
+                        label: "Sao chép đường dẫn";
+                        clicked => { root.ctx-open = false; root.copy-text(root.ctx-entry-path); }
+                    }
+                    CtxSep {}
+                    CtxMenuItem {
+                        label: "Xóa (Local)";
+                        danger: true;
+                        clicked => { root.ctx-open = false; root.local-delete(); }
+                    }
+                }
+
+                if root.ctx-pane == "remote": VerticalLayout {
+                    spacing: 1px;
+                    if root.ctx-is-dir: CtxMenuItem {
+                        label: "Tải Full Source + SQL (.zip)";
+                        clicked => { root.ctx-open = false; root.download-full-zip(); }
+                    }
+                    if root.ctx-is-dir: CtxMenuItem {
+                        label: "Tải Source + SQL rỗng (.zip)";
+                        clicked => { root.ctx-open = false; root.download-clean-zip(); }
+                    }
+                    CtxMenuItem {
+                        label: "↓ Download về Local";
+                        clicked => { root.ctx-open = false; root.download-selected(); }
+                    }
+                    if !root.ctx-is-dir: CtxMenuItem {
+                        label: "Mở / Sửa bằng Code Editor";
+                        clicked => { root.ctx-open = false; root.remote-open-editor(root.ctx-entry-path); }
+                    }
+                    if !root.ctx-is-dir: CtxMenuItem {
+                        label: "Sửa nhanh trên Host";
+                        clicked => { root.ctx-open = false; root.remote-read-text(root.ctx-entry-path); }
+                    }
+                    if root.ctx-is-zip: CtxMenuItem {
+                        label: "Giải nén .zip tại đây";
+                        clicked => { root.ctx-open = false; root.remote-extract-zip(root.ctx-entry-path); }
+                    }
+                    CtxSep {}
+                    CtxMenuItem {
+                        label: "Tạo thư mục mới";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.remote-prompt-mode = "mkdir";
+                            root.remote-prompt-text = "";
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Tạo tệp mới";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.remote-prompt-mode = "newfile";
+                            root.remote-prompt-text = "";
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Đổi tên";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.remote-prompt-mode = "rename";
+                            root.remote-prompt-text = root.ctx-entry-name;
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Di chuyển";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.remote-prompt-mode = "move";
+                            root.remote-prompt-text = root.remote-path;
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Phân quyền (Chmod)";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.remote-prompt-mode = "chmod";
+                            root.remote-prompt-text = "755";
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Sao chép đường dẫn Host";
+                        clicked => { root.ctx-open = false; root.copy-text(root.ctx-entry-path); }
+                    }
+                    CtxSep {}
+                    CtxMenuItem {
+                        label: "Xóa trên Host";
+                        danger: true;
+                        clicked => { root.ctx-open = false; root.remote-delete(); }
+                    }
+                }
+
+                if root.ctx-pane == "remote-bg": VerticalLayout {
+                    spacing: 1px;
+                    CtxMenuItem {
+                        label: "Tải Full Source + SQL (.zip)";
+                        clicked => { root.ctx-open = false; root.download-full-zip(); }
+                    }
+                    CtxMenuItem {
+                        label: "Tải Source + SQL rỗng (.zip)";
+                        clicked => { root.ctx-open = false; root.download-clean-zip(); }
+                    }
+                    CtxSep {}
+                    CtxMenuItem {
+                        label: "Tạo thư mục mới";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.remote-prompt-mode = "mkdir";
+                            root.remote-prompt-text = "";
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Tạo tệp mới";
+                        clicked => {
+                            root.ctx-open = false;
+                            root.remote-prompt-mode = "newfile";
+                            root.remote-prompt-text = "";
+                        }
+                    }
+                    CtxMenuItem {
+                        label: "Làm mới (bỏ qua cache)";
+                        clicked => { root.ctx-open = false; root.remote-refresh(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Drag hover hit-test & spring-loading auto-open timer
+    function update-drag-hover() {
+        if (root.fz-drag-x >= lpane.absolute-position.x - root.absolute-position.x &&
+            root.fz-drag-x <= lpane.absolute-position.x - root.absolute-position.x + lpane.width &&
+            root.fz-drag-y >= lpane.absolute-position.y - root.absolute-position.y &&
+            root.fz-drag-y <= lpane.absolute-position.y - root.absolute-position.y + lpane.height) {
+            root.fz-hover-pane = "local";
+            root.fz-hover-row = -2;
+            root.fz-hover-dir = "";
+            root.fz-hover-name = "";
+            if (root.fz-drag-y >= lscroll-box.absolute-position.y - root.absolute-position.y &&
+                root.fz-drag-y <= lscroll-box.absolute-position.y - root.absolute-position.y + lscroll-box.height) {
+                if (Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) == 0) {
+                    root.fz-hover-row = -1;
+                    root.fz-hover-dir = "__PARENT__";
+                    root.fz-hover-name = "Thư mục cha";
+                } else if (Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1 >= 0 &&
+                           Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1 < root.local-entries.length) {
+                    if (root.local-entries[Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1].is-dir &&
+                        root.local-entries[Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1].entry-path != root.fz-drag-src-path) {
+                        root.fz-hover-row = Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1;
+                        root.fz-hover-dir = root.local-entries[root.fz-hover-row].entry-path;
+                        root.fz-hover-name = root.local-entries[root.fz-hover-row].entry-name;
+                    }
+                }
+            }
+        } else if (root.fz-drag-x >= rpane.absolute-position.x - root.absolute-position.x &&
+                   root.fz-drag-x <= rpane.absolute-position.x - root.absolute-position.x + rpane.width &&
+                   root.fz-drag-y >= rpane.absolute-position.y - root.absolute-position.y &&
+                   root.fz-drag-y <= rpane.absolute-position.y - root.absolute-position.y + rpane.height) {
+            root.fz-hover-pane = "remote";
+            root.fz-hover-row = -2;
+            root.fz-hover-dir = "";
+            root.fz-hover-name = "";
+            if (root.is-connected &&
+                root.fz-drag-y >= rscroll-box.absolute-position.y - root.absolute-position.y &&
+                root.fz-drag-y <= rscroll-box.absolute-position.y - root.absolute-position.y + rscroll-box.height) {
+                if (Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) == 0) {
+                    root.fz-hover-row = -1;
+                    root.fz-hover-dir = "__PARENT__";
+                    root.fz-hover-name = "Thư mục cha";
+                } else if (Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1 >= 0 &&
+                           Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1 < root.remote-entries.length) {
+                    if (root.remote-entries[Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1].is-dir &&
+                        root.remote-entries[Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1].entry-path != root.fz-drag-src-path) {
+                        root.fz-hover-row = Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1;
+                        root.fz-hover-dir = root.remote-entries[root.fz-hover-row].entry-path;
+                        root.fz-hover-name = root.remote-entries[root.fz-hover-row].entry-name;
+                    }
+                }
+            }
+        } else {
+            root.fz-hover-pane = "";
+            root.fz-hover-row = -2;
+            root.fz-hover-dir = "";
+            root.fz-hover-name = "";
+        }
+    }
+
+    fz-drag-tick-timer := Timer {
+        interval: 50ms;
+        running: root.fz-dragging;
+        triggered => {
+            // 1. Auto-scroll Local or Remote list when dragging near top/bottom edge
+            if (root.fz-drag-x >= lpane.absolute-position.x - root.absolute-position.x &&
+                root.fz-drag-x <= lpane.absolute-position.x - root.absolute-position.x + lpane.width) {
+                if (root.fz-drag-y >= lscroll-box.absolute-position.y - root.absolute-position.y &&
+                    root.fz-drag-y <= lscroll-box.absolute-position.y - root.absolute-position.y + 36px) {
+                    lscroll.content-y = Math.min(0px, lscroll.content-y + 14px);
+                    root.update-drag-hover();
+                } else if (root.fz-drag-y >= lscroll-box.absolute-position.y - root.absolute-position.y + lscroll-box.height - 36px &&
+                           root.fz-drag-y <= lscroll-box.absolute-position.y - root.absolute-position.y + lscroll-box.height) {
+                    lscroll.content-y = Math.max(-Math.max(0px, (root.local-entries.length + 1) * 30px - lscroll-box.height), lscroll.content-y - 14px);
+                    root.update-drag-hover();
+                }
+            } else if (root.is-connected &&
+                       root.fz-drag-x >= rpane.absolute-position.x - root.absolute-position.x &&
+                       root.fz-drag-x <= rpane.absolute-position.x - root.absolute-position.x + rpane.width) {
+                if (root.fz-drag-y >= rscroll-box.absolute-position.y - root.absolute-position.y &&
+                    root.fz-drag-y <= rscroll-box.absolute-position.y - root.absolute-position.y + 36px) {
+                    rscroll.content-y = Math.min(0px, rscroll.content-y + 14px);
+                    root.update-drag-hover();
+                } else if (root.fz-drag-y >= rscroll-box.absolute-position.y - root.absolute-position.y + rscroll-box.height - 36px &&
+                           root.fz-drag-y <= rscroll-box.absolute-position.y - root.absolute-position.y + rscroll-box.height) {
+                    rscroll.content-y = Math.max(-Math.max(0px, (root.remote-entries.length + 1) * 30px - rscroll-box.height), rscroll.content-y - 14px);
+                    root.update-drag-hover();
+                }
+            }
+
+            // 2. Spring-loading with strict reset whenever target folder changes (34 * 50ms = 1.7s)
+            if (root.fz-hover-dir != root.fz-spring-target) {
+                root.fz-spring-target = root.fz-hover-dir;
+                root.fz-spring-ticks = 0;
+            } else if (root.fz-hover-dir != "" && (root.fz-hover-pane == "local" || (root.fz-hover-pane == "remote" && root.is-connected))) {
+                root.fz-spring-ticks += 1;
+                if (root.fz-spring-ticks >= 34) {
+                    if (root.fz-hover-pane == "local") {
+                        if (root.fz-hover-dir == "__PARENT__") { root.local-up(); }
+                        else { root.local-navigate(root.fz-hover-dir); }
+                    } else if (root.fz-hover-pane == "remote" && root.is-connected) {
+                        if (root.fz-hover-dir == "__PARENT__") { root.remote-up(); }
+                        else { root.remote-navigate(root.fz-hover-dir); }
+                    }
+                    root.fz-spring-ticks = 0;
+                    root.fz-spring-target = "";
+                    root.fz-hover-dir = "";
+                    root.fz-hover-row = -2;
+                    root.fz-hover-name = "";
+                }
+            } else {
+                root.fz-spring-ticks = 0;
+            }
+        }
+    }
+
+    // Floating Drag Ghost Badge
+    if root.fz-dragging: Rectangle {
+        x: Math.min(root.width - 260px, Math.max(8px, root.fz-drag-x + 12px));
+        y: Math.min(root.height - 44px, Math.max(8px, root.fz-drag-y + 12px));
+        width: 250px;
+        height: 32px;
+        border-radius: 8px;
+        background: Theme.primary;
+        drop-shadow-blur: 10px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #00000066;
+        HorizontalLayout {
+            padding-left: 10px; padding-right: 10px; spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                SvgIcon {
+                    source: (root.fz-drag-pane == "local" && root.fz-hover-pane == "remote") ? @image-url("icons/upload.svg") :
+                            (root.fz-drag-pane == "remote" && root.fz-hover-pane == "local") ? @image-url("icons/download.svg") :
+                            @image-url("icons/folder.svg");
+                    size: 13px;
+                    icon-color: #FFFFFF;
+                }
+            }
+            Text {
+                text: (root.fz-drag-pane == "local" && root.fz-hover-pane == "remote") ?
+                        (root.fz-hover-name != "" ? ("Upload vào \"" + root.fz-hover-name + "\" · " + root.fz-drag-label) : ("Upload · " + root.fz-drag-label)) :
+                      (root.fz-drag-pane == "remote" && root.fz-hover-pane == "local") ?
+                        (root.fz-hover-name != "" ? ("Tải về \"" + root.fz-hover-name + "\" · " + root.fz-drag-label) : ("Download · " + root.fz-drag-label)) :
+                      (root.fz-hover-dir == "__PARENT__") ? ("Đưa lên cha · " + root.fz-drag-label) :
+                      (root.fz-hover-name != "") ? ("Chuyển vào \"" + root.fz-hover-name + "\" · " + root.fz-drag-label) :
+                      ("Kéo " + root.fz-drag-label + " (thả vào thư mục / .. / bảng kia)");
+                font-size: 11px; font-weight: 700; color: #FFFFFF; vertical-alignment: center; overflow: elide;
+                horizontal-stretch: 1;
             }
         }
     }

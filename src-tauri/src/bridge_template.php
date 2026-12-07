@@ -507,11 +507,35 @@ class RamboWoonBridge
 
     private function getDbConfig()
     {
-        $db = $this->getDbConfigFromEnv();
-        if (!empty($db['name'])) return $db;
-        $db = $this->getDbConfigFromConfigPhp();
-        if (!empty($db['name'])) return $db;
-        return $this->getDbConfigFromWpConfig();
+        $candidates = [];
+
+        $envDb = $this->getDbConfigFromEnv();
+        if (!empty($envDb['name'])) {
+            $candidates[] = $envDb;
+        }
+
+        $wpDb = $this->getDbConfigFromWpConfig();
+        if (!empty($wpDb['name'])) {
+            $candidates[] = $wpDb;
+        }
+
+        foreach ($this->getDbConfigsFromPhpFiles() as $phpDb) {
+            if (!empty($phpDb['name'])) {
+                $candidates[] = $phpDb;
+            }
+        }
+
+        // Verify candidate by actually connecting via PDO; return first working config
+        foreach ($candidates as $cand) {
+            try {
+                $this->getPdoConnection($cand);
+                return $cand;
+            } catch (\Throwable $e) {
+                // Try next candidate
+            }
+        }
+
+        return $candidates[0] ?? ['host' => 'localhost', 'name' => '', 'user' => '', 'pass' => ''];
     }
 
     private function getDbConfigFromWpConfig()
@@ -519,7 +543,7 @@ class RamboWoonBridge
         $db = ['host' => 'localhost', 'name' => '', 'user' => '', 'pass' => ''];
         if (!file_exists('wp-config.php')) return $db;
 
-        $content = file_get_contents('wp-config.php');
+        $content = $this->stripPhpComments(@file_get_contents('wp-config.php') ?: '');
         $map = [
             'DB_HOST' => 'host',
             'DB_NAME' => 'name',
@@ -534,28 +558,165 @@ class RamboWoonBridge
         return $db;
     }
 
-    private function getDbConfigFromConfigPhp()
+    private function stripPhpComments($content)
+    {
+        if ($content === '' || !function_exists('token_get_all')) {
+            return $content;
+        }
+        $tokens = @token_get_all($content);
+        if (!is_array($tokens)) {
+            return $content;
+        }
+        $out = '';
+        foreach ($tokens as $tok) {
+            if (is_array($tok)) {
+                if ($tok[0] === T_COMMENT || $tok[0] === T_DOC_COMMENT) {
+                    continue;
+                }
+                $out .= $tok[1];
+            } else {
+                $out .= $tok;
+            }
+        }
+        return $out;
+    }
+
+    private function parsePhpDbConfigContent($rawContent)
     {
         $db = ['host' => 'localhost', 'name' => '', 'user' => '', 'pass' => ''];
-        foreach (['libraries/config.php', 'config/config.php'] as $cfgPath) {
-            if (!file_exists($cfgPath)) continue;
-            $content = file_get_contents($cfgPath);
-            $keys = [
-                'host' => 'host',
-                'dbname' => 'name',
-                'username' => 'user',
-                'password' => 'pass',
+        $content = $this->stripPhpComments($rawContent);
+
+        $keyAliases = [
+            'host' => ['host', 'hostname', 'servername', 'server', 'db_host', 'dbhost'],
+            'name' => ['dbname', 'database', 'db_name', 'db'],
+            'user' => ['username', 'user', 'db_user', 'dbuser'],
+            'pass' => ['password', 'pass', 'db_pass', 'dbpass', 'pwd'],
+        ];
+
+        foreach ($keyAliases as $dest => $aliases) {
+            $alt = implode('|', array_map(function ($a) {
+                return preg_quote($a, '/');
+            }, $aliases));
+
+            // 1. Array literal: 'key' => 'val'
+            if (preg_match("/['\"](?:" . $alt . ")['\"]\s*=>\s*(['\"])(.*?)\\1/i", $content, $m)) {
+                $db[$dest] = $m[2];
+                continue;
+            }
+            // 2. Nested array assignment: $config['database']['key'] = 'val' or $db['default']['key'] = 'val'
+            if (preg_match('/\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*[\'"][^\'"]*[\'"]\s*\])*\s*\[\s*[\'"](?:' . $alt . ')[\'"]\s*\]\s*=\s*([\'"])(.*?)\\1/i', $content, $m)) {
+                $db[$dest] = $m[2];
+                continue;
+            }
+        }
+
+        // 3. define('DB_*', 'val') constants
+        $constMap = [
+            'host' => ['DB_HOST', 'DATABASE_HOST'],
+            'name' => ['DB_NAME', 'DB_DATABASE', 'DATABASE_NAME'],
+            'user' => ['DB_USER', 'DB_USERNAME', 'DATABASE_USER', 'DATABASE_USERNAME'],
+            'pass' => ['DB_PASSWORD', 'DB_PASS', 'DATABASE_PASS', 'DATABASE_PASSWORD'],
+        ];
+        foreach ($constMap as $dest => $consts) {
+            if ($dest !== 'host' && $db[$dest] !== '') continue;
+            $alt = implode('|', $consts);
+            if (preg_match("/define\s*\(\s*['\"](?:" . $alt . ")['\"]\s*,\s*(['\"])(.*?)\\1\s*\)/i", $content, $m)) {
+                $db[$dest] = $m[2];
+            }
+        }
+
+        // 4. Standalone variable fallback ($dbhost, $dbname, $dbuser, $dbpass, $servername, $database...)
+        if (empty($db['name'])) {
+            $varMap = [
+                'host' => ['db_host', 'dbhost', 'servername', 'host'],
+                'name' => ['db_name', 'dbname', 'database'],
+                'user' => ['db_user', 'dbuser', 'username', 'user'],
+                'pass' => ['db_pass', 'dbpass', 'password', 'pass'],
             ];
-            foreach ($keys as $k => $dest) {
-                if (preg_match("/['\"]" . preg_quote($k, '/') . "['\"]\s*=>\s*['\"]([^'\"]*)['\"]/", $content, $m)) {
-                    $db[$dest] = $m[1];
-                } else if (preg_match('/\$config\s*\[\s*[\'"]database[\'"]\s*\]\s*\[\s*[\'"]' . preg_quote($k, '/') . '[\'"]\s*\]\s*=\s*[\'"]([^\'"]*)[\'"]/', $content, $m)) {
-                    $db[$dest] = $m[1];
+            $tmp = ['host' => 'localhost', 'name' => '', 'user' => '', 'pass' => ''];
+            foreach ($varMap as $dest => $vars) {
+                $alt = implode('|', $vars);
+                if (preg_match('/\$(?:' . $alt . ')\s*=\s*([\'"])(.*?)\\1/i', $content, $m)) {
+                    $tmp[$dest] = $m[2];
                 }
             }
-            if (!empty($db['name'])) return $db;
+            if (!empty($tmp['name'])) {
+                $db = $tmp;
+            }
         }
+
         return $db;
+    }
+
+    private function getDbConfigsFromPhpFiles()
+    {
+        $results = [];
+        $seenFiles = [];
+
+        $priorityPaths = [
+            'libraries/config.php',
+            'admin/lib/config.php',
+            'admin/libraries/config.php',
+            'config/config.php',
+            'config/database.php',
+            'application/config/database.php',
+            'app/config/database.php',
+            'lib/config.php',
+            'includes/config.php',
+            'include/config.php',
+            'inc/config.php',
+            'system/config/config.php',
+            'config.php',
+        ];
+
+        $tryFile = function ($path) use (&$results, &$seenFiles) {
+            $real = @realpath($path) ?: $path;
+            if (isset($seenFiles[$real]) || !is_file($path) || !is_readable($path)) {
+                return;
+            }
+            $size = @filesize($path);
+            if ($size === false || $size > 262144) {
+                return;
+            }
+            $seenFiles[$real] = true;
+            $raw = @file_get_contents($path);
+            if ($raw === false || $raw === '') {
+                return;
+            }
+            $parsed = $this->parsePhpDbConfigContent($raw);
+            if (!empty($parsed['name'])) {
+                $results[] = $parsed;
+            }
+        };
+
+        foreach ($priorityPaths as $cfgPath) {
+            $tryFile($cfgPath);
+        }
+
+        // Auto-discover config/database PHP files up to depth 3 if priority paths didn't find anything
+        if (empty($results)) {
+            $skipDirs = ['vendor', 'node_modules', 'upload', 'uploads', 'caches', 'cache', 'thumbs', 'watermarks', 'assets', 'images', 'img', 'css', 'js', 'fonts', '.git', 'storage', 'backups', 'tmp', 'temp'];
+            $scanDir = function ($dir, $depth) use (&$scanDir, &$tryFile, $skipDirs) {
+                if ($depth > 3) return;
+                $items = @scandir($dir);
+                if (!is_array($items)) return;
+                foreach ($items as $item) {
+                    if ($item === '.' || $item === '..') continue;
+                    $full = $dir === '.' ? $item : ($dir . '/' . $item);
+                    if (is_dir($full)) {
+                        if (in_array(strtolower($item), $skipDirs, true)) continue;
+                        $scanDir($full, $depth + 1);
+                    } else if (substr(strtolower($item), -4) === '.php') {
+                        if (preg_match('/(config|database|db|conn|setting)/i', $full)) {
+                            $tryFile($full);
+                        }
+                    }
+                }
+            };
+            $scanDir('.', 0);
+        }
+
+        return $results;
     }
 
     private function getDbConfigFromEnv()
@@ -1202,42 +1363,52 @@ class RamboWoonBridge
             if (empty($dbname)) return false;
 
             if (!$clean && function_exists('exec')) {
-                $passPart = !empty($pass) ? "-p\"$pass\"" : "";
-                $cmd = "mysqldump --host={$host} --user={$user} {$passPart} --default-character-set=utf8mb4 --result-file=\"{$outputFile}\" {$dbname} 2>&1";
+                $hostArg = escapeshellarg($host);
+                $userArg = escapeshellarg($user);
+                $passPart = !empty($pass) ? ("-p" . escapeshellarg($pass)) : "";
+                $outArg = escapeshellarg($outputFile);
+                $dbArg = escapeshellarg($dbname);
+                $cmd = "mysqldump --host={$hostArg} --user={$userArg} {$passPart} --single-transaction --quick --default-character-set=utf8mb4 --result-file={$outArg} {$dbArg} 2>&1";
                 $output = [];
                 $returnVar = -1;
                 @exec($cmd, $output, $returnVar);
                 if ($returnVar === 0 && file_exists($outputFile) && filesize($outputFile) > 0) {
                     return true;
                 }
+                @unlink($outputFile);
             }
 
             try {
                 $pdo = $this->getPdoConnection($cfg);
-                $outputSql = "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n";
+                $fp = @fopen($outputFile, 'wb');
+                if (!$fp) return false;
+
+                fwrite($fp, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
                 $tables = $pdo->query("SHOW TABLES")->fetchAll(PDO::FETCH_COLUMN);
 
                 foreach ($tables as $table) {
-                    $outputSql .= "DROP TABLE IF EXISTS `$table`;\n";
+                    fwrite($fp, "DROP TABLE IF EXISTS `$table`;\n");
                     $create = $pdo->query("SHOW CREATE TABLE `$table`")->fetch(PDO::FETCH_ASSOC);
-                    $outputSql .= ($create['Create Table'] ?? '') . ";\n\n";
+                    fwrite($fp, ($create['Create Table'] ?? '') . ";\n\n");
 
                     if (!$clean || $this->isSystemTable($table)) {
-                        $rows = $pdo->query("SELECT * FROM `$table`")->fetchAll(PDO::FETCH_ASSOC);
-                        foreach ($rows as $row) {
-                            $outputSql .= "INSERT INTO `$table` VALUES (";
-                            $vals = array_map(function ($v) use ($pdo) {
-                                return is_null($v) ? "NULL" : $pdo->quote($v);
-                            }, array_values($row));
-                            $outputSql .= implode(', ', $vals) . ");\n";
+                        $stmt = $pdo->query("SELECT * FROM `$table`");
+                        if ($stmt) {
+                            while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+                                $vals = [];
+                                foreach ($row as $v) {
+                                    $vals[] = is_null($v) ? "NULL" : $pdo->quote($v);
+                                }
+                                fwrite($fp, "INSERT INTO `$table` VALUES (" . implode(', ', $vals) . ");\n");
+                            }
                         }
-                        $outputSql .= "\n";
+                        fwrite($fp, "\n");
                     }
                 }
-                $outputSql .= "SET FOREIGN_KEY_CHECKS=1;\n";
-                file_put_contents($outputFile, $outputSql);
+                fwrite($fp, "SET FOREIGN_KEY_CHECKS=1;\n");
+                fclose($fp);
                 return file_exists($outputFile) && filesize($outputFile) > 0;
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 return false;
             }
         };
@@ -1260,84 +1431,108 @@ class RamboWoonBridge
 
     private function packageSource($zipFile, $clean = false)
     {
-        $excludes = ['.agents', 'bridge.php', 'rbw_fullpkg_', basename(__FILE__), 'dist.zip', 'vite.config.js', 'README.md', '.gitignore', 'package_temp.zip', 'backups', basename($zipFile)];
+        $excludes = ['.agents', 'bridge.php', basename(__FILE__), 'dist.zip', 'vite.config.js', 'README.md', '.gitignore', 'package_temp.zip', 'backups', basename($zipFile)];
         $mediaExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'pdf', 'zip', 'rar', 'docx', 'xlsx'];
-        $alwaysEmptyFolders = ['thumbs', 'watermarks', 'caches', 'compiled'];
+        $alwaysEmptyFolders = $clean ? ['thumbs', 'watermarks', 'caches', 'compiled'] : ['caches', 'compiled'];
         
         if (function_exists('exec')) {
-            $excludeStr = '';
+            $excludeStr = ' -x "rbw_fullpkg_*" -x "*/rbw_fullpkg_*"';
             foreach ($excludes as $ex) {
-                $excludeStr .= " -x \"$ex*\" -x \"*/$ex*\"";
+                $excludeStr .= " -x \"$ex\" -x \"*/$ex\" -x \"$ex/*\" -x \"*/$ex/*\"";
             }
             foreach ($alwaysEmptyFolders as $f) {
                 $excludeStr .= " -x \"$f/*\" -x \"*/$f/*\"";
             }
-            $excludeStr .= " -x \"*.zip\" -x \"*/*.zip\" -x \"*.rar\" -x \"backups/*\" -x \"*/backups/*\"";
             if ($clean) {
+                $excludeStr .= " -x \"*.zip\" -x \"*/*.zip\" -x \"*.rar\"";
                 foreach ($mediaExtensions as $ext) {
                     $excludeStr .= " -x \"upload/*.$ext\" -x \"uploads/*.$ext\" -x \"*/upload/*.$ext\" -x \"*/uploads/*.$ext\"";
                 }
             }
-            $cmd = "zip -r $zipFile . $excludeStr";
+            $cmd = "zip -r " . escapeshellarg($zipFile) . " . $excludeStr";
             @exec($cmd, $output, $returnVar);
-            if ($returnVar === 0 && file_exists($zipFile) && filesize($zipFile) > 0) {
+            if (($returnVar === 0 || $returnVar === 18) && file_exists($zipFile) && filesize($zipFile) > 0) {
                 return true;
             }
+            @unlink($zipFile);
         }
 
         if (class_exists('ZipArchive')) {
             $zip = new ZipArchive();
             if ($zip->open($zipFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
-                $files = new RecursiveIteratorIterator(
-                    new RecursiveDirectoryIterator('.', RecursiveDirectoryIterator::SKIP_DOTS),
-                    RecursiveIteratorIterator::SELF_FIRST
-                );
-                foreach ($files as $name => $file) {
-                    $filePath = $file->getRealPath();
-                    $relativePath = substr($filePath, strlen(realpath('.')) + 1);
-                    $relativePathNormalized = str_replace('\\', '/', $relativePath);
-                    
-                    $skip = false;
-                    foreach ($excludes as $ex) {
-                        if (strpos($relativePathNormalized, $ex) === 0 || strpos($relativePathNormalized, '/' . $ex) !== false) {
-                            $skip = true;
-                            break;
-                        }
-                    }
-                    if ($skip) continue;
+                try {
+                    $rootReal = realpath('.');
+                    $files = new RecursiveIteratorIterator(
+                        new RecursiveDirectoryIterator('.', RecursiveDirectoryIterator::SKIP_DOTS),
+                        RecursiveIteratorIterator::SELF_FIRST,
+                        RecursiveIteratorIterator::CATCH_GET_CHILD
+                    );
+                    $addedCount = 0;
+                    foreach ($files as $name => $file) {
+                        $filePath = $file->getRealPath();
+                        if ($filePath === false) continue;
+                        $relativePath = substr($filePath, strlen($rootReal) + 1);
+                        $relativePathNormalized = str_replace('\\', '/', $relativePath);
+                        if ($relativePathNormalized === '' || $relativePathNormalized === false) continue;
 
-                    $isAlwaysEmpty = false;
-                    foreach ($alwaysEmptyFolders as $f) {
-                        if (strpos($relativePathNormalized, $f . '/') !== false || strpos($relativePathNormalized, $f) === 0) {
-                            $isAlwaysEmpty = true;
-                            break;
-                        }
-                    }
-
-                    if ($isAlwaysEmpty) {
-                        if ($file->isDir()) {
-                            $zip->addEmptyDir($relativePathNormalized);
-                        }
-                        continue;
-                    }
-
-                    $isUploadFolder = (strpos($relativePathNormalized, 'upload/') !== false || strpos($relativePathNormalized, 'uploads/') !== false || strpos($relativePathNormalized, 'upload') === 0 || strpos($relativePathNormalized, 'uploads') === 0);
-                    if ($file->isDir()) {
-                        if ($isUploadFolder) {
-                            $zip->addEmptyDir($relativePathNormalized);
-                        }
-                    } else {
-                        if ($clean && $isUploadFolder) {
-                            $ext = strtolower(pathinfo($relativePathNormalized, PATHINFO_EXTENSION));
-                            if (in_array($ext, $mediaExtensions)) {
-                                continue;
+                        $segments = explode('/', $relativePathNormalized);
+                        $skip = false;
+                        foreach ($segments as $seg) {
+                            if (strpos($seg, 'rbw_fullpkg_') === 0 || in_array($seg, $excludes, true)) {
+                                $skip = true;
+                                break;
                             }
                         }
-                        $zip->addFile($filePath, $relativePathNormalized);
+                        if ($skip) continue;
+
+                        $isAlwaysEmpty = false;
+                        foreach ($segments as $idx => $seg) {
+                            if (in_array($seg, $alwaysEmptyFolders, true)) {
+                                // Skip children inside the empty folder, but keep the folder itself
+                                if ($idx < count($segments) - 1 || !$file->isDir()) {
+                                    $isAlwaysEmpty = true;
+                                } else {
+                                    $zip->addEmptyDir($relativePathNormalized);
+                                    $isAlwaysEmpty = true;
+                                }
+                                break;
+                            }
+                        }
+                        if ($isAlwaysEmpty) continue;
+
+                        if ($file->isDir()) {
+                            $zip->addEmptyDir($relativePathNormalized);
+                        } else if ($file->isReadable()) {
+                            $isUploadFolder = false;
+                            foreach ($segments as $seg) {
+                                if ($seg === 'upload' || $seg === 'uploads') {
+                                    $isUploadFolder = true;
+                                    break;
+                                }
+                            }
+                            if ($clean && $isUploadFolder) {
+                                $ext = strtolower(pathinfo($relativePathNormalized, PATHINFO_EXTENSION));
+                                if (in_array($ext, $mediaExtensions)) {
+                                    continue;
+                                }
+                            }
+                            $zip->addFile($filePath, $relativePathNormalized);
+                            $addedCount++;
+                            // Flush open file descriptors periodically to avoid ulimit -n (EMFILE) on large full sources
+                            if ($addedCount % 400 === 0) {
+                                $zip->close();
+                                if ($zip->open($zipFile, ZipArchive::CREATE) !== true) {
+                                    return false;
+                                }
+                            }
+                        }
                     }
+                    $zip->close();
+                    return file_exists($zipFile) && filesize($zipFile) > 0;
+                } catch (\Throwable $e) {
+                    @$zip->close();
+                    return false;
                 }
-                $zip->close();
-                return file_exists($zipFile) && filesize($zipFile) > 0;
             }
         }
         return false;
@@ -1381,7 +1576,7 @@ class RamboWoonBridge
                 }
             }
 
-            $zipFile = $projectName . '_full_' . time() . '.zip';
+            $zipFile = $projectName . '_' . time() . '_full.zip';
             @unlink($zipFile);
             if (!$this->packageSource($zipFile, false)) {
                 @unlink($sqlFile);
@@ -1433,7 +1628,7 @@ class RamboWoonBridge
             }
         }
 
-        $zipFile = $projectName . '_' . time() . '.zip';
+        $zipFile = $projectName . '_' . time() . '_empty.zip';
         @unlink($zipFile);
 
         if (!$this->packageSource($zipFile, true)) {
@@ -1472,7 +1667,7 @@ class RamboWoonBridge
     {
         $file = $_GET['file'] ?? '';
         $file = basename($file);
-        if (preg_match('/^[a-zA-Z0-9_-]+_\d+\.zip$/', $file) && file_exists($file)) {
+        if (preg_match('/^[a-zA-Z0-9_-]+_\d+(?:_(?:full|empty))?\.zip$/', $file) && file_exists($file)) {
             @set_time_limit(0);
             @ini_set('memory_limit', '512M');
             while (ob_get_level()) {
@@ -1504,7 +1699,7 @@ class RamboWoonBridge
         header('Content-Type: application/json');
         $file = $_POST['file'] ?? ($_GET['file'] ?? '');
         $file = basename($file);
-        if (preg_match('/^[a-zA-Z0-9_-]+_\d+\.zip$/', $file) && file_exists($file)) {
+        if (preg_match('/^[a-zA-Z0-9_-]+_\d+(?:_(?:full|empty))?\.zip$/', $file) && file_exists($file)) {
             @unlink($file);
         }
         echo json_encode(['status' => 'success']);

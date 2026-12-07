@@ -2,10 +2,10 @@ import { ScrollView } from "std-widgets.slint";
 import "./fonts/Inter.ttf";
 import { Theme } from "theme.slint";
 import {
-    CacheItemRow, DemoServerRow, EmailRow, FzFileRow, FzQueueItemRow,
-    HostEntryRow, ProBackupItemRow, ProCategoryRow, ProFontItemRow,
+    CacheItemRow, DemoServerRow, EmailRow, FzFileRow, FzHistoryRow, FzQueueItemRow,
+    FzSmTreeRow, HostEntryRow, ProBackupItemRow, ProCategoryRow, ProFmTreeRow, ProFontItemRow,
     ProHistoryItemRow, ProHostFileRow, ProImageItemRow, ProMediaGroupRow, ProProjectRow,
-    ProSchemaItemRow, ProSeedSubTypeRow, ProStepItemRow, SiteRow, StoreItemRow
+    ProSchemaItemRow, ProSeedSubTypeRow, ProStatusCheckRow, ProStepItemRow, ProSyncDiffLine, ProSyncItemRow, ProFontVariantChip, SiteRow, StoreItemRow
 } from "types.slint";
 import { Btn, IconBtn, SvgIcon, ToastPopup } from "widgets.slint";
 import { DashboardTab } from "dashboard_tab.slint";
@@ -19,9 +19,9 @@ import { AboutTab } from "about_tab.slint";
 import { ModalsLayer } from "modals.slint";
 
 export {
-    Theme, SiteRow, EmailRow, StoreItemRow, DemoServerRow, FzFileRow, FzQueueItemRow,
-    ProCategoryRow, ProProjectRow, ProImageItemRow, ProMediaGroupRow, ProSeedSubTypeRow,
-    ProFontItemRow, ProSchemaItemRow, ProHostFileRow, ProBackupItemRow, ProStepItemRow,
+    Theme, SiteRow, EmailRow, StoreItemRow, DemoServerRow, FzFileRow, FzQueueItemRow, FzHistoryRow,
+    FzSmTreeRow, ProCategoryRow, ProProjectRow, ProImageItemRow, ProMediaGroupRow, ProSeedSubTypeRow,
+    ProFontItemRow, ProFontVariantChip, ProSchemaItemRow, ProHostFileRow, ProBackupItemRow, ProStepItemRow,
     ProHistoryItemRow, HostEntryRow, CacheItemRow
 }
 
@@ -162,10 +162,12 @@ export component MainWindow inherits Window {
     in property <bool> fz-connected: false;
     in property <string> fz-conn-badge: "Chưa kết nối";
     in property <[string]> fz-local-roots: [];
+    in property <[string]> fz-local-crumbs: [];
     in-out property <string> fz-local-path: "";
     in property <[FzFileRow]> fz-local-entries: [];
     in-out property <string> fz-local-filter: "";
     in property <int> fz-local-selected-count: 0;
+    in property <[string]> fz-remote-crumbs: [];
     in-out property <string> fz-remote-path: "/";
     in property <[FzFileRow]> fz-remote-entries: [];
     in-out property <string> fz-remote-filter: "";
@@ -176,7 +178,9 @@ export component MainWindow inherits Window {
     in property <string> fz-active-watch-id: "";
     in property <string> fz-active-watch-file: "";
     in property <[FzQueueItemRow]> fz-queue-items: [];
+    in property <[FzHistoryRow]> fz-history-items: [];
     in property <string> fz-queue-summary: "Đang chạy: 0 · Chờ: 0 · Xong: 0";
+    in-out property <bool> fz-queue-collapsed: false;
     in property <int> fz-queue-count-active: 0;
     in property <int> fz-queue-count-done: 0;
     in property <int> fz-queue-count-failed: 0;
@@ -245,6 +249,8 @@ export component MainWindow inherits Window {
     in property <string> pro-detail-php: "";
     in property <[string]> pro-available-phps: [];
     in property <bool> pro-detail-has-demo: false;
+    in property <bool> pro-detail-has-prod: false;
+    in property <bool> pro-detail-lock-demo: false;
     in property <string> pro-detail-demo-url: "";
     in property <string> pro-detail-local-url: "";
     in property <string> pro-detail-size: "";
@@ -276,6 +282,8 @@ export component MainWindow inherits Window {
     in-out property <string> pro-font-source-mode: "local";
     in-out property <string> pro-font-search-query: "";
     in property <[ProFontItemRow]> pro-font-results: [];
+    in property <[ProFontItemRow]> pro-font-woff-cards: [];
+    in property <[ProFontItemRow]> pro-font-convert-cards: [];
     in property <[ProFontItemRow]> pro-installed-fonts: [];
     in property <string> pro-fonts-css-preview: "";
     in-out property <float> pro-webp-quality: 100.0;
@@ -299,13 +307,42 @@ export component MainWindow inherits Window {
     in-out property <string> pro-fm-search-query: "";
     in-out property <string> pro-fm-current-path: "/";
     in property <[ProHostFileRow]> pro-fm-entries: [];
+    in property <[ProFmTreeRow]> pro-fm-tree: [];
+    in-out property <int> pro-fm-selected-count: 0;
+    in-out property <bool> pro-fm-select-all: false;
     in-out property <string> pro-fm-editor-path: "";
     in-out property <string> pro-fm-editor-content: "";
     in-out property <string> pro-sync-env: "demo";
     in-out property <bool> pro-sync-clear-data: false;
-    in property <[ProHostFileRow]> pro-sync-diff-entries: [];
+    in-out property <bool> pro-sync-is-scanning: false;
+    in-out property <bool> pro-sync-scanned: false;
+    in-out property <string> pro-sync-filter: "all";
+    in-out property <string> pro-sync-scope: "all";
+    in-out property <string> pro-sync-search: "";
+    in-out property <int> pro-sync-total-count: 0;
+    in-out property <int> pro-sync-upload-count: 0;
+    in-out property <int> pro-sync-download-count: 0;
+    in-out property <int> pro-sync-conflict-count: 0;
+    in-out property <int> pro-sync-selected-count: 0;
+    in-out property <bool> pro-sync-select-all: false;
+    in-out property <int> pro-sync-admin-count: 0;
+    in-out property <int> pro-sync-web-count: 0;
+    in-out property <int> pro-sync-other-count: 0;
+    in-out property <int> pro-sync-dup-count: 0;
+    in-out property <bool> pro-sync-db-has-diff: false;
+    in-out property <string> pro-sync-db-info: "";
+    in-out property <int> pro-sync-db-upload-count: 0;
+    in-out property <int> pro-sync-db-download-count: 0;
+    in-out property <string> pro-sync-db-upload-summary: "";
+    in-out property <string> pro-sync-db-download-summary: "";
+    in property <[ProSyncItemRow]> pro-sync-diff-entries: [];
     in property <[ProBackupItemRow]> pro-backup-items: [];
     in property <string> pro-backup-preview-content: "";
+    in-out property <string> modal-sync-diff-path: "";
+    in-out property <string> modal-sync-diff-stats: "";
+    in property <[ProSyncDiffLine]> modal-sync-diff-lines: [];
+    in-out property <string> modal-sync-diff-local: "";
+    in-out property <string> modal-sync-diff-remote: "";
 
     // About Tab
     in property <string> current-version: "2.0.1";
@@ -335,6 +372,21 @@ export component MainWindow inherits Window {
     in property <float> modal-step-progress: 0.0;
     in property <string> modal-step-status-text: "";
     in property <string> modal-step-log-text: "";
+    in property <string> modal-pre-deploy-desc: "";
+    in-out property <string> modal-pre-deploy-db-suffix: "";
+    in property <[string]> modal-pre-deploy-server-names: [];
+    in-out property <string> modal-pre-deploy-server: "";
+    in-out property <bool> modal-pre-deploy-ssl: false;
+    in-out property <bool> modal-pre-deploy-pack-upload: true;
+    in-out property <bool> modal-pre-deploy-use-7zip: true;
+    in-out property <bool> modal-pre-deploy-export-upload: true;
+    in-out property <bool> modal-pre-deploy-create-db: true;
+    in-out property <bool> modal-pre-deploy-extract-setup: true;
+    in property <string> modal-deploy-db-confirm-msg: "";
+    in property <string> modal-pro-confirm-title: "";
+    in property <string> modal-pro-confirm-msg: "";
+    in property <bool> modal-pro-confirm-danger: false;
+    in-out property <string> modal-pro-confirm-action: "";
     in-out property <string> modal-new-proj-name: "";
     in-out property <string> modal-new-proj-cat: "";
     in-out property <string> modal-new-proj-db: "";
@@ -352,6 +404,17 @@ export component MainWindow inherits Window {
     in-out property <string> modal-change-type-old: "";
     in-out property <string> modal-change-type-new: "";
     in property <string> modal-check-status-report: "";
+    in property <int> modal-check-status-total: 0;
+    in property <int> modal-check-status-prod: 0;
+    in property <int> modal-check-status-demo: 0;
+    in property <int> modal-check-status-local: 0;
+    in property <[ProStatusCheckRow]> modal-check-status-rows: [];
+    in property <string> modal-check-status-error: "";
+    in-out property <string> modal-php-select-proj: "";
+    in-out property <string> modal-php-select-cat: "";
+    in-out property <string> modal-php-select-current: "";
+    in property <[string]> modal-php-select-options: [];
+    in-out property <string> modal-add-cat-name: "";
     in-out property <string> modal-host-add-ip: "127.0.0.1";
     in-out property <string> modal-host-add-domain: "";
     in-out property <string> modal-host-add-comment: "";
@@ -359,7 +422,32 @@ export component MainWindow inherits Window {
     in-out property <string> modal-host-raw-content: "";
     in property <[CacheItemRow]> modal-cache-items: [];
     in-out property <string> modal-seed-ai-image-path: "";
-    in-out property <string> modal-fz-sites-json: "[]";
+    in-out property <image> modal-seed-ai-preview-img;
+    in-out property <bool> modal-seed-ai-has-preview: false;
+    in-out property <string> modal-seed-ai-filename: "";
+    in-out property <string> modal-seed-ai-prompt: "";
+    in-out property <string> modal-seed-ai-model: "Gemini 3.6 Flash (Khuyên dùng - Nhanh & Vision chuẩn)";
+    in property <[FzSmTreeRow]> fz-sm-rows: [];
+    in property <string> fz-sm-selected-kind: "";
+    in-out property <string> fz-sm-quick-paste: "";
+    in-out property <string> fz-sm-name: "";
+    in-out property <string> fz-sm-host: "";
+    in-out property <string> fz-sm-port: "21";
+    in-out property <string> fz-sm-tls: "auto";
+    in-out property <string> fz-sm-user: "";
+    in-out property <string> fz-sm-pass: "";
+    in-out property <string> fz-sm-root: "/public_html";
+    in-out property <string> fz-sm-domain: "";
+    in-out property <string> fz-sm-da-port: "2222";
+    in property <string> modal-fz-ext-save-filename: "";
+    in property <string> modal-fz-ext-save-remote-path: "";
+    in-out property <bool> modal-fz-ext-save-stop-watch: false;
+    in-out property <bool> modal-fz-ext-save-auto-future: false;
+    in property <string> modal-fz-confirm-delete-title: "";
+    in property <string> modal-fz-confirm-delete-msg: "";
+    in property <[string]> modal-fz-confirm-delete-items: [];
+    in property <string> modal-fz-diagnose-summary: "";
+    in property <string> modal-fz-diagnose-log: "";
 
     // Window & Nav Callbacks
     callback tab-changed(string);
@@ -410,12 +498,20 @@ export component MainWindow inherits Window {
     // FileZilla
     callback fz-preset-selected(int);
     callback fz-open-site-manager();
-    callback fz-save-sites();
+    callback fz-sm-select(string);
+    callback fz-sm-add-folder();
+    callback fz-sm-add-site();
+    callback fz-sm-duplicate();
+    callback fz-sm-delete();
+    callback fz-sm-parse-paste();
+    callback fz-sm-save(bool);
     callback fz-connect();
     callback fz-disconnect();
     callback fz-diagnose();
     callback fz-download-full-zip();
+    callback fz-download-clean-zip();
     callback fz-local-root-selected(string);
+    callback fz-local-crumb-clicked(int);
     callback fz-local-navigate(string);
     callback fz-local-filter-changed(string);
     callback fz-local-up();
@@ -423,11 +519,17 @@ export component MainWindow inherits Window {
     callback fz-local-mkdir(string);
     callback fz-local-new-file(string);
     callback fz-local-rename(string);
+    callback fz-local-move(string);
     callback fz-local-delete();
     callback fz-local-open-explorer();
+    callback fz-local-open-explorer-path(string);
+    callback fz-local-open-editor(string);
+    callback fz-local-read-text(string);
     callback fz-toggle-local-select(int);
+    callback fz-select-local-single(int);
     callback fz-upload-selected();
     callback fz-remote-navigate(string);
+    callback fz-remote-crumb-clicked(int);
     callback fz-remote-home();
     callback fz-remote-filter-changed(string);
     callback fz-remote-up();
@@ -435,19 +537,31 @@ export component MainWindow inherits Window {
     callback fz-remote-mkdir(string);
     callback fz-remote-new-file(string);
     callback fz-remote-rename(string);
+    callback fz-remote-move(string);
     callback fz-remote-delete();
     callback fz-remote-chmod(string);
     callback fz-remote-open-editor(string);
     callback fz-remote-read-text(string);
     callback fz-remote-extract-zip(string);
     callback fz-toggle-remote-select(int);
+    callback fz-select-remote-single(int);
     callback fz-download-selected();
     callback fz-save-inline-text();
+    callback fz-copy-text(string);
     callback fz-confirm-upload-edited();
+    callback fz-ext-save-confirm();
+    callback fz-confirm-delete-proceed();
+    callback fz-drag-started(string, int);
+    callback fz-drag-drop-execute(string, string);
     callback fz-stop-edit-watch();
     callback fz-cancel-queue();
+    callback fz-cancel-queue-job(int);
     callback fz-retry-failed();
+    callback fz-retry-queue-job(int);
+    callback fz-open-queue-local(string);
     callback fz-clear-finished();
+    callback fz-undo-history(int);
+    callback fz-clear-history();
 
     // Store
     callback store-select-category(string);
@@ -488,9 +602,13 @@ export component MainWindow inherits Window {
     callback pro-batch-screenshots();
     callback pro-open-detail(string, string);
     callback pro-back-dashboard();
-    callback pro-auto-login(string, string);
+    callback pro-auto-login(string, string, string);
     callback pro-capture-screenshot(string, string);
     callback pro-toggle-lock-demo(string, string);
+    callback pro-open-php-picker(string, string, string);
+    callback pro-php-select-apply(string);
+    callback pro-open-add-category();
+    callback pro-add-category-create();
     callback pro-change-php(string);
     callback pro-clear-project-cache();
     callback pro-open-editor();
@@ -499,6 +617,9 @@ export component MainWindow inherits Window {
     callback pro-switch-sub-tab(string);
     callback pro-save-config();
     callback pro-deploy-demo(bool);
+    callback pro-confirm-deploy-demo();
+    callback pro-deploy-db-confirm-choice(string);
+    callback pro-confirm-proceed();
     callback pro-publish-prod();
     callback pro-install-ssl();
     callback pro-integrate-amp();
@@ -523,6 +644,9 @@ export component MainWindow inherits Window {
     callback pro-font-search(string);
     callback pro-font-reindex();
     callback pro-font-install(int);
+    callback pro-font-download-google(int);
+    callback pro-font-toggle-variant(int, int);
+    callback pro-font-toggle-all(int);
     callback pro-font-remove(string);
     callback pro-webp-scan();
     callback pro-webp-toggle-all();
@@ -538,6 +662,7 @@ export component MainWindow inherits Window {
     callback pro-trim-undo();
     callback pro-am-scan(string);
     callback pro-am-toggle-group(int);
+    callback pro-am-toggle-image(int, int);
     callback pro-am-toggle-all();
     callback pro-am-execute();
     callback pro-seed-load-types(string, bool);
@@ -546,6 +671,8 @@ export component MainWindow inherits Window {
     callback pro-seed-toggle-image(int);
     callback pro-seed-run(bool);
     callback pro-seed-ai-browse();
+    callback pro-seed-ai-paste();
+    callback pro-seed-ai-clear();
     callback pro-fm-set-env(string);
     callback pro-fm-search(string);
     callback pro-fm-list(string);
@@ -557,10 +684,25 @@ export component MainWindow inherits Window {
     callback pro-fm-upload-file();
     callback pro-fm-clear-compiled();
     callback pro-fm-open-vscode(string);
+    callback pro-fm-load-tree();
+    callback pro-fm-tree-click(int);
+    callback pro-fm-toggle-select(int);
+    callback pro-fm-toggle-select-all();
+    callback pro-fm-delete-selected();
+    callback pro-fm-clear-selection();
     callback pro-sync-set-env(string);
-    callback pro-sync-compare();
+    callback pro-sync-compare(bool);
+    callback pro-sync-set-filter(string);
+    callback pro-sync-set-scope(string);
+    callback pro-sync-set-search(string);
+    callback pro-sync-quick-select(string);
+    callback pro-sync-toggle-select(int);
+    callback pro-sync-toggle-select-all();
+    callback pro-sync-cycle-action(int);
     callback pro-sync-execute-files();
-    callback pro-sync-execute-db();
+    callback pro-sync-execute-single(int);
+    callback pro-sync-open-diff(string);
+    callback pro-sync-execute-db(string);
     callback pro-backup-load();
     callback pro-backup-view(string);
     callback pro-backup-restore(string);
@@ -759,6 +901,8 @@ export component MainWindow inherits Window {
                     spacing: 0px;
 
                     ScrollView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         vertical-stretch: 1;
                         VerticalLayout {
                             padding: 10px;
@@ -773,7 +917,7 @@ export component MainWindow inherits Window {
                             Rectangle { height: 10px; }
                             Text { text: "CÔNG CỤ"; font-size: 10.5px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
                             Rectangle { height: 4px; }
-                            NavItem { icon: @image-url("icons/harddrive.svg"); label: "Host Explorer"; badge-text: root.fz-queue-count > 0 ? (root.fz-queue-count + "") : ""; active: active-tab == "filezilla"; clicked => { root.active-tab = "filezilla"; root.tab-changed("filezilla"); } }
+                            NavItem { icon: @image-url("icons/harddrive.svg"); label: "Host Explorer"; badge-text: root.fz-queue-count > 999 ? "999+" : (root.fz-queue-count > 0 ? (root.fz-queue-count + "") : ""); active: active-tab == "filezilla"; clicked => { root.active-tab = "filezilla"; root.tab-changed("filezilla"); } }
                             NavItem { icon: @image-url("icons/package.svg"); label: "Kho tải phần mềm"; active: active-tab == "store"; clicked => { root.active-tab = "store"; root.tab-changed("store"); } }
                             NavItem { icon: @image-url("icons/settings.svg"); label: "Cài đặt chung"; active: active-tab == "settings"; clicked => { root.active-tab = "settings"; root.tab-changed("settings"); } }
 
@@ -973,10 +1117,12 @@ export component MainWindow inherits Window {
                     is-connected: root.fz-connected;
                     conn-badge: root.fz-conn-badge;
                     local-roots: root.fz-local-roots;
+                    local-crumbs: root.fz-local-crumbs;
                     local-path <=> root.fz-local-path;
                     local-entries: root.fz-local-entries;
                     local-filter <=> root.fz-local-filter;
                     local-selected-count: root.fz-local-selected-count;
+                    remote-crumbs: root.fz-remote-crumbs;
                     remote-path <=> root.fz-remote-path;
                     remote-entries: root.fz-remote-entries;
                     remote-filter <=> root.fz-remote-filter;
@@ -987,7 +1133,9 @@ export component MainWindow inherits Window {
                     active-watch-id: root.fz-active-watch-id;
                     active-watch-file: root.fz-active-watch-file;
                     queue-items: root.fz-queue-items;
+                    history-items: root.fz-history-items;
                     queue-summary: root.fz-queue-summary;
+                    queue-collapsed <=> root.fz-queue-collapsed;
                     queue-count-active: root.fz-queue-count-active;
                     queue-count-done: root.fz-queue-count-done;
                     queue-count-failed: root.fz-queue-count-failed;
@@ -1001,7 +1149,10 @@ export component MainWindow inherits Window {
                     disconnect-server => { root.fz-disconnect(); }
                     diagnose-server => { root.fz-diagnose(); }
                     download-full-zip => { root.fz-download-full-zip(); }
+                    download-clean-zip => { root.fz-download-clean-zip(); }
+                    open-fz-settings => { root.active-modal = "fz-settings"; }
                     local-root-selected(r) => { root.fz-local-root-selected(r); }
+                    local-crumb-clicked(i) => { root.fz-local-crumb-clicked(i); }
                     local-navigate(p) => { root.fz-local-navigate(p); }
                     local-filter-changed(f) => { root.fz-local-filter-changed(f); }
                     local-up => { root.fz-local-up(); }
@@ -1009,11 +1160,17 @@ export component MainWindow inherits Window {
                     local-mkdir(n) => { root.fz-local-mkdir(n); }
                     local-new-file(n) => { root.fz-local-new-file(n); }
                     local-rename(n) => { root.fz-local-rename(n); }
+                    local-move(d) => { root.fz-local-move(d); }
                     local-delete => { root.fz-local-delete(); }
                     local-open-explorer => { root.fz-local-open-explorer(); }
+                    local-open-explorer-path(p) => { root.fz-local-open-explorer-path(p); }
+                    local-open-editor(p) => { root.fz-local-open-editor(p); }
+                    local-read-text(p) => { root.fz-local-read-text(p); }
                     toggle-local-select(i) => { root.fz-toggle-local-select(i); }
+                    select-local-single(i) => { root.fz-select-local-single(i); }
                     upload-selected => { root.fz-upload-selected(); }
                     remote-navigate(p) => { root.fz-remote-navigate(p); }
+                    remote-crumb-clicked(i) => { root.fz-remote-crumb-clicked(i); }
                     remote-home => { root.fz-remote-home(); }
                     remote-filter-changed(f) => { root.fz-remote-filter-changed(f); }
                     remote-up => { root.fz-remote-up(); }
@@ -1021,19 +1178,29 @@ export component MainWindow inherits Window {
                     remote-mkdir(n) => { root.fz-remote-mkdir(n); }
                     remote-new-file(n) => { root.fz-remote-new-file(n); }
                     remote-rename(n) => { root.fz-remote-rename(n); }
+                    remote-move(d) => { root.fz-remote-move(d); }
                     remote-delete => { root.fz-remote-delete(); }
                     remote-chmod(m) => { root.fz-remote-chmod(m); }
                     remote-open-editor(p) => { root.fz-remote-open-editor(p); }
                     remote-read-text(p) => { root.fz-remote-read-text(p); }
                     remote-extract-zip(p) => { root.fz-remote-extract-zip(p); }
                     toggle-remote-select(i) => { root.fz-toggle-remote-select(i); }
+                    select-remote-single(i) => { root.fz-select-remote-single(i); }
                     download-selected => { root.fz-download-selected(); }
                     save-inline-text => { root.fz-save-inline-text(); }
+                    copy-text(t) => { root.fz-copy-text(t); }
                     confirm-upload-edited => { root.fz-confirm-upload-edited(); }
                     stop-edit-watch => { root.fz-stop-edit-watch(); }
                     cancel-queue => { root.fz-cancel-queue(); }
+                    cancel-queue-job(id) => { root.fz-cancel-queue-job(id); }
                     retry-failed => { root.fz-retry-failed(); }
+                    retry-queue-job(id) => { root.fz-retry-queue-job(id); }
+                    open-queue-local(p) => { root.fz-open-queue-local(p); }
                     clear-finished => { root.fz-clear-finished(); }
+                    undo-history(id) => { root.fz-undo-history(id); }
+                    clear-history => { root.fz-clear-history(); }
+                    drag-started(p, i) => { root.fz-drag-started(p, i); }
+                    drag-drop-execute(p, d) => { root.fz-drag-drop-execute(p, d); }
                 }
 
                 if active-tab == "store": StoreTab {
@@ -1117,6 +1284,8 @@ export component MainWindow inherits Window {
                     detail-php: root.pro-detail-php;
                     available-phps: root.pro-available-phps;
                     detail-has-demo: root.pro-detail-has-demo;
+                    detail-has-prod: root.pro-detail-has-prod;
+                    detail-lock-demo: root.pro-detail-lock-demo;
                     detail-demo-url: root.pro-detail-demo-url;
                     detail-local-url: root.pro-detail-local-url;
                     detail-size: root.pro-detail-size;
@@ -1148,6 +1317,8 @@ export component MainWindow inherits Window {
                     font-source-mode <=> root.pro-font-source-mode;
                     font-search-query <=> root.pro-font-search-query;
                     font-results: root.pro-font-results;
+                    font-woff-cards: root.pro-font-woff-cards;
+                    font-convert-cards: root.pro-font-convert-cards;
                     installed-fonts: root.pro-installed-fonts;
                     fonts-css-preview: root.pro-fonts-css-preview;
                     webp-quality <=> root.pro-webp-quality;
@@ -1171,10 +1342,34 @@ export component MainWindow inherits Window {
                     fm-search-query <=> root.pro-fm-search-query;
                     fm-current-path <=> root.pro-fm-current-path;
                     fm-entries: root.pro-fm-entries;
+                    fm-tree: root.pro-fm-tree;
+                    fm-selected-count: root.pro-fm-selected-count;
+                    fm-select-all: root.pro-fm-select-all;
                     fm-editor-path <=> root.pro-fm-editor-path;
                     fm-editor-content <=> root.pro-fm-editor-content;
                     sync-env <=> root.pro-sync-env;
                     sync-clear-data <=> root.pro-sync-clear-data;
+                    sync-is-scanning: root.pro-sync-is-scanning;
+                    sync-scanned: root.pro-sync-scanned;
+                    sync-filter: root.pro-sync-filter;
+                    sync-scope: root.pro-sync-scope;
+                    sync-search <=> root.pro-sync-search;
+                    sync-total-count: root.pro-sync-total-count;
+                    sync-upload-count: root.pro-sync-upload-count;
+                    sync-download-count: root.pro-sync-download-count;
+                    sync-conflict-count: root.pro-sync-conflict-count;
+                    sync-selected-count: root.pro-sync-selected-count;
+                    sync-select-all: root.pro-sync-select-all;
+                    sync-admin-count: root.pro-sync-admin-count;
+                    sync-web-count: root.pro-sync-web-count;
+                    sync-other-count: root.pro-sync-other-count;
+                    sync-dup-count: root.pro-sync-dup-count;
+                    sync-db-has-diff: root.pro-sync-db-has-diff;
+                    sync-db-info: root.pro-sync-db-info;
+                    sync-db-upload-count: root.pro-sync-db-upload-count;
+                    sync-db-download-count: root.pro-sync-db-download-count;
+                    sync-db-upload-summary: root.pro-sync-db-upload-summary;
+                    sync-db-download-summary: root.pro-sync-db-download-summary;
                     sync-diff-entries: root.pro-sync-diff-entries;
                     backup-items: root.pro-backup-items;
                     backup-preview-content: root.pro-backup-preview-content;
@@ -1192,9 +1387,11 @@ export component MainWindow inherits Window {
                     open-project-detail(n, c) => { root.pro-open-detail(n, c); }
                     back-to-dashboard => { root.pro-back-dashboard(); }
                     open-url(u) => { root.open-browser(u); }
-                    auto-login-admin(n, c) => { root.pro-auto-login(n, c); }
+                    auto-login-admin(n, c, e) => { root.pro-auto-login(n, c, e); }
                     capture-screenshot(n, c) => { root.pro-capture-screenshot(n, c); }
                     toggle-lock-demo(n, c) => { root.pro-toggle-lock-demo(n, c); }
+                    open-php-picker(n, c, v) => { root.pro-open-php-picker(n, c, v); }
+                    open-add-category => { root.pro-open-add-category(); }
                     change-project-php(v) => { root.pro-change-php(v); }
                     clear-project-cache => { root.pro-clear-project-cache(); }
                     open-project-editor => { root.pro-open-editor(); }
@@ -1220,6 +1417,9 @@ export component MainWindow inherits Window {
                     font-search(q) => { root.pro-font-search(q); }
                     font-reindex => { root.pro-font-reindex(); }
                     font-install(i) => { root.pro-font-install(i); }
+                    font-download-google(i) => { root.pro-font-download-google(i); }
+                    font-toggle-variant(ci, vi) => { root.pro-font-toggle-variant(ci, vi); }
+                    font-toggle-all(ci) => { root.pro-font-toggle-all(ci); }
                     font-remove(f) => { root.pro-font-remove(f); }
                     webp-scan => { root.pro-webp-scan(); }
                     webp-toggle-all => { root.pro-webp-toggle-all(); }
@@ -1235,6 +1435,7 @@ export component MainWindow inherits Window {
                     trim-undo => { root.pro-trim-undo(); }
                     am-scan(k) => { root.pro-am-scan(k); }
                     am-toggle-group(i) => { root.pro-am-toggle-group(i); }
+                    am-toggle-image(gi, ii) => { root.pro-am-toggle-image(gi, ii); }
                     am-toggle-all => { root.pro-am-toggle-all(); }
                     am-execute => { root.pro-am-execute(); }
                     seed-load-types(k, force) => { root.pro-seed-load-types(k, force); }
@@ -1254,10 +1455,25 @@ export component MainWindow inherits Window {
                     fm-upload-file => { root.pro-fm-upload-file(); }
                     fm-clear-compiled => { root.pro-fm-clear-compiled(); }
                     fm-open-vscode(p) => { root.pro-fm-open-vscode(p); }
+                    fm-load-tree => { root.pro-fm-load-tree(); }
+                    fm-tree-click(i) => { root.pro-fm-tree-click(i); }
+                    fm-toggle-select(i) => { root.pro-fm-toggle-select(i); }
+                    fm-toggle-select-all => { root.pro-fm-toggle-select-all(); }
+                    fm-delete-selected => { root.pro-fm-delete-selected(); }
+                    fm-clear-selection => { root.pro-fm-clear-selection(); }
                     sync-set-env(e) => { root.pro-sync-set-env(e); }
-                    sync-compare => { root.pro-sync-compare(); }
+                    sync-compare(b) => { root.pro-sync-compare(b); }
+                    sync-set-filter(f) => { root.pro-sync-set-filter(f); }
+                    sync-set-scope(s) => { root.pro-sync-set-scope(s); }
+                    sync-set-search(q) => { root.pro-sync-set-search(q); }
+                    sync-quick-select(m) => { root.pro-sync-quick-select(m); }
+                    sync-toggle-select(i) => { root.pro-sync-toggle-select(i); }
+                    sync-toggle-select-all => { root.pro-sync-toggle-select-all(); }
+                    sync-cycle-action(i) => { root.pro-sync-cycle-action(i); }
                     sync-execute-files => { root.pro-sync-execute-files(); }
-                    sync-execute-db => { root.pro-sync-execute-db(); }
+                    sync-execute-single(i) => { root.pro-sync-execute-single(i); }
+                    sync-open-diff(p) => { root.pro-sync-open-diff(p); }
+                    sync-execute-db(d) => { root.pro-sync-execute-db(d); }
                     backup-load => { root.pro-backup-load(); }
                     backup-view(id) => { root.pro-backup-view(id); }
                     backup-restore(id) => { root.pro-backup-restore(id); }
@@ -1310,6 +1526,23 @@ export component MainWindow inherits Window {
         step-status-text: root.modal-step-status-text;
         step-log-text: root.modal-step-log-text;
         step-done => { root.pro-step-done(); }
+        pre-deploy-desc: root.modal-pre-deploy-desc;
+        pre-deploy-db-suffix <=> root.modal-pre-deploy-db-suffix;
+        pre-deploy-server-names: root.modal-pre-deploy-server-names;
+        pre-deploy-server <=> root.modal-pre-deploy-server;
+        pre-deploy-ssl <=> root.modal-pre-deploy-ssl;
+        pre-deploy-pack-upload <=> root.modal-pre-deploy-pack-upload;
+        pre-deploy-use-7zip <=> root.modal-pre-deploy-use-7zip;
+        pre-deploy-export-upload <=> root.modal-pre-deploy-export-upload;
+        pre-deploy-create-db <=> root.modal-pre-deploy-create-db;
+        pre-deploy-extract-setup <=> root.modal-pre-deploy-extract-setup;
+        confirm-deploy-demo => { root.pro-confirm-deploy-demo(); }
+        deploy-db-confirm-msg: root.modal-deploy-db-confirm-msg;
+        deploy-db-confirm-choice(c) => { root.pro-deploy-db-confirm-choice(c); }
+        pro-confirm-title: root.modal-pro-confirm-title;
+        pro-confirm-msg: root.modal-pro-confirm-msg;
+        pro-confirm-danger: root.modal-pro-confirm-danger;
+        pro-confirm-proceed => { root.pro-confirm-proceed(); }
         new-proj-name <=> root.modal-new-proj-name;
         new-proj-category <=> root.modal-new-proj-cat;
         new-proj-db <=> root.modal-new-proj-db;
@@ -1345,6 +1578,21 @@ export component MainWindow inherits Window {
         change-type-new <=> root.modal-change-type-new;
         execute-change-db-type => { root.pro-execute-change-db-type(); }
         check-status-report: root.modal-check-status-report;
+        check-status-total: root.modal-check-status-total;
+        check-status-prod: root.modal-check-status-prod;
+        check-status-demo: root.modal-check-status-demo;
+        check-status-local: root.modal-check-status-local;
+        check-status-rows: root.modal-check-status-rows;
+        check-status-error: root.modal-check-status-error;
+        php-select-proj: root.modal-php-select-proj;
+        php-select-current: root.modal-php-select-current;
+        php-select-options: root.modal-php-select-options;
+        php-select-apply(v) => { root.pro-php-select-apply(v); }
+        add-cat-name <=> root.modal-add-cat-name;
+        add-category-create => { root.pro-add-category-create(); }
+        fz-auto-zip <=> root.fz-auto-zip;
+        fz-auto-save-ext <=> root.fz-auto-save-ext;
+        fz-conflict-policy <=> root.fz-conflict-policy;
         host-add-ip <=> root.modal-host-add-ip;
         host-add-domain <=> root.modal-host-add-domain;
         host-add-comment <=> root.modal-host-add-comment;
@@ -1358,16 +1606,56 @@ export component MainWindow inherits Window {
         cache-scan => { root.pro-cache-scan(); }
         cache-clean(s) => { root.pro-cache-clean(s); }
         seed-ai-image-path <=> root.modal-seed-ai-image-path;
+        seed-ai-preview-img <=> root.modal-seed-ai-preview-img;
+        seed-ai-has-preview <=> root.modal-seed-ai-has-preview;
+        seed-ai-filename <=> root.modal-seed-ai-filename;
+        seed-ai-prompt <=> root.modal-seed-ai-prompt;
+        seed-ai-model <=> root.modal-seed-ai-model;
         seed-ai-browse => { root.pro-seed-ai-browse(); }
+        seed-ai-paste => { root.pro-seed-ai-paste(); }
+        seed-ai-clear => { root.pro-seed-ai-clear(); }
         seed-ai-run => { root.pro-seed-run(true); }
-        fz-sites-json <=> root.modal-fz-sites-json;
-        fz-save-sites => { root.fz-save-sites(); }
+        sync-diff-path: root.modal-sync-diff-path;
+        sync-diff-stats: root.modal-sync-diff-stats;
+        sync-diff-lines: root.modal-sync-diff-lines;
+        sync-diff-local: root.modal-sync-diff-local;
+        sync-diff-remote: root.modal-sync-diff-remote;
+        fz-sm-rows: root.fz-sm-rows;
+        fz-sm-selected-kind: root.fz-sm-selected-kind;
+        fz-sm-quick-paste <=> root.fz-sm-quick-paste;
+        fz-sm-name <=> root.fz-sm-name;
+        fz-sm-host <=> root.fz-sm-host;
+        fz-sm-port <=> root.fz-sm-port;
+        fz-sm-tls <=> root.fz-sm-tls;
+        fz-sm-user <=> root.fz-sm-user;
+        fz-sm-pass <=> root.fz-sm-pass;
+        fz-sm-root <=> root.fz-sm-root;
+        fz-sm-domain <=> root.fz-sm-domain;
+        fz-sm-da-port <=> root.fz-sm-da-port;
+        fz-sm-select(k) => { root.fz-sm-select(k); }
+        fz-sm-add-folder => { root.fz-sm-add-folder(); }
+        fz-sm-add-site => { root.fz-sm-add-site(); }
+        fz-sm-duplicate => { root.fz-sm-duplicate(); }
+        fz-sm-delete => { root.fz-sm-delete(); }
+        fz-sm-parse-paste => { root.fz-sm-parse-paste(); }
+        fz-sm-save(c) => { root.fz-sm-save(c); }
+        fz-ext-save-filename: root.modal-fz-ext-save-filename;
+        fz-ext-save-remote-path: root.modal-fz-ext-save-remote-path;
+        fz-ext-save-stop-watch <=> root.modal-fz-ext-save-stop-watch;
+        fz-ext-save-auto-future <=> root.modal-fz-ext-save-auto-future;
+        fz-ext-save-confirm => { root.fz-ext-save-confirm(); }
+        fz-confirm-delete-title: root.modal-fz-confirm-delete-title;
+        fz-confirm-delete-msg: root.modal-fz-confirm-delete-msg;
+        fz-confirm-delete-items: root.modal-fz-confirm-delete-items;
+        fz-confirm-delete-proceed => { root.fz-confirm-delete-proceed(); }
+        fz-diagnose-summary: root.modal-fz-diagnose-summary;
+        fz-diagnose-log: root.modal-fz-diagnose-log;
     }
 
-    // FLOATING TOAST
+    // FLOATING TOAST (top-right below titlebar so it never covers Queue/History or footer)
     ToastPopup {
         x: root.width - self.width - 16px;
-        y: root.height - self.height - 16px;
+        y: 50px;
         message: root.toast-message;
         kind: root.toast-kind;
         shown: root.toast-shown;

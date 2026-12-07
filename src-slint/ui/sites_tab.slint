@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+﻿import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { SiteRow } from "types.slint";
 import { Btn, Card, CustomSearchBox, CustomSelect, IconBtn, SectionHeader, SvgIcon, Tag } from "widgets.slint";
@@ -84,6 +84,8 @@ export component SitesTab inherits VerticalLayout {
     }
 
     if root.sites.length > 0: ScrollView {
+        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         vertical-stretch: 1;
         VerticalLayout {
             spacing: 8px;

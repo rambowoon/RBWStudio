@@ -5821,10 +5821,11 @@ pub async fn fz_download_full_project_zip(
             trimmed.to_string()
         }
     };
+    let ts = rbw_pro_backend::now_unix();
     let local_zip_name = if clean_mode {
-        format!("{}_{}.zip", folder_display_name, rbw_pro_backend::now_unix())
+        format!("{}_{}_empty.zip", folder_display_name, ts)
     } else {
-        format!("{}.zip", folder_display_name)
+        format!("{}_{}_full.zip", folder_display_name, ts)
     };
     let proj_slug: String = folder_display_name
         .chars()
@@ -6035,9 +6036,9 @@ pub async fn fz_download_full_project_zip(
             .map(|s| s.to_string())
             .unwrap_or_else(|| {
                 if clean_mode {
-                    format!("{}_{}.zip", proj_slug, rbw_pro_backend::now_unix())
+                    format!("{}_{}_empty.zip", proj_slug, rbw_pro_backend::now_unix())
                 } else {
-                    format!("{}_full_{}.zip", proj_slug, rbw_pro_backend::now_unix())
+                    format!("{}_{}_full.zip", proj_slug, rbw_pro_backend::now_unix())
                 }
             });
         let reported_size = pkg.get("size").and_then(|v| v.as_u64()).unwrap_or(0);

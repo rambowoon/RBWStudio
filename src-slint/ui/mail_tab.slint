@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+﻿import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { EmailRow } from "types.slint";
 import { Btn, Card, CustomTextArea, IconBtn, SectionHeader, SvgIcon } from "widgets.slint";
@@ -71,6 +71,8 @@ export component MailTab inherits VerticalLayout {
             }
 
             if root.emails.length > 0: ScrollView {
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                 width: 100%;
                 height: 100%;
                 VerticalLayout {

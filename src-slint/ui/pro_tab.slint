@@ -1,9 +1,9 @@
 import { ScrollView, Slider } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import {
-    ProBackupItemRow, ProCategoryRow, ProFontItemRow, ProHistoryItemRow,
+    ProBackupItemRow, ProCategoryRow, ProFmTreeRow, ProFontItemRow, ProFontVariantChip, ProHistoryItemRow,
     ProHostFileRow, ProImageItemRow, ProMediaGroupRow, ProProjectRow,
-    ProSchemaItemRow, ProSeedSubTypeRow
+    ProSchemaItemRow, ProSeedSubTypeRow, ProSyncDiffLine, ProSyncItemRow
 } from "types.slint";
 import { Btn, Card, CustomInput, CustomSearchBox, CustomSelect, CustomTextArea, IconBtn, Pill, SegBar, SegBtn, SvgIcon, SwitchSmall, Tag, Tile } from "widgets.slint";
 
@@ -231,11 +231,12 @@ component ProProjectCard inherits Card {
     callback auto-login();
     callback capture-shot();
     callback toggle-lock();
+    callback change-php-click();
     callback open-detail();
 
     border-radius: 14px;
     border-color: pta.has-hover ? Theme.primary :
-                  proj.has-prod ? Theme.primary :
+                  proj.has-prod ? #FB00D366 :
                   proj.has-demo ? Theme.success-border :
                   #F973164D;
     clip: true;
@@ -289,6 +290,7 @@ component ProProjectCard inherits Card {
                 y: 6px;
                 size: 26px;
                 icon-size: 13px;
+                tooltip: "Chụp ảnh xem trước";
                 icon: @image-url("icons/camera.svg");
                 clicked => { root.capture-shot(); }
             }
@@ -299,7 +301,7 @@ component ProProjectCard inherits Card {
             spacing: 10px;
             Tile {
                 small: true;
-                tone: proj.has-prod ? "violet" : (proj.has-demo ? "green" : "amber");
+                tone: proj.has-prod ? "rose" : (proj.has-demo ? "green" : "amber");
                 icon: @image-url("icons/layers.svg");
             }
             VerticalLayout {
@@ -361,9 +363,9 @@ component ProProjectCard inherits Card {
                     Rectangle {
                         height: 22px;
                         border-radius: 6px;
-                        background: proj.has-prod ? Theme.primary-soft : (proj.has-demo ? Theme.success-soft : Theme.warn-soft);
+                        background: proj.has-prod ? #FB00D326 : (proj.has-demo ? Theme.success-soft : Theme.warn-soft);
                         border-width: 1px;
-                        border-color: proj.has-prod ? Theme.primary : (proj.has-demo ? Theme.success-border : #F59E0B4D);
+                        border-color: proj.has-prod ? #FB00D366 : (proj.has-demo ? Theme.success-border : #F59E0B4D);
                         HorizontalLayout {
                             padding-left: 8px; padding-right: 8px; spacing: 4px;
                             VerticalLayout {
@@ -371,27 +373,17 @@ component ProProjectCard inherits Card {
                                 SvgIcon {
                                     source: proj.has-prod ? @image-url("icons/rocket.svg") : (proj.has-demo ? @image-url("icons/globe.svg") : @image-url("icons/clock.svg"));
                                     size: 11px;
-                                    icon-color: proj.has-prod ? Theme.primary-text : (proj.has-demo ? Theme.success-text : Theme.warn-text);
+                                    icon-color: proj.has-prod ? #FF85EA : (proj.has-demo ? Theme.success-text : Theme.warn-text);
                                 }
                             }
                             Text {
                                 text: proj.has-prod ? "PRODUCTION" : (proj.has-demo ? "DEMO" : "LOCAL");
                                 font-size: 10px;
                                 font-weight: 700;
-                                color: proj.has-prod ? Theme.primary-text : (proj.has-demo ? Theme.success-text : Theme.warn-text);
+                                color: proj.has-prod ? #FF85EA : (proj.has-demo ? Theme.success-text : Theme.warn-text);
                                 vertical-alignment: center;
                             }
                         }
-                    }
-                }
-                if proj.has-demo: VerticalLayout {
-                    alignment: center;
-                    IconBtn {
-                        size: 22px;
-                        icon-size: 11px;
-                        variant: proj.lock-demo ? "warn" : "ghost";
-                        icon: @image-url("icons/lock.svg");
-                        clicked => { root.toggle-lock(); }
                     }
                 }
             }
@@ -400,22 +392,91 @@ component ProProjectCard inherits Card {
                 Rectangle {
                     height: 22px;
                     border-radius: 6px;
-                    background: Theme.tile-sky-bg;
+                    background: phpta.has-hover ? Theme.primary-soft : Theme.tile-sky-bg;
                     border-width: 1px;
-                    border-color: Theme.tile-sky-bd;
+                    border-color: phpta.has-hover ? Theme.primary : Theme.tile-sky-bd;
                     HorizontalLayout {
                         padding-left: 8px; padding-right: 8px;
                         Text {
                             text: proj.php-version;
                             font-size: 10.5px;
                             font-weight: 700;
-                            color: Theme.tile-sky-fg;
+                            color: phpta.has-hover ? Theme.primary-text : Theme.tile-sky-fg;
                             vertical-alignment: center;
                         }
+                    }
+                    phpta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.change-php-click(); }
                     }
                 }
             }
         }
+    }
+}
+
+component SyncScopeBar inherits HorizontalLayout {
+    in property <string> sync-scope;
+    in property <int> total-count;
+    in property <int> admin-count;
+    in property <int> web-count;
+    in property <int> other-count;
+    in property <int> dup-count;
+    callback set-scope(string);
+
+    spacing: 5px;
+    HorizontalLayout {
+        spacing: 4px;
+        VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/shield.svg"); size: 12px; icon-color: Theme.text-muted; } }
+        Text { text: "PHÂN VÙNG:"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+    }
+    Btn { label: "Toàn bộ (" + total-count + ")"; small: true; variant: sync-scope == "all" ? "primary" : "ghost"; clicked => { root.set-scope("all"); } }
+    Btn { label: "Chỉ Admin (" + admin-count + ")"; small: true; variant: sync-scope == "admin" ? "primary" : "ghost"; clicked => { root.set-scope("admin"); } }
+    Btn { label: "Chỉ Web/Client (" + web-count + ")"; small: true; variant: sync-scope == "web" ? "primary" : "ghost"; clicked => { root.set-scope("web"); } }
+    Btn { label: "Model / Khác (" + other-count + ")"; small: true; variant: sync-scope == "model_other" ? "primary" : "ghost"; clicked => { root.set-scope("model_other"); } }
+    if dup-count > 0: Btn { label: "Trùng tên (" + dup-count + ")"; small: true; variant: sync-scope == "duplicates" ? "primary" : "ghost"; clicked => { root.set-scope("duplicates"); } }
+}
+
+component SyncQuickBar inherits HorizontalLayout {
+    callback quick-select(string);
+
+    spacing: 6px;
+    Text { text: "Chọn nhanh:"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+    Rectangle {
+        height: 26px; border-radius: 6px; background: #F43F5E1E; border-width: 1px; border-color: #F43F5E55;
+        HorizontalLayout {
+            padding-left: 9px; padding-right: 9px; spacing: 5px;
+            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/shield.svg"); size: 11px; icon-color: #FB7185; } }
+            Text { text: "Chỉ chọn Admin"; font-size: 11px; font-weight: 700; color: #FB7185; vertical-alignment: center; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.quick-select("admin"); } }
+    }
+    Rectangle {
+        height: 26px; border-radius: 6px; background: #3B82F61E; border-width: 1px; border-color: #3B82F655;
+        HorizontalLayout {
+            padding-left: 9px; padding-right: 9px; spacing: 5px;
+            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/globe.svg"); size: 11px; icon-color: #60A5FA; } }
+            Text { text: "Chỉ chọn Web"; font-size: 11px; font-weight: 700; color: #60A5FA; vertical-alignment: center; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.quick-select("web"); } }
+    }
+    Rectangle {
+        height: 26px; border-radius: 6px; background: #10B9811E; border-width: 1px; border-color: #10B98155;
+        HorizontalLayout {
+            padding-left: 9px; padding-right: 9px; spacing: 5px;
+            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/check.svg"); size: 11px; icon-color: #34D399; } }
+            Text { text: "Tất cả"; font-size: 11px; font-weight: 700; color: #34D399; vertical-alignment: center; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.quick-select("all"); } }
+    }
+    Rectangle {
+        height: 26px; border-radius: 6px; background: #F43F5E14; border-width: 1px; border-color: #F43F5E44;
+        HorizontalLayout {
+            padding-left: 9px; padding-right: 9px; spacing: 5px;
+            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/x.svg"); size: 11px; icon-color: #FDA4AF; } }
+            Text { text: "Bỏ chọn"; font-size: 11px; font-weight: 700; color: #FDA4AF; vertical-alignment: center; }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.quick-select("none"); } }
     }
 }
 
@@ -444,6 +505,8 @@ export component ProTab inherits VerticalLayout {
     in property <string> detail-php: "";
     in property <[string]> available-phps: [];
     in property <bool> detail-has-demo: false;
+    in property <bool> detail-has-prod: false;
+    in property <bool> detail-lock-demo: false;
     in property <string> detail-demo-url: "";
     in property <string> detail-local-url: "";
     in property <string> detail-size: "";
@@ -484,6 +547,8 @@ export component ProTab inherits VerticalLayout {
     in-out property <string> font-source-mode: "local";
     in-out property <string> font-search-query: "";
     in property <[ProFontItemRow]> font-results: [];
+    in property <[ProFontItemRow]> font-woff-cards: [];
+    in property <[ProFontItemRow]> font-convert-cards: [];
     in property <[ProFontItemRow]> installed-fonts: [];
     in property <string> fonts-css-preview: "";
 
@@ -515,6 +580,9 @@ export component ProTab inherits VerticalLayout {
     in-out property <string> fm-search-query: "";
     in-out property <string> fm-current-path: "/";
     in property <[ProHostFileRow]> fm-entries: [];
+    in property <[ProFmTreeRow]> fm-tree: [];
+    in-out property <int> fm-selected-count: 0;
+    in-out property <bool> fm-select-all: false;
     in-out property <string> fm-editor-path: "";
     in-out property <string> fm-editor-content: "";
     in-out property <string> fm-new-dir-name: "";
@@ -523,7 +591,28 @@ export component ProTab inherits VerticalLayout {
     in-out property <string> sync-env: "demo"; // "demo" | "prod"
     in-out property <bool> sync-clear-data: false;
     in-out property <bool> sync-show-backups: false;
-    in property <[ProHostFileRow]> sync-diff-entries: [];
+    in property <bool> sync-is-scanning: false;
+    in property <bool> sync-scanned: false;
+    in property <string> sync-filter: "all";
+    in property <string> sync-scope: "all";
+    in-out property <string> sync-search: "";
+    in property <int> sync-total-count: 0;
+    in property <int> sync-upload-count: 0;
+    in property <int> sync-download-count: 0;
+    in property <int> sync-conflict-count: 0;
+    in property <int> sync-selected-count: 0;
+    in property <bool> sync-select-all: false;
+    in property <int> sync-admin-count: 0;
+    in property <int> sync-web-count: 0;
+    in property <int> sync-other-count: 0;
+    in property <int> sync-dup-count: 0;
+    in property <bool> sync-db-has-diff: false;
+    in property <string> sync-db-info: "";
+    in property <int> sync-db-upload-count: 0;
+    in property <int> sync-db-download-count: 0;
+    in property <string> sync-db-upload-summary: "";
+    in property <string> sync-db-download-summary: "";
+    in property <[ProSyncItemRow]> sync-diff-entries: [];
     in property <[ProBackupItemRow]> backup-items: [];
     in property <string> backup-preview-content: "";
 
@@ -542,9 +631,11 @@ export component ProTab inherits VerticalLayout {
     callback open-project-detail(string, string);
     callback back-to-dashboard();
     callback open-url(string);
-    callback auto-login-admin(string, string);
+    callback auto-login-admin(string, string, string);
     callback capture-screenshot(string, string);
     callback toggle-lock-demo(string, string);
+    callback open-php-picker(string, string, string);
+    callback open-add-category();
     callback change-project-php(string);
     callback clear-project-cache();
     callback open-project-editor();
@@ -574,6 +665,9 @@ export component ProTab inherits VerticalLayout {
     callback font-search(string);
     callback font-reindex();
     callback font-install(int);
+    callback font-download-google(int);
+    callback font-toggle-variant(int, int);
+    callback font-toggle-all(int);
     callback font-remove(string);
 
     callback webp-scan();
@@ -592,6 +686,7 @@ export component ProTab inherits VerticalLayout {
 
     callback am-scan(string);
     callback am-toggle-group(int);
+    callback am-toggle-image(int, int);
     callback am-toggle-all();
     callback am-execute();
 
@@ -613,11 +708,26 @@ export component ProTab inherits VerticalLayout {
     callback fm-upload-file();
     callback fm-clear-compiled();
     callback fm-open-vscode(string);
+    callback fm-load-tree();
+    callback fm-tree-click(int);
+    callback fm-toggle-select(int);
+    callback fm-toggle-select-all();
+    callback fm-delete-selected();
+    callback fm-clear-selection();
 
     callback sync-set-env(string);
-    callback sync-compare();
+    callback sync-compare(bool);
+    callback sync-set-filter(string);
+    callback sync-set-scope(string);
+    callback sync-set-search(string);
+    callback sync-quick-select(string);
+    callback sync-toggle-select(int);
+    callback sync-toggle-select-all();
+    callback sync-cycle-action(int);
     callback sync-execute-files();
-    callback sync-execute-db();
+    callback sync-execute-single(int);
+    callback sync-open-diff(string);
+    callback sync-execute-db(string);
     callback backup-load();
     callback backup-view(string);
     callback backup-restore(string);
@@ -668,7 +778,17 @@ export component ProTab inherits VerticalLayout {
             HorizontalLayout {
                 spacing: 8px;
                 if root.in-project-detail: VerticalLayout { alignment: center; Tag { label: root.detail-php != "" ? root.detail-php : root.system-php-label; tone: "sky"; } }
-                if root.in-project-detail: VerticalLayout { alignment: center; Tag { label: root.detail-has-demo ? "● ĐÃ DEPLOY DEMO" : "○ CHƯA DEPLOY"; tone: root.detail-has-demo ? "success" : "muted"; } }
+                if root.in-project-detail && root.detail-has-prod: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 24px; border-radius: 6px; background: #FB00D326; border-width: 1px; border-color: #FB00D366;
+                        HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px;
+                            Text { text: "● PRODUCTION"; font-size: 10.5px; font-weight: 700; color: #FF85EA; vertical-alignment: center; }
+                        }
+                    }
+                }
+                if root.in-project-detail && !root.detail-has-prod: VerticalLayout { alignment: center; Tag { label: root.detail-has-demo ? "● ĐÃ DEPLOY DEMO" : "○ CHƯA DEPLOY"; tone: root.detail-has-demo ? "success" : "muted"; } }
                 if root.in-project-detail && root.detail-size != "": VerticalLayout { alignment: center; Tag { label: root.detail-size; tone: "sky"; } }
                 VerticalLayout {
                     alignment: center;
@@ -677,7 +797,7 @@ export component ProTab inherits VerticalLayout {
                         selected(v) => { root.select-accent(v); }
                     }
                 }
-                if !root.in-project-detail: VerticalLayout { alignment: center; IconBtn { size: 32px; icon: @image-url("icons/search.svg"); clicked => { root.check-category-deploy-status(); } } }
+                if !root.in-project-detail: VerticalLayout { alignment: center; IconBtn { size: 32px; tooltip: "Kiểm tra trạng thái Demo / Production"; icon: @image-url("icons/search.svg"); clicked => { root.check-category-deploy-status(); } } }
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
@@ -690,7 +810,7 @@ export component ProTab inherits VerticalLayout {
                         TouchArea { mouse-cursor: pointer; clicked => { root.open-new-project-modal(); } }
                     }
                 }
-                VerticalLayout { alignment: center; IconBtn { size: 32px; icon: @image-url("icons/refresh.svg"); clicked => { root.refresh-dashboard(); } } }
+                VerticalLayout { alignment: center; IconBtn { size: 32px; tooltip: "Làm mới danh sách"; icon: @image-url("icons/refresh.svg"); clicked => { root.refresh-dashboard(); } } }
             }
         }
     }
@@ -705,6 +825,8 @@ export component ProTab inherits VerticalLayout {
         Rectangle {
             width: 215px;
             ScrollView {
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                 width: 100%; height: 100%;
                 VerticalLayout {
                     spacing: 8px;
@@ -775,6 +897,20 @@ export component ProTab inherits VerticalLayout {
                         }
                         cta := TouchArea { mouse-cursor: pointer; clicked => { root.select-category(cat.cat-key); } }
                     }
+                    // Add Month Category Button
+                    Rectangle {
+                        height: 40px;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: addcatta.has-hover ? Theme.primary : Theme.border-strong;
+                        background: addcatta.has-hover ? Theme.primary-soft : Theme.surface;
+                        HorizontalLayout {
+                            alignment: center; spacing: 6px;
+                            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/plus.svg"); size: 13px; icon-color: addcatta.has-hover ? Theme.primary-text : Theme.text-secondary; } }
+                            Text { text: "Thêm danh mục"; font-size: 12px; font-weight: 700; color: addcatta.has-hover ? Theme.primary-text : Theme.text-secondary; vertical-alignment: center; }
+                        }
+                        addcatta := TouchArea { mouse-cursor: pointer; clicked => { root.open-add-category(); } }
+                    }
                 }
             }
         }
@@ -831,24 +967,28 @@ export component ProTab inherits VerticalLayout {
                             padding: 2px; spacing: 2px;
                             IconBtn {
                                 size: 26px; icon-size: 13px;
+                                tooltip: "Dạng lưới";
                                 variant: root.view-mode == "grid" ? "primary" : "ghost";
                                 icon: @image-url("icons/dashboard.svg");
                                 clicked => { root.view-mode = "grid"; }
                             }
                             IconBtn {
                                 size: 26px; icon-size: 13px;
+                                tooltip: "Dạng danh sách";
                                 variant: root.view-mode == "list" ? "primary" : "ghost";
                                 icon: @image-url("icons/list.svg");
                                 clicked => { root.view-mode = "list"; }
                             }
                         }
                     }
-                    IconBtn { size: 30px; icon: @image-url("icons/camera.svg"); clicked => { root.batch-capture-screenshots(); } }
-                    IconBtn { size: 30px; icon: @image-url("icons/folderPlus.svg"); clicked => { root.create-month-category(""); } }
+                    IconBtn { size: 30px; tooltip: "Chụp ảnh hàng loạt"; icon: @image-url("icons/camera.svg"); clicked => { root.batch-capture-screenshots(); } }
+                    IconBtn { size: 30px; tooltip: "Thêm danh mục tháng mới"; icon: @image-url("icons/folderPlus.svg"); clicked => { root.open-add-category(); } }
                 }
             }
 
             ScrollView {
+                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                 vertical-stretch: 1;
                 VerticalLayout {
                     spacing: 12px;
@@ -940,7 +1080,7 @@ export component ProTab inherits VerticalLayout {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     alignment: end;
-                                    if proj.has-demo: VerticalLayout {
+                                    if proj.has-demo || proj.lock-demo: VerticalLayout {
                                         alignment: center;
                                         IconBtn {
                                             size: 24px;
@@ -955,9 +1095,9 @@ export component ProTab inherits VerticalLayout {
                                         Rectangle {
                                             height: 22px;
                                             border-radius: 6px;
-                                            background: proj.has-prod ? Theme.primary-soft : (proj.has-demo ? Theme.success-soft : Theme.warn-soft);
+                                            background: proj.has-prod ? #FB00D326 : (proj.has-demo ? Theme.success-soft : Theme.warn-soft);
                                             border-width: 1px;
-                                            border-color: proj.has-prod ? Theme.primary : (proj.has-demo ? Theme.success-border : #F59E0B4D);
+                                            border-color: proj.has-prod ? #FB00D366 : (proj.has-demo ? Theme.success-border : #F59E0B4D);
                                             HorizontalLayout {
                                                 padding-left: 8px; padding-right: 8px; spacing: 4px;
                                                 VerticalLayout {
@@ -965,14 +1105,14 @@ export component ProTab inherits VerticalLayout {
                                                     SvgIcon {
                                                         source: proj.has-prod ? @image-url("icons/rocket.svg") : (proj.has-demo ? @image-url("icons/globe.svg") : @image-url("icons/clock.svg"));
                                                         size: 11px;
-                                                        icon-color: proj.has-prod ? Theme.primary-text : (proj.has-demo ? Theme.success-text : Theme.warn-text);
+                                                        icon-color: proj.has-prod ? #FF85EA : (proj.has-demo ? Theme.success-text : Theme.warn-text);
                                                     }
                                                 }
                                                 Text {
                                                     text: proj.has-prod ? "PRODUCTION" : (proj.has-demo ? "DEMO" : "LOCAL");
                                                     font-size: 10px;
                                                     font-weight: 700;
-                                                    color: proj.has-prod ? Theme.primary-text : (proj.has-demo ? Theme.success-text : Theme.warn-text);
+                                                    color: proj.has-prod ? #FF85EA : (proj.has-demo ? Theme.success-text : Theme.warn-text);
                                                     vertical-alignment: center;
                                                 }
                                             }
@@ -983,18 +1123,22 @@ export component ProTab inherits VerticalLayout {
                                         Rectangle {
                                             height: 22px;
                                             border-radius: 6px;
-                                            background: Theme.tile-sky-bg;
+                                            background: phplv.has-hover ? Theme.primary-soft : Theme.tile-sky-bg;
                                             border-width: 1px;
-                                            border-color: Theme.tile-sky-bd;
+                                            border-color: phplv.has-hover ? Theme.primary : Theme.tile-sky-bd;
                                             HorizontalLayout {
                                                 padding-left: 8px; padding-right: 8px;
                                                 Text {
                                                     text: proj.php-version;
                                                     font-size: 10.5px;
                                                     font-weight: 700;
-                                                    color: Theme.tile-sky-fg;
+                                                    color: phplv.has-hover ? Theme.primary-text : Theme.tile-sky-fg;
                                                     vertical-alignment: center;
                                                 }
+                                            }
+                                            phplv := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.open-php-picker(proj.proj-name, proj.category, proj.php-version); }
                                             }
                                         }
                                     }
@@ -1011,18 +1155,20 @@ export component ProTab inherits VerticalLayout {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 4];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category, root.projects[row-idx * 4].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 4].proj-name, root.projects[row-idx * 4].category); }
                             }
                             if (row-idx * 4 + 1) < root.projects.length: ProProjectCard {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 4 + 1];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category, root.projects[row-idx * 4 + 1].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 4 + 1].proj-name, root.projects[row-idx * 4 + 1].category); }
                             }
                             if (row-idx * 4 + 1) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
@@ -1030,9 +1176,10 @@ export component ProTab inherits VerticalLayout {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 4 + 2];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category, root.projects[row-idx * 4 + 2].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 4 + 2].proj-name, root.projects[row-idx * 4 + 2].category); }
                             }
                             if (row-idx * 4 + 2) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
@@ -1040,9 +1187,10 @@ export component ProTab inherits VerticalLayout {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 4 + 3];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category, root.projects[row-idx * 4 + 3].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 4 + 3].proj-name, root.projects[row-idx * 4 + 3].category); }
                             }
                             if (row-idx * 4 + 3) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
@@ -1057,18 +1205,20 @@ export component ProTab inherits VerticalLayout {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 3];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category, root.projects[row-idx * 3].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 3].proj-name, root.projects[row-idx * 3].category); }
                             }
                             if (row-idx * 3 + 1) < root.projects.length: ProProjectCard {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 3 + 1];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category, root.projects[row-idx * 3 + 1].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 3 + 1].proj-name, root.projects[row-idx * 3 + 1].category); }
                             }
                             if (row-idx * 3 + 1) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
@@ -1076,9 +1226,10 @@ export component ProTab inherits VerticalLayout {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 3 + 2];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category, root.projects[row-idx * 3 + 2].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 3 + 2].proj-name, root.projects[row-idx * 3 + 2].category); }
                             }
                             if (row-idx * 3 + 2) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
@@ -1093,18 +1244,20 @@ export component ProTab inherits VerticalLayout {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 2];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category, root.projects[row-idx * 2].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 2].proj-name, root.projects[row-idx * 2].category); }
                             }
                             if (row-idx * 2 + 1) < root.projects.length: ProProjectCard {
                                 min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
                                 proj: root.projects[row-idx * 2 + 1];
                                 open-web(u) => { root.open-url(u); }
-                                auto-login => { root.auto-login-admin(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category); }
+                                auto-login => { root.auto-login-admin(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category, "local"); }
                                 capture-shot => { root.capture-screenshot(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category); }
                                 toggle-lock => { root.toggle-lock-demo(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category); }
+                                change-php-click => { root.open-php-picker(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category, root.projects[row-idx * 2 + 1].php-version); }
                                 open-detail => { root.open-project-detail(root.projects[row-idx * 2 + 1].proj-name, root.projects[row-idx * 2 + 1].category); }
                             }
                             if (row-idx * 2 + 1) >= root.projects.length: Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
@@ -1152,6 +1305,8 @@ export component ProTab inherits VerticalLayout {
 
         // SUB-TAB 1: CONFIG & DEPLOY (Exact match to screenshot)
         if active-sub-tab == "config": ScrollView {
+            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: 14px;
@@ -1285,7 +1440,7 @@ export component ProTab inherits VerticalLayout {
                             VerticalLayout {
                                 spacing: 7px;
                                 EnvActionBtn { icon: @image-url("icons/check.svg"); label: "Đã cấu hình Source"; variant: "configured"; is-enabled: false; }
-                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Local)"; clicked => { root.auto-login-admin(root.detail-name, root.detail-category); } }
+                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Local)"; clicked => { root.auto-login-admin(root.detail-name, root.detail-category, "local"); } }
                                 EnvActionBtn { icon: @image-url("icons/code.svg"); label: "Mở bằng Antigravity"; clicked => { root.open-project-editor(); } }
                                 EnvActionBtn { icon: @image-url("icons/refresh.svg"); label: "Đổi Type DB"; clicked => { root.change-db-type(); } }
                                 EnvActionBtn { icon: @image-url("icons/trash.svg"); label: "Xóa cache trình duyệt"; variant: "danger-ghost"; clicked => { root.clear-project-cache(); } }
@@ -1306,7 +1461,13 @@ export component ProTab inherits VerticalLayout {
                                 height: 24px;
                                 alignment: space-between;
                                 Text { text: "MÔI TRƯỜNG DEMO"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
-                                Text { text: root.detail-has-demo ? "✓ Đã deploy" : "Chưa deploy"; font-size: 11px; font-weight: 600; color: root.detail-has-demo ? Theme.success-text : Theme.text-muted; vertical-alignment: center; }
+                                Text {
+                                    text: root.detail-lock-demo ? "🔒 Đang khóa" : (root.detail-has-demo ? "✓ Đã deploy" : "Chưa deploy");
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    color: root.detail-lock-demo ? Theme.warn-text : (root.detail-has-demo ? Theme.success-text : Theme.text-muted);
+                                    vertical-alignment: center;
+                                }
                             }
 
                             // Hero Button (.pd-hero-demo)
@@ -1342,13 +1503,18 @@ export component ProTab inherits VerticalLayout {
                             // Exact Demo action stack matching screenshot
                             VerticalLayout {
                                 spacing: 7px;
-                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Demo)"; is-enabled: root.detail-has-demo; clicked => { root.auto-login-admin(root.detail-name, root.detail-category); } }
-                                EnvActionBtn { icon: @image-url("icons/upload.svg"); label: "Deploy Demo"; clicked => { root.deploy-demo(false); } }
-                                EnvActionBtn { icon: @image-url("icons/database.svg"); label: "Deploy DB Demo"; clicked => { root.deploy-demo(true); } }
+                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Demo)"; is-enabled: root.detail-has-demo; clicked => { root.auto-login-admin(root.detail-name, root.detail-category, "demo"); } }
+                                EnvActionBtn { icon: @image-url("icons/upload.svg"); label: "Deploy Demo"; is-enabled: !root.detail-lock-demo; clicked => { root.deploy-demo(false); } }
+                                EnvActionBtn { icon: @image-url("icons/database.svg"); label: "Deploy DB Demo"; is-enabled: !root.detail-lock-demo; clicked => { root.deploy-demo(true); } }
                                 if root.detail-has-demo: EnvActionBtn { icon: @image-url("icons/zap.svg"); label: "Sync Tools"; clicked => { root.push-tools(); } }
                                 if root.detail-has-demo: EnvActionBtn { icon: @image-url("icons/download.svg"); label: "Download Package"; clicked => { root.download-package(); } }
                                 if root.detail-has-demo: EnvActionBtn { icon: @image-url("icons/trash.svg"); label: "Dọn dẹp Demo"; variant: "danger-ghost"; clicked => { root.cleanup-tools(); } }
-                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Khóa Demo"; clicked => { root.toggle-lock-demo(root.detail-name, root.detail-category); } }
+                                EnvActionBtn {
+                                    icon: @image-url("icons/lock.svg");
+                                    label: root.detail-lock-demo ? "Mở khóa Demo" : "Khóa Demo";
+                                    variant: root.detail-lock-demo ? "danger-ghost" : "default";
+                                    clicked => { root.toggle-lock-demo(root.detail-name, root.detail-category); }
+                                }
                                 EnvActionBtn {
                                     icon: @image-url("icons/link.svg");
                                     label: root.detail-has-demo ? "Sửa kết nối Demo" : "Set tài khoản Demo";
@@ -1423,7 +1589,7 @@ export component ProTab inherits VerticalLayout {
                             // Action stack only shown when Production is configured (matching ui.js:2020-2046)
                             if root.cfg-prod-ftp-host != "": VerticalLayout {
                                 spacing: 7px;
-                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Prod)"; clicked => { root.auto-login-admin(root.detail-name, root.detail-category); } }
+                                EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Prod)"; clicked => { root.auto-login-admin(root.detail-name, root.detail-category, "prod"); } }
                                 EnvActionBtn { icon: @image-url("icons/settings.svg"); label: "Cấu hình Hosting"; clicked => { root.open-hosting-config-modal(); } }
                                 EnvActionBtn { icon: @image-url("icons/shield.svg"); label: "Install SSL"; clicked => { root.install-ssl(); } }
                                 EnvActionBtn { icon: @image-url("icons/rocket.svg"); label: "Publish Production"; variant: "primary"; clicked => { root.publish-production(); } }
@@ -1540,6 +1706,8 @@ export component ProTab inherits VerticalLayout {
                     width: 280px;
                     clip: true;
                     ScrollView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         width: 100%; height: 100%;
                         VerticalLayout {
                             alignment: start;
@@ -1594,57 +1762,390 @@ export component ProTab inherits VerticalLayout {
                             small: true;
                             query-text <=> root.font-search-query;
                             placeholder: "Nhập tên font (ví dụ: Roboto, Be Vietnam...)";
-                            edited(q) => { root.font-search(q); }
+                            accepted(q) => { root.font-search(q); }
                         }
                         Btn { label: "Tìm kiếm"; small: true; variant: "primary"; clicked => { root.font-search(root.font-search-query); } }
                         Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Đồng bộ"; small: true; variant: "ghost"; clicked => { root.font-reindex(); } }
                     }
                     ScrollView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         vertical-stretch: 1;
                         VerticalLayout {
                             spacing: 8px;
                             alignment: start;
-                            if root.font-results.length == 0: Rectangle {
+                            if root.font-woff-cards.length == 0 && root.font-convert-cards.length == 0: Rectangle {
                                 height: 90px;
                                 Text { text: "Kết quả tìm kiếm sẽ hiển thị tại đây..."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                             }
-                            for f[idx] in root.font-results: Rectangle {
-                                height: 76px;
-                                border-radius: 10px;
-                                background: Theme.surface-2;
-                                border-width: 1px;
-                                border-color: Theme.border;
+
+                            // Section 1: WOFF / WOFF2 & Google
+                            if root.font-woff-cards.length > 0: VerticalLayout {
+                                spacing: 10px;
                                 HorizontalLayout {
-                                    padding-left: 14px; padding-right: 14px; spacing: 12px; alignment: space-between;
-                                    VerticalLayout {
+                                    padding-top: 4px;
+                                    spacing: 8px;
+                                    VerticalLayout { alignment: center; Rectangle { width: 5px; height: 14px; border-radius: 2px; background: Theme.primary; } }
+                                    Text {
+                                        text: "FONT WOFF / WOFF2 (KHUYÊN DÙNG - TƯƠNG THÍCH WEB TỐT NHẤT)";
+                                        font-size: 11.5px;
+                                        font-weight: 800;
+                                        letter-spacing: 0.4px;
+                                        color: Theme.primary-text;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                for row-idx in Math.ceil(root.font-woff-cards.length / 2.0): HorizontalLayout {
+                                    spacing: 12px;
+                                    for col-idx in [0, 1]: VerticalLayout {
                                         horizontal-stretch: 1;
-                                        alignment: center;
-                                        spacing: 4px;
-                                        HorizontalLayout {
-                                            spacing: 8px;
-                                            Text { text: f.family-name; font-size: 14px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                        min-width: 0px;
+                                        if (row-idx * 2 + col-idx) < root.font-woff-cards.length: Rectangle {
+                                            width: 100%;
+                                            border-radius: 12px;
+                                            background: Theme.surface;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            clip: true;
+
+                                            // Top emerald accent bar
+                                            Rectangle {
+                                                y: 0px;
+                                                width: 100%;
+                                                height: 3px;
+                                                background: Theme.success;
+                                            }
+
                                             VerticalLayout {
-                                                alignment: center;
-                                                Tag {
-                                                    label: f.source-kind == "google" ? "Google" : "Local WOFF";
-                                                    tone: f.source-kind == "google" ? "sky" : "primary";
+                                                padding: 14px;
+                                                padding-top: 15px;
+                                                spacing: 10px;
+
+                                                // Header
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    alignment: space-between;
+                                                    Text {
+                                                        horizontal-stretch: 1;
+                                                        text: root.font-woff-cards[row-idx * 2 + col-idx].family-name;
+                                                        font-size: 16px;
+                                                        font-weight: 800;
+                                                        color: Theme.text-primary;
+                                                        vertical-alignment: center;
+                                                        overflow: elide;
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Tag {
+                                                            label: root.font-woff-cards[row-idx * 2 + col-idx].card-kind == "google" ? "GOOGLE" : "LOCAL WOFF";
+                                                            tone: root.font-woff-cards[row-idx * 2 + col-idx].card-kind == "google" ? "sky" : "warn";
+                                                        }
+                                                    }
+                                                }
+
+                                                // Path pill
+                                                Rectangle {
+                                                    border-radius: 6px;
+                                                    background: Theme.surface-2;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border;
+                                                    HorizontalLayout {
+                                                        padding-left: 8px;
+                                                        padding-right: 8px;
+                                                        padding-top: 4px;
+                                                        padding-bottom: 4px;
+                                                        Text {
+                                                            text: root.font-woff-cards[row-idx * 2 + col-idx].card-kind == "google" ? "☁ Google Web Fonts" : ("📁 " + root.font-woff-cards[row-idx * 2 + col-idx].font-path);
+                                                            font-size: 10.5px;
+                                                            color: Theme.text-muted;
+                                                            wrap: word-wrap;
+                                                        }
+                                                    }
+                                                }
+
+                                                // Variants header + Select All
+                                                HorizontalLayout {
+                                                    alignment: space-between;
+                                                    Text {
+                                                        text: (root.font-woff-cards[row-idx * 2 + col-idx].card-kind == "google" ? "CHỌN BIẾN THỂ CẦN DÙNG (" : "BIẾN THỂ WEIGHT & STYLE (") + root.font-woff-cards[row-idx * 2 + col-idx].variants-count + ")";
+                                                        font-size: 10px;
+                                                        font-weight: 700;
+                                                        color: Theme.text-muted;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    Rectangle {
+                                                        height: 22px;
+                                                        border-radius: 6px;
+                                                        background: selall-ta1.has-hover ? Theme.primary-soft : Theme.surface-2;
+                                                        border-width: 1px;
+                                                        border-color: Theme.primary;
+                                                        HorizontalLayout {
+                                                            padding-left: 8px; padding-right: 8px;
+                                                            Text { text: "Chọn tất cả"; font-size: 10px; font-weight: 700; color: Theme.primary-text; vertical-alignment: center; }
+                                                        }
+                                                        selall-ta1 := TouchArea {
+                                                            mouse-cursor: pointer;
+                                                            clicked => { root.font-toggle-all(root.font-woff-cards[row-idx * 2 + col-idx].result-index); }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Variant checkboxes grid (3 per row)
+                                                Rectangle {
+                                                    border-radius: 8px;
+                                                    background: Theme.surface-2;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border;
+                                                    VerticalLayout {
+                                                        padding: 8px;
+                                                        spacing: 6px;
+                                                        for vrow in Math.ceil(root.font-woff-cards[row-idx * 2 + col-idx].variants.length / 3.0): HorizontalLayout {
+                                                            spacing: 6px;
+                                                            for vcol in [0, 1, 2]: Rectangle {
+                                                                horizontal-stretch: 1;
+                                                                height: 28px;
+                                                                if (vrow * 3 + vcol) < root.font-woff-cards[row-idx * 2 + col-idx].variants.length: Rectangle {
+                                                                    width: 100%;
+                                                                    height: 28px;
+                                                                    border-radius: 6px;
+                                                                    background: root.font-woff-cards[row-idx * 2 + col-idx].variants[vrow * 3 + vcol].checked ? Theme.primary-soft : Theme.surface;
+                                                                    border-width: 1px;
+                                                                    border-color: root.font-woff-cards[row-idx * 2 + col-idx].variants[vrow * 3 + vcol].checked ? Theme.primary : Theme.border-strong;
+                                                                    HorizontalLayout {
+                                                                        padding-left: 7px; padding-right: 6px; spacing: 5px;
+                                                                        VerticalLayout {
+                                                                            alignment: center;
+                                                                            Rectangle {
+                                                                                width: 13px; height: 13px; border-radius: 3px;
+                                                                                border-width: 1px;
+                                                                                border-color: root.font-woff-cards[row-idx * 2 + col-idx].variants[vrow * 3 + vcol].checked ? Theme.primary : Theme.border-strong;
+                                                                                background: root.font-woff-cards[row-idx * 2 + col-idx].variants[vrow * 3 + vcol].checked ? Theme.primary : Theme.surface;
+                                                                                if root.font-woff-cards[row-idx * 2 + col-idx].variants[vrow * 3 + vcol].checked: SvgIcon {
+                                                                                    source: @image-url("icons/check.svg");
+                                                                                    size: 9px;
+                                                                                    icon-color: #FFFFFF;
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Text {
+                                                                            horizontal-stretch: 1;
+                                                                            text: root.font-woff-cards[row-idx * 2 + col-idx].variants[vrow * 3 + vcol].label;
+                                                                            font-size: 11px;
+                                                                            font-weight: 600;
+                                                                            color: Theme.text-primary;
+                                                                            vertical-alignment: center;
+                                                                            overflow: elide;
+                                                                        }
+                                                                    }
+                                                                    TouchArea {
+                                                                        mouse-cursor: pointer;
+                                                                        clicked => { root.font-toggle-variant(root.font-woff-cards[row-idx * 2 + col-idx].result-index, vrow * 3 + vcol); }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Action buttons
+                                                if root.font-woff-cards[row-idx * 2 + col-idx].card-kind == "google": VerticalLayout {
+                                                    spacing: 6px;
+                                                    Btn {
+                                                        has-icon: true;
+                                                        icon: @image-url("icons/download.svg");
+                                                        label: "Tải font về Website";
+                                                        variant: "success";
+                                                        clicked => { root.font-download-google(root.font-woff-cards[row-idx * 2 + col-idx].result-index); }
+                                                    }
+                                                    Btn {
+                                                        has-icon: true;
+                                                        icon: @image-url("icons/zap.svg");
+                                                        label: "Nhúng @import Online";
+                                                        variant: "primary";
+                                                        clicked => { root.font-install(root.font-woff-cards[row-idx * 2 + col-idx].result-index); }
+                                                    }
+                                                }
+                                                if root.font-woff-cards[row-idx * 2 + col-idx].card-kind != "google": Btn {
+                                                    has-icon: true;
+                                                    icon: @image-url("icons/save.svg");
+                                                    label: "Install Local Font";
+                                                    variant: "primary";
+                                                    clicked => { root.font-install(root.font-woff-cards[row-idx * 2 + col-idx].result-index); }
                                                 }
                                             }
                                         }
-                                        Text {
-                                            text: (f.source-kind == "google" ? "Google Web Fonts" : f.font-path) + (f.variants-str != "" ? (" · " + f.variants-str) : "");
-                                            font-size: 11.5px; color: Theme.text-muted; overflow: elide;
-                                        }
                                     }
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Btn {
-                                            has-icon: true;
-                                            icon: f.source-kind == "google" ? @image-url("icons/globe.svg") : @image-url("icons/plus.svg");
-                                            label: f.source-kind == "google" ? "Nhúng Google Font" : "Cài Font";
-                                            small: true;
-                                            variant: f.source-kind == "google" ? "ghost" : "primary";
-                                            clicked => { root.font-install(idx); }
+                                }
+                            }
+
+                            // Section 2: Convertible OTF / TTF
+                            if root.font-convert-cards.length > 0: VerticalLayout {
+                                spacing: 10px;
+                                padding-top: 10px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { alignment: center; Rectangle { width: 5px; height: 14px; border-radius: 2px; background: Theme.warn; } }
+                                    Text {
+                                        text: "FONT GỐC OTF / TTF (CẦN CONVERT SANG WOFF)";
+                                        font-size: 11.5px;
+                                        font-weight: 800;
+                                        letter-spacing: 0.4px;
+                                        color: Theme.warn-text;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                for row-idx in Math.ceil(root.font-convert-cards.length / 2.0): HorizontalLayout {
+                                    spacing: 12px;
+                                    for col-idx in [0, 1]: VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        if (row-idx * 2 + col-idx) < root.font-convert-cards.length: Rectangle {
+                                            width: 100%;
+                                            border-radius: 12px;
+                                            background: Theme.surface;
+                                            border-width: 1px;
+                                            border-color: Theme.border;
+                                            clip: true;
+
+                                            // Top amber accent bar
+                                            Rectangle {
+                                                y: 0px;
+                                                width: 100%;
+                                                height: 3px;
+                                                background: Theme.warn;
+                                            }
+
+                                            VerticalLayout {
+                                                padding: 14px;
+                                                padding-top: 15px;
+                                                spacing: 10px;
+
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    alignment: space-between;
+                                                    Text {
+                                                        horizontal-stretch: 1;
+                                                        text: root.font-convert-cards[row-idx * 2 + col-idx].family-name;
+                                                        font-size: 16px;
+                                                        font-weight: 800;
+                                                        color: Theme.text-primary;
+                                                        vertical-alignment: center;
+                                                        overflow: elide;
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Tag { label: "CONVERTIBLE"; tone: "warn"; }
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    border-radius: 6px;
+                                                    background: Theme.surface-2;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border;
+                                                    HorizontalLayout {
+                                                        padding-left: 8px; padding-right: 8px; padding-top: 4px; padding-bottom: 4px;
+                                                        Text {
+                                                            text: "📁 " + root.font-convert-cards[row-idx * 2 + col-idx].font-path;
+                                                            font-size: 10.5px;
+                                                            color: Theme.text-muted;
+                                                            wrap: word-wrap;
+                                                        }
+                                                    }
+                                                }
+
+                                                HorizontalLayout {
+                                                    alignment: space-between;
+                                                    Text {
+                                                        text: "BIẾN THỂ CẦN CONVERT (" + root.font-convert-cards[row-idx * 2 + col-idx].variants-count + ")";
+                                                        font-size: 10px;
+                                                        font-weight: 700;
+                                                        color: Theme.text-muted;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    Rectangle {
+                                                        height: 22px;
+                                                        border-radius: 6px;
+                                                        background: selall-ta2.has-hover ? Theme.warn-soft : Theme.surface-2;
+                                                        border-width: 1px;
+                                                        border-color: Theme.warn;
+                                                        HorizontalLayout {
+                                                            padding-left: 8px; padding-right: 8px;
+                                                            Text { text: "Chọn tất cả"; font-size: 10px; font-weight: 700; color: Theme.warn-text; vertical-alignment: center; }
+                                                        }
+                                                        selall-ta2 := TouchArea {
+                                                            mouse-cursor: pointer;
+                                                            clicked => { root.font-toggle-all(root.font-convert-cards[row-idx * 2 + col-idx].result-index); }
+                                                        }
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    border-radius: 8px;
+                                                    background: Theme.surface-2;
+                                                    border-width: 1px;
+                                                    border-color: Theme.border;
+                                                    VerticalLayout {
+                                                        padding: 8px;
+                                                        spacing: 6px;
+                                                        for vrow in Math.ceil(root.font-convert-cards[row-idx * 2 + col-idx].variants.length / 2.0): HorizontalLayout {
+                                                            spacing: 6px;
+                                                            for vcol in [0, 1]: Rectangle {
+                                                                horizontal-stretch: 1;
+                                                                height: 30px;
+                                                                if (vrow * 2 + vcol) < root.font-convert-cards[row-idx * 2 + col-idx].variants.length: Rectangle {
+                                                                    width: 100%;
+                                                                    height: 30px;
+                                                                    border-radius: 6px;
+                                                                    background: root.font-convert-cards[row-idx * 2 + col-idx].variants[vrow * 2 + vcol].checked ? Theme.warn-soft : Theme.surface;
+                                                                    border-width: 1px;
+                                                                    border-color: root.font-convert-cards[row-idx * 2 + col-idx].variants[vrow * 2 + vcol].checked ? Theme.warn : Theme.border-strong;
+                                                                    HorizontalLayout {
+                                                                        padding-left: 7px; padding-right: 6px; spacing: 5px;
+                                                                        VerticalLayout {
+                                                                            alignment: center;
+                                                                            Rectangle {
+                                                                                width: 13px; height: 13px; border-radius: 3px;
+                                                                                border-width: 1px;
+                                                                                border-color: root.font-convert-cards[row-idx * 2 + col-idx].variants[vrow * 2 + vcol].checked ? Theme.warn : Theme.border-strong;
+                                                                                background: root.font-convert-cards[row-idx * 2 + col-idx].variants[vrow * 2 + vcol].checked ? Theme.warn : Theme.surface;
+                                                                                if root.font-convert-cards[row-idx * 2 + col-idx].variants[vrow * 2 + vcol].checked: SvgIcon {
+                                                                                    source: @image-url("icons/check.svg");
+                                                                                    size: 9px;
+                                                                                    icon-color: #FFFFFF;
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Text {
+                                                                            horizontal-stretch: 1;
+                                                                            text: root.font-convert-cards[row-idx * 2 + col-idx].variants[vrow * 2 + vcol].label;
+                                                                            font-size: 11px;
+                                                                            font-weight: 600;
+                                                                            color: Theme.text-primary;
+                                                                            vertical-alignment: center;
+                                                                            overflow: elide;
+                                                                        }
+                                                                    }
+                                                                    TouchArea {
+                                                                        mouse-cursor: pointer;
+                                                                        clicked => { root.font-toggle-variant(root.font-convert-cards[row-idx * 2 + col-idx].result-index, vrow * 2 + vcol); }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Btn {
+                                                    has-icon: true;
+                                                    icon: @image-url("icons/zap.svg");
+                                                    label: "Convert & Install Font";
+                                                    variant: "default";
+                                                    clicked => { root.font-install(root.font-convert-cards[row-idx * 2 + col-idx].result-index); }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1672,6 +2173,8 @@ export component ProTab inherits VerticalLayout {
                     CustomTextArea { vertical-stretch: 1; mono: true; read-only: true; text: root.fonts-css-preview; font-size: 11.5px; }
                     Text { text: "FONTS ĐÃ CÀI TRONG DỰ ÁN"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; }
                     ScrollView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         height: 165px;
                         VerticalLayout {
                             spacing: 6px;
@@ -1766,6 +2269,8 @@ export component ProTab inherits VerticalLayout {
                             }
                         }
                         ScrollView {
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             vertical-stretch: 1;
                             VerticalLayout {
                                 alignment: start;
@@ -1895,6 +2400,8 @@ export component ProTab inherits VerticalLayout {
 
                 // 4-Column Image Grid (.trim-grid)
                 ScrollView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                     vertical-stretch: 1;
                     VerticalLayout {
                         spacing: 12px;
@@ -2043,45 +2550,169 @@ export component ProTab inherits VerticalLayout {
                     border-radius: 10px;
                     border-width: 1px;
                     border-color: Theme.border;
+                    background: Theme.surface;
                     clip: true;
                     ScrollView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                         width: 100%; height: 100%;
                         VerticalLayout {
+                            padding: 12px;
+                            spacing: 14px;
                             alignment: start;
                             if root.am-groups.length == 0: Rectangle {
                                 height: 120px;
                                 Text { text: "Chọn tab loại ảnh để bắt đầu quét"; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                             }
-                            for g[idx] in root.am-groups: Rectangle {
-                                height: 62px;
-                                background: g.is-selected ? Theme.primary-soft : (amta.has-hover ? Theme.surface-2 : transparent);
-                                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                            for g[gidx] in root.am-groups: VerticalLayout {
+                                spacing: 8px;
+                                // Group Header Row
                                 HorizontalLayout {
-                                    padding-left: 14px; padding-right: 14px; spacing: 12px; alignment: space-between;
+                                    height: 30px;
+                                    spacing: 8px;
+                                    alignment: space-between;
                                     HorizontalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: 12px;
+                                        spacing: 8px;
                                         VerticalLayout {
                                             alignment: center;
-                                            Rectangle {
-                                                width: 18px; height: 18px; border-radius: 5px;
-                                                border-width: 1.5px;
-                                                border-color: g.is-selected ? Theme.primary : Theme.border-strong;
-                                                background: g.is-selected ? Theme.primary : Theme.surface;
-                                                if g.is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 11px; icon-color: #FFFFFF; }
-                                            }
+                                            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: g.matched-count > 0 ? Theme.primary : Theme.border-strong; }
                                         }
+                                        Text { text: g.group-key; font-size: 13px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
                                         VerticalLayout {
-                                            horizontal-stretch: 1;
                                             alignment: center;
-                                            spacing: 2px;
-                                            Text { text: g.group-title + " (" + g.group-key + ")"; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
-                                            Text { text: g.table-name + " · Tỉ lệ " + g.ratio-str + (g.files-preview != "" ? (" · " + g.files-preview) : ""); font-size: 11.5px; color: Theme.text-muted; overflow: elide; }
+                                            Tag { label: g.matched-count + " ảnh"; tone: g.matched-count > 0 ? "success" : "muted"; }
+                                        }
+                                        if g.ratio-str != "": Text {
+                                            text: "Tỉ lệ " + g.ratio-str;
+                                            font-size: 11px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
                                         }
                                     }
-                                    VerticalLayout { alignment: center; Tag { label: g.matched-count + " ảnh khớp"; tone: g.matched-count > 0 ? "success" : "muted"; } }
+                                    if g.images.length > 0: Rectangle {
+                                        height: 26px;
+                                        border-radius: 6px;
+                                        border-width: 1px;
+                                        border-color: g.is-selected ? Theme.primary : Theme.border-strong;
+                                        background: g.is-selected ? Theme.primary-soft : (amgtg.has-hover ? Theme.surface-2 : Theme.surface);
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px;
+                                            Text {
+                                                text: g.is-selected ? "Bỏ chọn" : "Chọn tất cả";
+                                                font-size: 11.5px;
+                                                font-weight: 600;
+                                                color: g.is-selected ? Theme.primary : Theme.text-secondary;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        amgtg := TouchArea { mouse-cursor: pointer; clicked => { root.am-toggle-group(gidx); } }
+                                    }
                                 }
-                                amta := TouchArea { mouse-cursor: pointer; clicked => { root.am-toggle-group(idx); } }
+
+                                // Empty Group Box
+                                if g.images.length == 0: Rectangle {
+                                    height: 52px;
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface-2;
+                                    Text {
+                                        text: "Không có ảnh khớp sub-type này";
+                                        font-size: 12px;
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                // 4-column Image Cards Grid
+                                if g.images.length > 0: VerticalLayout {
+                                    spacing: 10px;
+                                    for row-idx in Math.ceil(g.images.length / 4.0): HorizontalLayout {
+                                        spacing: 10px;
+                                        for col-idx in [0, 1, 2, 3]: VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            min-width: 0px;
+                                            if (row-idx * 4 + col-idx) < g.images.length: Rectangle {
+                                                height: 178px;
+                                                border-radius: 8px;
+                                                border-width: g.images[row-idx * 4 + col-idx].is-selected ? 1.5px : 1px;
+                                                border-color: g.images[row-idx * 4 + col-idx].is-selected ? Theme.primary : Theme.border;
+                                                background: g.images[row-idx * 4 + col-idx].is-selected ? Theme.primary-soft : (amcard.has-hover ? Theme.surface-2 : Theme.surface);
+                                                clip: true;
+
+                                                VerticalLayout {
+                                                    padding: 6px;
+                                                    spacing: 6px;
+                                                    // Thumbnail preview box + top-left checkbox overlay
+                                                    Rectangle {
+                                                        height: 116px;
+                                                        border-radius: 6px;
+                                                        background: #0F172A;
+                                                        clip: true;
+                                                        if g.images[row-idx * 4 + col-idx].has-thumb: Image {
+                                                            width: 100%; height: 100%;
+                                                            source: g.images[row-idx * 4 + col-idx].thumb-img;
+                                                            image-fit: contain;
+                                                        }
+                                                        if !g.images[row-idx * 4 + col-idx].has-thumb: SvgIcon {
+                                                            source: @image-url("icons/image.svg");
+                                                            size: 24px;
+                                                            icon-color: Theme.text-muted;
+                                                        }
+                                                        // Top-left checkbox
+                                                        Rectangle {
+                                                            x: 6px; y: 6px;
+                                                            width: 20px; height: 20px;
+                                                            border-radius: 5px;
+                                                            border-width: 1.5px;
+                                                            border-color: g.images[row-idx * 4 + col-idx].is-selected ? Theme.primary : #FFFFFF;
+                                                            background: g.images[row-idx * 4 + col-idx].is-selected ? Theme.primary : #0F172A99;
+                                                            if g.images[row-idx * 4 + col-idx].is-selected: SvgIcon {
+                                                                source: @image-url("icons/check.svg");
+                                                                size: 12px;
+                                                                icon-color: #FFFFFF;
+                                                            }
+                                                        }
+                                                    }
+                                                    // File name + optional ratio badge
+                                                    HorizontalLayout {
+                                                        spacing: 4px;
+                                                        Text {
+                                                            horizontal-stretch: 1;
+                                                            text: g.images[row-idx * 4 + col-idx].file-name;
+                                                            font-size: 11.5px;
+                                                            font-weight: 600;
+                                                            color: Theme.text-primary;
+                                                            overflow: elide;
+                                                            vertical-alignment: center;
+                                                        }
+                                                        if g.images[row-idx * 4 + col-idx].status-badge == "ratio": Rectangle {
+                                                            height: 16px;
+                                                            border-radius: 4px;
+                                                            background: #DBEAFE;
+                                                            HorizontalLayout {
+                                                                padding-left: 5px; padding-right: 5px;
+                                                                Text { text: "ratio"; font-size: 9.5px; font-weight: 700; color: #1D4ED8; vertical-alignment: center; }
+                                                            }
+                                                        }
+                                                    }
+                                                    // Dimensions + size
+                                                    Text {
+                                                        text: g.images[row-idx * 4 + col-idx].dimensions + " · " + g.images[row-idx * 4 + col-idx].size-str;
+                                                        font-size: 10.5px;
+                                                        color: Theme.text-muted;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                                amcard := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.am-toggle-image(gidx, row-idx * 4 + col-idx); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2183,6 +2814,8 @@ export component ProTab inherits VerticalLayout {
                                 Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét"; small: true; variant: "ghost"; clicked => { root.seed-load-types(root.seed-main-key, true); } }
                             }
                             ScrollView {
+                                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     alignment: start;
@@ -2234,6 +2867,8 @@ export component ProTab inherits VerticalLayout {
                                 Btn { has-icon: true; icon: @image-url("icons/search.svg"); label: "Quét"; small: true; variant: "ghost"; clicked => { root.seed-scan-folder(root.seed-folder, true); } }
                             }
                             ScrollView {
+                                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                                 vertical-stretch: 1;
                                 VerticalLayout {
                                     spacing: 10px;
@@ -2365,78 +3000,84 @@ export component ProTab inherits VerticalLayout {
                         VerticalLayout { alignment: center; CustomInput { width: 130px; small: true; text <=> root.fm-new-dir-name; placeholder: "Thư mục mới..."; } }
                         VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/folderPlus.svg"); label: "Tạo thư mục"; small: true; variant: "ghost"; clicked => { root.fm-create-dir(root.fm-new-dir-name); } } }
                         VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Xóa Cache View"; small: true; variant: "danger-ghost"; clicked => { root.fm-clear-compiled(); } } }
-                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Làm mới"; small: true; variant: "ghost"; clicked => { root.fm-list(root.fm-current-path); } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Làm mới"; small: true; variant: "ghost"; clicked => { root.fm-list(root.fm-current-path); root.fm-load-tree(); } } }
                     }
                 }
 
-                // Path Breadcrumb & Search Row
+                // 2-Column Split: Left Directory Tree + Right Main Pane (matching #d_tab-filemanager)
                 HorizontalLayout {
-                    spacing: 8px;
-                    IconBtn { size: 32px; icon: @image-url("icons/arrowUp.svg"); clicked => { root.fm-up(); } }
-                    CustomInput { horizontal-stretch: 1; small: true; mono: true; text <=> root.fm-current-path; accepted(p) => { root.fm-list(p); } }
-                    CustomSearchBox { width: 220px; small: true; query-text <=> root.fm-search-query; placeholder: "Tìm kiếm file..."; edited(q) => { root.fm-search(q); } }
-                }
+                    vertical-stretch: 1; spacing: 14px;
 
-                // Split: File Table + Inline Editor
-                HorizontalLayout {
-                    vertical-stretch: 1; spacing: 12px;
-                    // Left: File Table
+                    // Left Sidebar: CÂY THƯ MỤC
                     Rectangle {
-                        horizontal-stretch: 1.35;
+                        width: 245px;
                         border-radius: 10px;
                         border-width: 1px;
                         border-color: Theme.border;
+                        background: Theme.surface;
                         clip: true;
                         VerticalLayout {
                             spacing: 0px;
-                            // Table Header
                             Rectangle {
-                                height: 34px;
+                                height: 38px;
                                 background: Theme.surface-2;
                                 Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
                                 HorizontalLayout {
-                                    padding-left: 12px; padding-right: 10px; spacing: 8px;
-                                    Text { horizontal-stretch: 1; text: "Tên File / Thư mục"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 85px; text: "Kích thước"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 125px; text: "Ngày sửa"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 68px; text: "Thao tác"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    padding-left: 12px; padding-right: 8px; alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/folder.svg"); size: 13px; icon-color: Theme.primary; } }
+                                        Text { text: "CÂY THƯ MỤC"; font-size: 11px; font-weight: 700; letter-spacing: 0.4px; color: Theme.text-secondary; vertical-alignment: center; }
+                                    }
+                                    VerticalLayout { alignment: center; IconBtn { size: 26px; tooltip: "Tải lại cây thư mục"; icon: @image-url("icons/refresh.svg"); clicked => { root.fm-load-tree(); root.fm-list(root.fm-current-path); } } }
                                 }
                             }
                             ScrollView {
+                                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                                 vertical-stretch: 1;
                                 VerticalLayout {
-                                    alignment: start;
-                                    if root.fm-entries.length == 0: Rectangle {
-                                        height: 90px;
-                                        Text { text: "Thư mục trống hoặc chưa kết nối FTP."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                    padding: 6px; spacing: 2px; alignment: start;
+                                    if root.fm-tree.length == 0: Rectangle {
+                                        height: 60px;
+                                        Text { text: "Đang tải cây thư mục..."; font-size: 11.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                                     }
-                                    for entry in root.fm-entries: Rectangle {
-                                        height: 38px;
-                                        background: fmta.has-hover ? Theme.surface-2 : transparent;
-                                        Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
-                                        fmta := TouchArea {
+                                    for node[nidx] in root.fm-tree: Rectangle {
+                                        height: 28px;
+                                        border-radius: 6px;
+                                        background: node.is-active ? Theme.primary-soft : (fmtrta.has-hover ? Theme.surface-2 : transparent);
+                                        fmtrta := TouchArea {
                                             mouse-cursor: pointer;
-                                            double-clicked => {
-                                                if entry.is-dir {
-                                                    root.fm-list(entry.entry-path);
-                                                } else {
-                                                    root.fm-open-file(entry.entry-path);
-                                                }
-                                            }
+                                            clicked => { root.fm-tree-click(nidx); }
                                         }
                                         HorizontalLayout {
-                                            padding-left: 12px; padding-right: 10px; spacing: 8px;
-                                            HorizontalLayout {
-                                                horizontal-stretch: 1; spacing: 8px;
-                                                VerticalLayout { alignment: center; SvgIcon { source: entry.is-dir ? @image-url("icons/folder.svg") : @image-url("icons/fileText.svg"); size: 14px; icon-color: entry.is-dir ? Theme.tile-amber-fg : Theme.text-muted; } }
-                                                Text { horizontal-stretch: 1; text: entry.entry-name; font-size: 12.5px; font-weight: entry.is-dir ? 600 : 500; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                            padding-left: 8px + node.depth * 14px;
+                                            padding-right: 8px;
+                                            spacing: 5px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                SvgIcon {
+                                                    source: node.expanded ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevronsRight.svg");
+                                                    size: 11px;
+                                                    icon-color: Theme.text-muted;
+                                                }
                                             }
-                                            Text { width: 85px; text: entry.is-dir ? "—" : entry.size-str; font-family: "Cascadia Code"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
-                                            Text { width: 125px; text: entry.modified; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
-                                            HorizontalLayout {
-                                                width: 68px; spacing: 4px; alignment: end;
-                                                if !entry.is-dir: VerticalLayout { alignment: center; IconBtn { size: 26px; icon: @image-url("icons/code.svg"); clicked => { root.fm-open-vscode(entry.entry-path); } } }
-                                                VerticalLayout { alignment: center; IconBtn { size: 26px; variant: "danger"; icon: @image-url("icons/trash.svg"); clicked => { root.fm-delete-file(entry.entry-path); } } }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                SvgIcon {
+                                                    source: node.expanded ? @image-url("icons/folder-open.svg") : @image-url("icons/folder.svg");
+                                                    size: 13px;
+                                                    icon-color: node.is-active ? Theme.primary : Theme.tile-amber-fg;
+                                                }
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: node.node-name;
+                                                font-size: 12px;
+                                                font-weight: node.is-active ? 700 : 500;
+                                                color: node.is-active ? Theme.primary : Theme.text-primary;
+                                                vertical-alignment: center;
+                                                overflow: elide;
                                             }
                                         }
                                     }
@@ -2445,22 +3086,158 @@ export component ProTab inherits VerticalLayout {
                         }
                     }
 
-                    // Right: Quick Code Editor
-                    Rectangle {
+                    // Right Main Pane: Breadcrumb, Search, Batch Bar & File Table
+                    VerticalLayout {
                         horizontal-stretch: 1;
-                        border-radius: 10px;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        background: Theme.surface-2;
-                        clip: true;
-                        VerticalLayout {
-                            padding: 10px; spacing: 8px;
+                        spacing: 10px;
+
+                        // Path Breadcrumb & Search Row
+                        HorizontalLayout {
+                            spacing: 8px;
+                            IconBtn { size: 32px; tooltip: "Lên thư mục cha"; icon: @image-url("icons/arrowUp.svg"); clicked => { root.fm-up(); } }
+                            CustomInput { horizontal-stretch: 1; small: true; mono: true; text <=> root.fm-current-path; accepted(p) => { root.fm-list(p); } }
+                            CustomSearchBox { width: 230px; small: true; query-text <=> root.fm-search-query; placeholder: "Tìm kiếm file..."; edited(q) => { root.fm-search(q); } }
+                        }
+
+                        // Batch Action Bar (when items checked)
+                        if root.fm-selected-count > 0: Rectangle {
+                            height: 40px;
+                            border-radius: 8px;
+                            background: Theme.primary-soft;
+                            border-width: 1px;
+                            border-color: Theme.primary;
                             HorizontalLayout {
-                                alignment: space-between;
-                                Text { text: root.fm-editor-path == "" ? "Nhấp đúp file để xem/sửa nhanh" : root.fm-editor-path; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu lên Host"; small: true; variant: "primary"; is-enabled: root.fm-editor-path != ""; clicked => { root.fm-save-file(); } }
+                                padding-left: 12px; padding-right: 12px; alignment: space-between;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 22px; height: 22px; border-radius: 6px; background: Theme.primary;
+                                            Text { text: root.fm-selected-count; font-size: 11px; font-weight: 800; color: #FFFFFF; horizontal-alignment: center; vertical-alignment: center; }
+                                        }
+                                    }
+                                    Text { text: "mục đã chọn"; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Xóa các mục đã chọn"; small: true; variant: "danger-ghost"; clicked => { root.fm-delete-selected(); } } }
+                                    VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/x.svg"); label: "Bỏ chọn"; small: true; variant: "ghost"; clicked => { root.fm-clear-selection(); } } }
+                                }
                             }
-                            CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.fm-editor-content; font-size: 12px; }
+                        }
+
+                        // File Table
+                        Rectangle {
+                            vertical-stretch: 1;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            clip: true;
+                            VerticalLayout {
+                                spacing: 0px;
+                                // Table Header
+                                Rectangle {
+                                    height: 36px;
+                                    background: Theme.surface-2;
+                                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                    HorizontalLayout {
+                                        padding-left: 12px; padding-right: 10px; spacing: 8px;
+                                        VerticalLayout {
+                                            width: 24px; alignment: center;
+                                            Rectangle {
+                                                width: 16px; height: 16px; border-radius: 4px;
+                                                border-width: 1.5px;
+                                                border-color: root.fm-select-all ? Theme.primary : Theme.border-strong;
+                                                background: root.fm-select-all ? Theme.primary : Theme.surface;
+                                                if root.fm-select-all: SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: #FFFFFF; }
+                                                TouchArea { mouse-cursor: pointer; clicked => { root.fm-toggle-select-all(); } }
+                                            }
+                                        }
+                                        Text { horizontal-stretch: 1; text: "Tên File / Thư mục"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { width: 90px; text: "Kích thước"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { width: 135px; text: "Ngày sửa"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { width: 76px; text: "Thao tác"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    }
+                                }
+                                ScrollView {
+                                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                    vertical-stretch: 1;
+                                    VerticalLayout {
+                                        alignment: start;
+                                        if root.fm-entries.length == 0: Rectangle {
+                                            height: 90px;
+                                            Text { text: "Thư mục trống hoặc chưa kết nối FTP."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                        }
+                                        for entry[eidx] in root.fm-entries: Rectangle {
+                                            height: 38px;
+                                            background: entry.is-selected ? Theme.primary-soft : (fmta.has-hover ? Theme.surface-2 : transparent);
+                                            Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                            fmta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                double-clicked => {
+                                                    if entry.is-dir {
+                                                        root.fm-list(entry.entry-path);
+                                                    } else {
+                                                        root.fm-open-vscode(entry.entry-path);
+                                                    }
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                padding-left: 12px; padding-right: 10px; spacing: 8px;
+                                                VerticalLayout {
+                                                    width: 24px; alignment: center;
+                                                    Rectangle {
+                                                        width: 16px; height: 16px; border-radius: 4px;
+                                                        border-width: 1.5px;
+                                                        border-color: entry.is-selected ? Theme.primary : Theme.border-strong;
+                                                        background: entry.is-selected ? Theme.primary : Theme.surface;
+                                                        if entry.is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: #FFFFFF; }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.fm-toggle-select(eidx); } }
+                                                    }
+                                                }
+                                                HorizontalLayout {
+                                                    horizontal-stretch: 1; spacing: 8px;
+                                                    VerticalLayout { alignment: center; SvgIcon { source: entry.is-dir ? @image-url("icons/folder.svg") : @image-url("icons/fileText.svg"); size: 14px; icon-color: entry.is-dir ? Theme.tile-amber-fg : Theme.text-muted; } }
+                                                    Text { horizontal-stretch: 1; text: entry.entry-name; font-size: 12.5px; font-weight: entry.is-dir ? 600 : 500; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                                }
+                                                Text { width: 90px; text: entry.is-dir ? "—" : entry.size-str; font-family: "Cascadia Code"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                                Text { width: 135px; text: entry.modified; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                                HorizontalLayout {
+                                                    width: 76px; spacing: 4px; alignment: end;
+                                                    if !entry.is-dir: VerticalLayout { alignment: center; IconBtn { size: 26px; tooltip: "Mở trong IDE"; icon: @image-url("icons/code.svg"); clicked => { root.fm-open-vscode(entry.entry-path); } } }
+                                                    if !entry.is-dir: VerticalLayout { alignment: center; IconBtn { size: 26px; tooltip: "Sửa nhanh"; icon: @image-url("icons/edit.svg"); clicked => { root.fm-open-file(entry.entry-path); } } }
+                                                    VerticalLayout { alignment: center; IconBtn { size: 26px; tooltip: "Xóa"; variant: "danger"; icon: @image-url("icons/trash.svg"); clicked => { root.fm-delete-file(entry.entry-path); } } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Optional Quick Code Editor drawer (only shown when user clicks Edit icon)
+                        if root.fm-editor-path != "": Rectangle {
+                            height: 210px;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface-2;
+                            clip: true;
+                            VerticalLayout {
+                                padding: 10px; spacing: 8px;
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    Text { text: root.fm-editor-path; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu lên Host"; small: true; variant: "primary"; clicked => { root.fm-save-file(); } }
+                                        IconBtn { size: 26px; icon: @image-url("icons/x.svg"); clicked => { root.fm-editor-path = ""; root.fm-editor-content = ""; } }
+                                    }
+                                }
+                                CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.fm-editor-content; font-size: 12px; }
+                            }
                         }
                     }
                 }
@@ -2482,45 +3259,33 @@ export component ProTab inherits VerticalLayout {
                     HorizontalLayout {
                         alignment: space-between;
                         spacing: 12px;
-                        HorizontalLayout {
-                            spacing: 10px;
-                            VerticalLayout { alignment: center; Rectangle { width: 4px; height: 22px; border-radius: 2px; background: Theme.primary; } }
-                            VerticalLayout {
-                                alignment: center; spacing: 3px;
+                        VerticalLayout {
+                            alignment: center;
+                            // Demo / Production Switcher
+                            Rectangle {
+                                height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
                                 HorizontalLayout {
-                                    spacing: 10px;
-                                    Text { text: "TRUNG TÂM ĐỒNG BỘ 2 CHIỀU (SYNC CENTER)"; font-size: 13px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
-                                    // Demo / Production Switcher
+                                    padding: 2px; spacing: 2px;
                                     Rectangle {
-                                        height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                                        height: 24px; border-radius: 6px;
+                                        background: root.sync-env == "demo" ? Theme.primary : transparent;
                                         HorizontalLayout {
-                                            padding: 2px; spacing: 2px;
-                                            Rectangle {
-                                                height: 24px; border-radius: 6px;
-                                                background: root.sync-env == "demo" ? Theme.primary : transparent;
-                                                HorizontalLayout {
-                                                    padding-left: 10px; padding-right: 10px; spacing: 5px;
-                                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/globe.svg"); size: 12px; icon-color: root.sync-env == "demo" ? #FFFFFF : Theme.text-muted; } }
-                                                    Text { text: "Demo"; font-size: 11.5px; font-weight: 700; color: root.sync-env == "demo" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
-                                                }
-                                                TouchArea { mouse-cursor: pointer; clicked => { root.sync-set-env("demo"); } }
-                                            }
-                                            Rectangle {
-                                                height: 24px; border-radius: 6px;
-                                                background: root.sync-env == "prod" ? Theme.primary : transparent;
-                                                HorizontalLayout {
-                                                    padding-left: 10px; padding-right: 10px; spacing: 5px;
-                                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/harddrive.svg"); size: 12px; icon-color: root.sync-env == "prod" ? #FFFFFF : Theme.text-muted; } }
-                                                    Text { text: "Production"; font-size: 11.5px; font-weight: 700; color: root.sync-env == "prod" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
-                                                }
-                                                TouchArea { mouse-cursor: pointer; clicked => { root.sync-set-env("prod"); } }
-                                            }
+                                            padding-left: 10px; padding-right: 10px; spacing: 5px;
+                                            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/globe.svg"); size: 12px; icon-color: root.sync-env == "demo" ? #FFFFFF : Theme.text-muted; } }
+                                            Text { text: "Demo"; font-size: 11.5px; font-weight: 700; color: root.sync-env == "demo" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
                                         }
+                                        TouchArea { mouse-cursor: pointer; clicked => { root.sync-set-env("demo"); } }
                                     }
-                                }
-                                Text {
-                                    text: root.sync-env == "prod" ? "Tự động đối soát và đồng bộ mã nguồn giữa Local Workspace và Production Hosting" : "Tự động đối soát và đồng bộ mã nguồn giữa Local Workspace và Demo Hosting";
-                                    font-size: 11.5px; color: Theme.text-muted;
+                                    Rectangle {
+                                        height: 24px; border-radius: 6px;
+                                        background: root.sync-env == "prod" ? Theme.primary : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 10px; spacing: 5px;
+                                            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/harddrive.svg"); size: 12px; icon-color: root.sync-env == "prod" ? #FFFFFF : Theme.text-muted; } }
+                                            Text { text: "Production"; font-size: 11.5px; font-weight: 700; color: root.sync-env == "prod" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                        }
+                                        TouchArea { mouse-cursor: pointer; clicked => { root.sync-set-env("prod"); } }
+                                    }
                                 }
                             }
                         }
@@ -2539,20 +3304,119 @@ export component ProTab inherits VerticalLayout {
                             }
                             VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/shield.svg"); label: "Lịch sử Backup"; small: true; variant: "ghost"; clicked => { root.sync-show-backups = true; root.backup-load(); } } }
                             VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Xoá Cache Compiled"; small: true; variant: "danger-ghost"; clicked => { root.fm-clear-compiled(); } } }
-                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét & So sánh"; small: true; variant: "primary"; clicked => { root.sync-compare(); } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét & So sánh"; small: true; variant: "primary"; clicked => { root.sync-compare(false); } } }
                         }
                     }
 
-                    // Action bar when diffs exist
-                    if root.sync-diff-entries.length > 0: Rectangle {
-                        height: 44px; border-radius: 10px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                    // SQL Schema Status / Diff Card (always shown after scan)
+                    if root.sync-scanned && !root.sync-is-scanning && !root.sync-db-has-diff: Rectangle {
+                        height: 54px;
+                        border-radius: 10px;
+                        background: Theme.success-soft;
+                        border-width: 1px;
+                        border-color: Theme.success;
                         HorizontalLayout {
-                            padding-left: 12px; padding-right: 12px; alignment: space-between;
-                            Text { text: "Phát hiện " + root.sync-diff-entries.length + " file thay đổi giữa Local và Hosting"; font-size: 12px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                            padding-left: 14px; padding-right: 14px; alignment: space-between; spacing: 10px;
                             HorizontalLayout {
+                                spacing: 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 28px; height: 28px; border-radius: 14px; background: Theme.success;
+                                        SvgIcon { source: @image-url("icons/check.svg"); size: 14px; icon-color: #FFFFFF; }
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center; spacing: 2px;
+                                    Text { text: "Cấu trúc Database (SQL Schema) đã đồng bộ 100% " + root.sync-db-info; font-size: 12px; font-weight: 700; color: Theme.success-text; }
+                                    Text { text: "Tất cả bảng và cột dữ liệu đều khớp hoàn hảo. Không có câu lệnh DDL nào cần áp dụng."; font-size: 11px; color: Theme.text-secondary; }
+                                }
+                            }
+                            VerticalLayout { alignment: center; Tag { label: "✓ Khớp cấu trúc"; tone: "success"; } }
+                        }
+                    }
+
+                    if root.sync-scanned && !root.sync-is-scanning && root.sync-db-has-diff: Rectangle {
+                        border-radius: 10px;
+                        background: Theme.surface-2;
+                        border-width: 1px;
+                        border-color: Theme.border-strong;
+                        VerticalLayout {
+                            padding: 12px; spacing: 8px;
+                            HorizontalLayout {
+                                alignment: space-between;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/database.svg"); size: 15px; icon-color: Theme.primary; } }
+                                    Text { text: "ĐỒNG BỘ CẤU TRÚC DATABASE (SQL SCHEMA DIFF)"; font-size: 12px; font-weight: 800; color: Theme.text-primary; vertical-alignment: center; }
+                                    Text { text: root.sync-db-info; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                }
+                                Tag { label: "Auto-Backup .sql: BẬT"; tone: "success"; }
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                if root.sync-db-upload-count > 0: HorizontalLayout {
+                                    horizontal-stretch: 1; spacing: 8px;
+                                    Text { text: root.sync-db-upload-summary; font-size: 11.5px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    Btn { has-icon: true; icon: @image-url("icons/upload.svg"); label: "↑ Đồng bộ DB lên " + (root.sync-env == "prod" ? "Production" : "Demo") + " (" + root.sync-db-upload-count + ")"; small: true; variant: "primary"; clicked => { root.sync-execute-db("upload"); } }
+                                }
+                                if root.sync-db-download-count > 0: HorizontalLayout {
+                                    horizontal-stretch: 1; spacing: 8px;
+                                    Text { text: root.sync-db-download-summary; font-size: 11.5px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    Btn { has-icon: true; icon: @image-url("icons/download.svg"); label: "↓ Đồng bộ DB về Local (" + root.sync-db-download-count + ")"; small: true; variant: "ghost"; clicked => { root.sync-execute-db("download"); } }
+                                }
+                            }
+                        }
+                    }
+
+                    // Toolbar 1: Direction Filter Pills + Search + Execute Button
+                    if root.sync-scanned && !root.sync-is-scanning && root.sync-total-count > 0: HorizontalLayout {
+                        alignment: space-between;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Btn { label: "Tất cả hướng (" + root.sync-total-count + ")"; small: true; variant: root.sync-filter == "all" ? "primary" : "ghost"; clicked => { root.sync-set-filter("all"); } }
+                            Btn { label: "↑ Đẩy lên " + (root.sync-env == "prod" ? "Prod" : "Demo") + " (" + root.sync-upload-count + ")"; small: true; variant: root.sync-filter == "upload" ? "primary" : "ghost"; clicked => { root.sync-set-filter("upload"); } }
+                            Btn { label: "↓ Kéo về Local (" + root.sync-download-count + ")"; small: true; variant: root.sync-filter == "download" ? "primary" : "ghost"; clicked => { root.sync-set-filter("download"); } }
+                            if root.sync-conflict-count > 0: Btn { label: "⚠ Xung đột (" + root.sync-conflict-count + ")"; small: true; variant: root.sync-filter == "conflict" ? "danger" : "danger-ghost"; clicked => { root.sync-set-filter("conflict"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            CustomSearchBox { width: 200px; small: true; query-text <=> root.sync-search; placeholder: "Lọc file theo tên..."; edited(q) => { root.sync-set-search(q); } }
+                            Btn { has-icon: true; icon: @image-url("icons/zap.svg"); label: "THỰC THI (" + root.sync-selected-count + " FILE)"; small: true; variant: "primary"; is-enabled: root.sync-selected-count > 0; clicked => { root.sync-execute-files(); } }
+                        }
+                    }
+
+                    // Toolbar 2: Scope Filters + Quick Selection Helpers (1 row when wide, wraps to 2 rows when narrow)
+                    if root.sync-scanned && !root.sync-is-scanning && root.sync-total-count > 0: Rectangle {
+                        border-radius: 10px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
+                        VerticalLayout {
+                            padding: 9px; spacing: 8px;
+                            if parent.width >= 960px: HorizontalLayout {
+                                alignment: space-between; spacing: 8px;
+                                SyncScopeBar {
+                                    sync-scope: root.sync-scope;
+                                    total-count: root.sync-total-count;
+                                    admin-count: root.sync-admin-count;
+                                    web-count: root.sync-web-count;
+                                    other-count: root.sync-other-count;
+                                    dup-count: root.sync-dup-count;
+                                    set-scope(s) => { root.sync-set-scope(s); }
+                                }
+                                SyncQuickBar { quick-select(m) => { root.sync-quick-select(m); } }
+                            }
+                            if parent.width < 960px: VerticalLayout {
                                 spacing: 8px;
-                                VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/upload.svg"); label: "Đồng bộ File"; small: true; variant: "primary"; clicked => { root.sync-execute-files(); } } }
-                                VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/database.svg"); label: "Đồng bộ DB"; small: true; variant: "ghost"; clicked => { root.sync-execute-db(); } } }
+                                SyncScopeBar {
+                                    sync-scope: root.sync-scope;
+                                    total-count: root.sync-total-count;
+                                    admin-count: root.sync-admin-count;
+                                    web-count: root.sync-web-count;
+                                    other-count: root.sync-other-count;
+                                    dup-count: root.sync-dup-count;
+                                    set-scope(s) => { root.sync-set-scope(s); }
+                                }
+                                SyncQuickBar { quick-select(m) => { root.sync-quick-select(m); } }
                             }
                         }
                     }
@@ -2563,35 +3427,172 @@ export component ProTab inherits VerticalLayout {
                         border-radius: 10px;
                         border-width: 1px;
                         border-color: Theme.border;
-                        background: Theme.surface-2;
+                        background: Theme.surface;
                         clip: true;
 
-                        if root.sync-diff-entries.length == 0: VerticalLayout {
+                        // Scanning state
+                        if root.sync-is-scanning: VerticalLayout {
                             alignment: center; spacing: 10px;
                             HorizontalLayout {
                                 alignment: center;
                                 Rectangle {
-                                    width: 52px; height: 52px; border-radius: 26px; background: Theme.surface-3;
-                                    SvgIcon { source: @image-url("icons/refresh.svg"); size: 22px; icon-color: Theme.text-muted; }
+                                    width: 52px; height: 52px; border-radius: 26px; background: Theme.primary-soft;
+                                    SvgIcon { source: @image-url("icons/refresh.svg"); size: 22px; icon-color: Theme.primary; }
                                 }
                             }
-                            Text { text: "Sẵn sàng đối soát mã nguồn"; font-size: 14.5px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center; }
-                            Text { text: "Nhấn \"Quét & So sánh\" để kiểm tra các file đã được AI hoặc thành viên khác chỉnh sửa."; font-size: 12px; color: Theme.text-muted; horizontal-alignment: center; }
+                            Text {
+                                text: "Đang quét & đối soát toàn bộ cây thư mục (" + (root.sync-env == "prod" ? "Production Hosting" : "Demo Hosting") + ")";
+                                font-size: 14.5px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center;
+                            }
+                            Text {
+                                text: "Hệ thống đang so sánh thời gian & dung lượng giữa Local và " + (root.sync-env == "prod" ? "Production Hosting..." : "Demo Hosting...");
+                                font-size: 12px; color: Theme.text-muted; horizontal-alignment: center;
+                            }
                         }
 
-                        if root.sync-diff-entries.length > 0: ScrollView {
-                            width: 100%; height: 100%;
-                            VerticalLayout {
-                                alignment: start;
-                                for df in root.sync-diff-entries: Rectangle {
-                                    height: 36px;
-                                    background: dfta.has-hover ? Theme.surface-3 : transparent;
-                                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
-                                    dfta := TouchArea { }
-                                    HorizontalLayout {
-                                        padding-left: 12px; padding-right: 12px; alignment: space-between;
-                                        Text { text: df.entry-path; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                        VerticalLayout { alignment: center; Tag { label: df.sync-badge; tone: "warn"; } }
+                        // Pre-scan ready state
+                        if !root.sync-is-scanning && !root.sync-scanned: VerticalLayout {
+                            alignment: center; spacing: 10px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 52px; height: 52px; border-radius: 14px; background: Theme.primary-soft;
+                                    SvgIcon { source: @image-url("icons/refresh.svg"); size: 24px; icon-color: Theme.primary; }
+                                }
+                            }
+                            Text {
+                                text: "Sẵn sàng đối soát [" + (root.sync-env == "prod" ? "Production Server" : "Demo Server") + "]";
+                                font-size: 15px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center;
+                            }
+                            Text {
+                                text: "Nhấn nút \"Quét & So sánh\" để kiểm tra sự khác biệt giữa máy Local và " + (root.sync-env == "prod" ? "Production Server." : "Demo Server.");
+                                font-size: 12px; color: Theme.text-muted; horizontal-alignment: center;
+                            }
+                            HorizontalLayout {
+                                alignment: center; padding-top: 4px;
+                                Btn { has-icon: true; icon: @image-url("icons/search.svg"); label: "Bắt đầu Quét & So sánh"; variant: "primary"; clicked => { root.sync-compare(false); } }
+                            }
+                        }
+
+                        if !root.sync-is-scanning && root.sync-scanned && root.sync-diff-entries.length == 0: VerticalLayout {
+                            alignment: center; spacing: 8px;
+                            SvgIcon { source: @image-url("icons/checkCircle.svg"); size: 32px; icon-color: Theme.primary; }
+                            Text {
+                                text: root.sync-total-count == 0 ? "Tất cả file đã đồng bộ hoàn hảo!" : "Không có file nào khớp bộ lọc hiện tại";
+                                font-size: 14px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center;
+                            }
+                        }
+
+                        if !root.sync-is-scanning && root.sync-scanned && root.sync-diff-entries.length > 0: VerticalLayout {
+                            spacing: 0px;
+                            // Table Header
+                            Rectangle {
+                                height: 34px; background: Theme.surface-2;
+                                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 10px; spacing: 8px;
+                                    VerticalLayout {
+                                        width: 24px; alignment: center;
+                                        Rectangle {
+                                            width: 16px; height: 16px; border-radius: 4px;
+                                            border-width: 1.5px;
+                                            border-color: root.sync-select-all ? Theme.primary : Theme.border-strong;
+                                            background: root.sync-select-all ? Theme.primary : Theme.surface;
+                                            if root.sync-select-all: SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: #FFFFFF; }
+                                            TouchArea { mouse-cursor: pointer; clicked => { root.sync-toggle-select-all(); } }
+                                        }
+                                    }
+                                    Text { width: 98px; text: "PHÂN VÙNG"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { horizontal-stretch: 1; text: "ĐƯỜNG DẪN FILE"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 120px; text: "TRẠNG THÁI / LÝ DO"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 128px; text: "NGÀY LOCAL"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 128px; text: root.sync-env == "prod" ? "NGÀY PROD" : "NGÀY DEMO"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 136px; text: "HÀNH ĐỘNG"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 88px; text: "XỬ LÝ"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+                            }
+                            ScrollView {
+                                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                vertical-stretch: 1;
+                                VerticalLayout {
+                                    alignment: start;
+                                    for df[didx] in root.sync-diff-entries: Rectangle {
+                                        height: 44px;
+                                        background: df.is-selected ? Theme.primary-soft : (dfta.has-hover ? Theme.surface-2 : transparent);
+                                        Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                                        dfta := TouchArea { mouse-cursor: pointer; clicked => { root.sync-open-diff(df.path); } }
+                                        HorizontalLayout {
+                                            padding-left: 12px; padding-right: 10px; spacing: 8px;
+                                            VerticalLayout {
+                                                width: 24px; alignment: center;
+                                                Rectangle {
+                                                    width: 16px; height: 16px; border-radius: 4px;
+                                                    border-width: 1.5px;
+                                                    border-color: df.is-selected ? Theme.primary : Theme.border-strong;
+                                                    background: df.is-selected ? Theme.primary : Theme.surface;
+                                                    if df.is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: #FFFFFF; }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { root.sync-toggle-select(didx); } }
+                                                }
+                                            }
+                                            VerticalLayout {
+                                                width: 98px; alignment: center;
+                                                Tag { label: df.scope-label; tone: df.scope-key == "admin" ? "danger" : (df.scope-key == "web" ? "info" : "muted"); }
+                                            }
+                                            HorizontalLayout {
+                                                horizontal-stretch: 1; spacing: 6px;
+                                                Text { horizontal-stretch: 1; text: df.path; font-family: "Cascadia Code"; font-size: 11.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                                if df.is-duplicate: VerticalLayout { alignment: center; Tag { label: "Trùng tên"; tone: "warn"; } }
+                                            }
+                                            VerticalLayout {
+                                                width: 120px; alignment: center;
+                                                Tag { label: df.status-label; tone: df.status-key == "conflict" ? "danger" : (df.direction == "upload" ? "success" : "warn"); }
+                                            }
+                                            Text { width: 128px; text: df.local-info; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; }
+                                            Text { width: 128px; text: df.remote-info; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; }
+                                            VerticalLayout {
+                                                width: 136px; alignment: center;
+                                                Rectangle {
+                                                    height: 26px; border-radius: 6px; border-width: 1px;
+                                                    border-color: df.direction == "upload" ? #10B98166 : (df.direction == "download" ? #A855F766 : Theme.border-strong);
+                                                    background: df.direction == "upload" ? #10B9811A : (df.direction == "download" ? #A855F71A : Theme.surface-2);
+                                                    HorizontalLayout {
+                                                        padding-left: 8px; padding-right: 8px; spacing: 4px; alignment: space-between;
+                                                        Text {
+                                                            text: df.direction == "upload" ? ("↑ Đẩy lên " + (root.sync-env == "prod" ? "Prod" : "Demo")) : (df.direction == "download" ? "↓ Kéo về Local" : "Bỏ qua");
+                                                            font-size: 11px; font-weight: 700;
+                                                            color: df.direction == "upload" ? #34D399 : (df.direction == "download" ? #C084FC : Theme.text-muted);
+                                                            vertical-alignment: center;
+                                                        }
+                                                        VerticalLayout {
+                                                            alignment: center;
+                                                            SvgIcon {
+                                                                source: @image-url("icons/chevron-down.svg");
+                                                                size: 11px;
+                                                                icon-color: df.direction == "upload" ? #34D399 : (df.direction == "download" ? #C084FC : Theme.text-muted);
+                                                            }
+                                                        }
+                                                    }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { root.sync-cycle-action(didx); } }
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                width: 88px; spacing: 4px; alignment: end;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    Rectangle {
+                                                        height: 26px; border-radius: 6px; background: #6366F11E; border-width: 1px; border-color: #6366F155;
+                                                        HorizontalLayout {
+                                                            padding-left: 8px; padding-right: 8px; spacing: 4px;
+                                                            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/eye.svg"); size: 12px; icon-color: #818CF8; } }
+                                                            Text { text: "Diff"; font-size: 11px; font-weight: 700; color: #818CF8; vertical-alignment: center; }
+                                                        }
+                                                        TouchArea { mouse-cursor: pointer; clicked => { root.sync-open-diff(df.path); } }
+                                                    }
+                                                }
+                                                VerticalLayout { alignment: center; IconBtn { size: 26px; tooltip: "Đồng bộ ngay file này"; icon: @image-url("icons/play.svg"); clicked => { root.sync-execute-single(didx); } } }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -2628,6 +3629,8 @@ export component ProTab inherits VerticalLayout {
                         background: Theme.surface-2;
                         clip: true;
                         ScrollView {
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             width: 100%; height: 100%;
                             VerticalLayout {
                                 alignment: start;
@@ -2649,7 +3652,7 @@ export component ProTab inherits VerticalLayout {
                                             spacing: 6px;
                                             VerticalLayout { alignment: center; Btn { label: "Xem"; small: true; variant: "ghost"; clicked => { root.backup-view(bk.backup-id); } } }
                                             VerticalLayout { alignment: center; Btn { label: "Khôi phục"; small: true; variant: "primary"; clicked => { root.backup-restore(bk.backup-id); } } }
-                                            VerticalLayout { alignment: center; IconBtn { size: 28px; variant: "danger"; icon: @image-url("icons/trash.svg"); clicked => { root.backup-delete(bk.backup-id); } } }
+                                            VerticalLayout { alignment: center; IconBtn { size: 28px; tooltip: "Xóa bản backup"; variant: "danger"; icon: @image-url("icons/trash.svg"); clicked => { root.backup-delete(bk.backup-id); } } }
                                         }
                                     }
                                 }

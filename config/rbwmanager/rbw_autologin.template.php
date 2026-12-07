@@ -77,16 +77,31 @@ if (file_exists($userControllerFile) && file_exists($envFile)) {
     try {
         $pdo = rbwGetPdo($dbHost, $dbName, $dbUser, $dbPass, $dbPort);
         $adminUser = null;
-        $tables = ["{$prefix}user", "table_user", "user"];
+        $tables = array_values(array_unique([
+            "{$prefix}user",
+            "{$prefix}users",
+            "{$prefix}admin",
+            "{$prefix}admins",
+            "table_user",
+            "table_users",
+            "user",
+            "users",
+        ]));
         foreach ($tables as $tbl) {
-            try {
-                $stmt = $pdo->query("SELECT id, username FROM {$tbl} WHERE status = 'hienthi' ORDER BY role DESC LIMIT 1");
-                $adminUser = $stmt->fetch();
-                if ($adminUser) break;
-                $stmt2 = $pdo->query("SELECT id, username FROM {$tbl} ORDER BY id ASC LIMIT 1");
-                $adminUser = $stmt2->fetch();
-                if ($adminUser) break;
-            } catch (Exception $e) {}
+            foreach ([
+                "SELECT id FROM {$tbl} WHERE status = 'hienthi' ORDER BY role DESC, id ASC LIMIT 1",
+                "SELECT id FROM {$tbl} WHERE status = 'hienthi' ORDER BY id ASC LIMIT 1",
+                "SELECT id FROM {$tbl} ORDER BY id ASC LIMIT 1",
+            ] as $sql) {
+                try {
+                    $stmt = $pdo->query($sql);
+                    $row = $stmt ? $stmt->fetch() : null;
+                    if ($row && isset($row['id'])) {
+                        $adminUser = $row;
+                        break 2;
+                    }
+                } catch (Exception $e) {}
+            }
         }
     } catch (Exception $e) {
         die('Lỗi kết nối Database remote: ' . $e->getMessage());

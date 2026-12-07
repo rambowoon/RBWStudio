@@ -1,9 +1,11 @@
-import { ScrollView } from "std-widgets.slint";
+﻿import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { DemoServerRow } from "types.slint";
 import { Btn, Card, CustomInput, CustomSelect, IconBtn, SectionHeader, ToggleRow, Tile } from "widgets.slint";
 
 export component SettingsTab inherits ScrollView {
+    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
     // General system settings
     in-out property <string> default-web-server: "Apache";
     in-out property <string> vhost-suffix: ".local";

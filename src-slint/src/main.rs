@@ -147,34 +147,107 @@ fn main() -> Result<(), slint::PlatformError> {
                     ui_filezilla::push_fz_queue_to_ui(&win, &p_clone);
                 });
             }
-            "fz-delete-finished" | "fz-fullzip-finished" => {
-                let msg = payload
-                    .get("message")
-                    .or_else(|| payload.get("file"))
-                    .or_else(|| payload.get("label"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Hoàn tất tác vụ")
-                    .to_string();
-                let ok = payload.get("status").and_then(|v| v.as_str()) == Some("success");
+            "fz-delete-finished" => {
+                let status = payload.get("status").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let label = payload.get("label").and_then(|v| v.as_str()).unwrap_or("mục").to_string();
                 let pane = payload.get("pane").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let parent_dir = payload.get("parentDir").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let err_msg = payload.get("message").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let w_ui = w_ev.clone();
+                let st_del = Arc::clone(&st_ev);
                 let _ = w_ev.upgrade_in_event_loop(move |win| {
                     if pane == "local" {
                         win.invoke_fz_local_refresh();
                     } else if pane == "remote" {
                         win.invoke_fz_remote_refresh();
                     }
-                    app_state::show_toast(&w_ui, &msg, if ok { "success" } else { "info" });
+                    if status == "success" {
+                        ui_filezilla::record_fz_history(
+                            &w_ui,
+                            &st_del,
+                            &pane,
+                            if pane == "remote" { "Xóa (Host)" } else { "Xóa (Local)" },
+                            &label,
+                            &parent_dir,
+                            "Đã xóa khỏi hệ thống",
+                            vec![],
+                            false,
+                        );
+                        app_state::show_toast(&w_ui, &format!("Đã xóa {} thành công!", label), "success");
+                    } else if status == "cancelled" {
+                        app_state::show_toast(&w_ui, &format!("Đã hủy xóa {}", label), "info");
+                    } else if !err_msg.is_empty() {
+                        app_state::show_toast(&w_ui, &format!("Lỗi khi xóa: {}", err_msg), "error");
+                    }
+                });
+            }
+            "fz-fullzip-finished" => {
+                let ok = payload.get("status").and_then(|v| v.as_str()) == Some("success");
+                let is_clean = payload.get("clean").and_then(|v| v.as_bool()).unwrap_or(false);
+                let db_exported = payload.get("dbExported").and_then(|v| v.as_bool()).unwrap_or(false);
+                let db_name = payload.get("dbName").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let local_path = payload.get("localPath").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let err_msg = payload.get("message").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let w_ui = w_ev.clone();
+                let _ = w_ev.upgrade_in_event_loop(move |win| {
+                    win.invoke_fz_local_refresh();
+                    if ok {
+                        let sql_note = if db_exported {
+                            if is_clean { format!(" + SQL rỗng ({})", db_name) } else { format!(" + SQL ({})", db_name) }
+                        } else {
+                            " (không có DB)".to_string()
+                        };
+                        let prefix = if is_clean { "Source sạch" } else { "Full Source" };
+                        app_state::show_toast(&w_ui, &format!("Đã lưu {}{}: {}", prefix, sql_note, local_path), "success");
+                    } else if !err_msg.is_empty() {
+                        app_state::show_toast(&w_ui, &format!("Lỗi tải gói ZIP: {}", err_msg), "error");
+                    }
                 });
             }
             "fz-external-file-changed" => {
                 let wid = payload.get("watchId").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let fname = payload.get("fileName").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let rpath = payload.get("remotePath").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let w_ui = w_ev.clone();
+                let st_ext = Arc::clone(&st_ev);
                 let _ = w_ev.upgrade_in_event_loop(move |win| {
-                    win.set_fz_active_watch_id(SharedString::from(wid));
-                    win.set_fz_active_watch_file(SharedString::from(fname.clone()));
-                    app_state::show_toast(&w_ui, &format!("File '{}' đã thay đổi — bấm 'Upload bản mới lên Host'", fname), "info");
+                    if win.get_fz_auto_save_ext() && !wid.is_empty() {
+                        let w_bg = w_ui.clone();
+                        let st_bg = Arc::clone(&st_ext);
+                        let wid_bg = wid.clone();
+                        let fname_bg = fname.clone();
+                        let rpath_bg = rpath.clone();
+                        std::thread::spawn(move || {
+                            match ftp_explorer::fz_confirm_upload_edited(wid_bg, false) {
+                                Ok(_) => {
+                                    ui_filezilla::record_fz_history(
+                                        &w_bg,
+                                        &st_bg,
+                                        "remote",
+                                        "Tự động lưu (Editor)",
+                                        &fname_bg,
+                                        "",
+                                        &rpath_bg,
+                                        vec![],
+                                        false,
+                                    );
+                                    let _ = w_bg.upgrade_in_event_loop(|win| {
+                                        win.invoke_fz_remote_refresh();
+                                    });
+                                    app_state::show_toast(&w_bg, &format!("Đã tự động lưu \"{}\" lên Host!", fname_bg), "success");
+                                }
+                                Err(e) => app_state::show_toast(&w_bg, &format!("Lỗi tự động lưu lên Host: {}", e), "error"),
+                            }
+                        });
+                    } else {
+                        win.set_fz_active_watch_id(SharedString::from(wid));
+                        win.set_fz_active_watch_file(SharedString::from(fname.clone()));
+                        win.set_modal_fz_ext_save_filename(SharedString::from(fname));
+                        win.set_modal_fz_ext_save_remote_path(SharedString::from(rpath));
+                        win.set_modal_fz_ext_save_stop_watch(false);
+                        win.set_modal_fz_ext_save_auto_future(false);
+                        win.set_active_modal(SharedString::from("fz-ext-save"));
+                    }
                 });
             }
             "color-picker-status" => {

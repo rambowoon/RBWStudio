@@ -1926,21 +1926,106 @@ pub struct ProjectDbEnv {
     pub prefix: String,
 }
 
-fn extract_php_cfg_val(content: &str, key: &str) -> Option<String> {
-    let arr_re = Regex::new(&format!(
-        r#"(?i)['"]{}['"]\s*=>\s*['"]([^'"]*)['"]"#,
-        regex::escape(key)
-    ))
-    .ok()?;
-    if let Some(caps) = arr_re.captures(content) {
-        return Some(caps[1].to_string());
+fn find_php_db_config_files(project_path: &Path) -> Vec<PathBuf> {
+    let priority_rels = [
+        "libraries/config.php",
+        "admin/lib/config.php",
+        "admin/libraries/config.php",
+        "config/config.php",
+        "config/database.php",
+        "application/config/database.php",
+        "app/config/database.php",
+        "lib/config.php",
+        "includes/config.php",
+        "include/config.php",
+        "inc/config.php",
+        "system/config/config.php",
+        "config.php",
+        "wp-config.php",
+    ];
+    let mut found = Vec::new();
+    for rel in priority_rels {
+        let p = project_path.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if p.is_file() {
+            found.push(p);
+        }
     }
-    let var_re = Regex::new(&format!(
-        r#"(?i)\$config\['database'\]\['{}'\]\s*=\s*['"]([^'"]*)['"]\s*;"#,
-        regex::escape(key)
-    ))
-    .ok()?;
-    var_re.captures(content).map(|caps| caps[1].to_string())
+    if !found.is_empty() {
+        return found;
+    }
+
+    // Auto-discover up to depth 3 if none of the standard paths exist
+    let skip_dirs = [
+        "vendor", "node_modules", "upload", "uploads", "caches", "cache",
+        "thumbs", "watermarks", "assets", "images", "img", "css", "js",
+        "fonts", ".git", "storage", "backups", "tmp", "temp",
+    ];
+    fn scan(dir: &Path, depth: usize, skip_dirs: &[&str], out: &mut Vec<PathBuf>) {
+        if depth > 3 {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if p.is_dir() {
+                if skip_dirs.iter().any(|s| *s == name) {
+                    continue;
+                }
+                scan(&p, depth + 1, skip_dirs, out);
+            } else if name.ends_with(".php") {
+                let p_low = p.to_string_lossy().to_lowercase();
+                if p_low.contains("config")
+                    || p_low.contains("database")
+                    || p_low.contains("db")
+                    || p_low.contains("conn")
+                    || p_low.contains("setting")
+                {
+                    if fs::metadata(&p).map(|m| m.len() <= 262_144).unwrap_or(false) {
+                        out.push(p);
+                    }
+                }
+            }
+        }
+    }
+    scan(project_path, 0, &skip_dirs, &mut found);
+    found
+}
+
+fn extract_php_cfg_val(content: &str, keys: &[&str]) -> Option<String> {
+    let alt = keys
+        .iter()
+        .map(|k| regex::escape(k))
+        .collect::<Vec<_>>()
+        .join("|");
+    // 1. Array key => 'val'
+    if let Ok(arr_re) = Regex::new(&format!(
+        r#"(?i)['"](?:{})['"]\s*=>\s*['"]([^'"]*)['"]"#,
+        alt
+    )) {
+        if let Some(caps) = arr_re.captures(content) {
+            return Some(caps[1].to_string());
+        }
+    }
+    // 2. Multi-dimensional array assignment: $config['database']['key'] = 'val';
+    if let Ok(var_re) = Regex::new(&format!(
+        r#"(?i)\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"](?:{})['"]\s*\]\s*=\s*['"]([^'"]*)['"]"#,
+        alt
+    )) {
+        if let Some(caps) = var_re.captures(content) {
+            return Some(caps[1].to_string());
+        }
+    }
+    // 3. define('KEY', 'val')
+    if let Ok(def_re) = Regex::new(&format!(
+        r#"(?i)define\s*\(\s*['"](?:{})['"]\s*,\s*['"]([^'"]*)['"]\s*\)"#,
+        alt
+    )) {
+        if let Some(caps) = def_re.captures(content) {
+            return Some(caps[1].to_string());
+        }
+    }
+    None
 }
 
 pub fn parse_project_db_env(project_path: &Path) -> ProjectDbEnv {
@@ -1992,28 +2077,37 @@ pub fn parse_project_db_env(project_path: &Path) -> ProjectDbEnv {
     }
 
     if env.name.is_empty() {
-        for rel in [
-            project_path.join("libraries").join("config.php"),
-            project_path.join("config").join("config.php"),
-        ] {
-            if let Ok(content) = fs::read_to_string(&rel) {
-                if let Some(dbname) = extract_php_cfg_val(&content, "dbname") {
+        for cfg_path in find_php_db_config_files(project_path) {
+            if let Ok(content) = fs::read_to_string(&cfg_path) {
+                if let Some(dbname) = extract_php_cfg_val(
+                    &content,
+                    &["dbname", "database", "db_name", "db", "DB_NAME", "DB_DATABASE"],
+                ) {
                     if !dbname.is_empty() {
                         env.name = dbname;
-                        if let Some(h) = extract_php_cfg_val(&content, "host") {
+                        if let Some(h) = extract_php_cfg_val(
+                            &content,
+                            &["host", "hostname", "servername", "server", "db_host", "dbhost", "DB_HOST"],
+                        ) {
                             if !h.is_empty() {
                                 env.host = if h == "localhost" { "127.0.0.1".to_string() } else { h };
                             }
                         }
-                        if let Some(u) = extract_php_cfg_val(&content, "username") {
+                        if let Some(u) = extract_php_cfg_val(
+                            &content,
+                            &["username", "user", "db_user", "dbuser", "DB_USER", "DB_USERNAME"],
+                        ) {
                             if !u.is_empty() {
                                 env.user = u;
                             }
                         }
-                        if let Some(p) = extract_php_cfg_val(&content, "password") {
+                        if let Some(p) = extract_php_cfg_val(
+                            &content,
+                            &["password", "pass", "db_pass", "dbpass", "pwd", "DB_PASSWORD", "DB_PASS"],
+                        ) {
                             env.pass = p;
                         }
-                        if let Some(pfx) = extract_php_cfg_val(&content, "prefix") {
+                        if let Some(pfx) = extract_php_cfg_val(&content, &["prefix", "refix", "dbprefix"]) {
                             if !pfx.is_empty() {
                                 env.prefix = pfx;
                             }
@@ -7192,19 +7286,30 @@ fn update_php_config_file(path: &Path, db_name: &str, site_path: &str) -> bool {
         Err(_) => return false,
     };
 
-    let re_dbname_arr = Regex::new(r#"(?i)(['"]dbname['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
-    let re_host_arr = Regex::new(r#"(?i)(['"]host['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
-    let re_user_arr = Regex::new(r#"(?i)(['"]username['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
-    let re_pass_arr = Regex::new(r#"(?i)(['"]password['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
+    let re_dbname_arr = Regex::new(r#"(?i)(['"](?:dbname|database|db_name)['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
+    let re_host_arr = Regex::new(r#"(?i)(['"](?:host|hostname|servername|db_host)['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
+    let re_user_arr = Regex::new(r#"(?i)(['"](?:username|user|db_user)['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
+    let re_pass_arr = Regex::new(r#"(?i)(['"](?:password|pass|db_pass)['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
     let re_url_arr = Regex::new(r#"(?i)(['"]url['"]\s*=>\s*['"])[^'"]*(['"])"#).unwrap();
 
-    let re_dbname_var = Regex::new(r#"(?i)(\$config\['database'\]\['dbname'\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
-    let re_host_var = Regex::new(r#"(?i)(\$config\['database'\]\['host'\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
-    let re_user_var = Regex::new(r#"(?i)(\$config\['database'\]\['username'\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
-    let re_pass_var = Regex::new(r#"(?i)(\$config\['database'\]\['password'\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
-    let re_url_var = Regex::new(r#"(?i)(\$config\['database'\]\['url'\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_dbname_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"](?:dbname|database|db_name)['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_host_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"](?:host|hostname|servername|db_host)['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_user_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"](?:username|user|db_user)['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_pass_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"](?:password|pass|db_pass)['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_url_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"]url['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_cfg_folder = Regex::new(r#"(?i)(\$config_folder\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
 
-    let mut res = content;
+    let re_def_name = Regex::new(r#"(?i)(define\s*\(\s*['"](?:DB_NAME|DB_DATABASE)['"]\s*,\s*['"])[^'"]*(['"]\s*\))"#).unwrap();
+    let re_def_host = Regex::new(r#"(?i)(define\s*\(\s*['"]DB_HOST['"]\s*,\s*['"])[^'"]*(['"]\s*\))"#).unwrap();
+    let re_def_user = Regex::new(r#"(?i)(define\s*\(\s*['"](?:DB_USER|DB_USERNAME)['"]\s*,\s*['"])[^'"]*(['"]\s*\))"#).unwrap();
+    let re_def_pass = Regex::new(r#"(?i)(define\s*\(\s*['"](?:DB_PASSWORD|DB_PASS)['"]\s*,\s*['"])[^'"]*(['"]\s*\))"#).unwrap();
+
+    let folder_val = {
+        let t = site_path.trim_matches('/');
+        if t.is_empty() { String::new() } else { format!("/{}", t) }
+    };
+
+    let mut res = content.clone();
     res = re_dbname_arr.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], db_name, &caps[2])).to_string();
     res = re_host_arr.replace_all(&res, |caps: &regex::Captures| format!("{}localhost{}", &caps[1], &caps[2])).to_string();
     res = re_user_arr.replace_all(&res, |caps: &regex::Captures| format!("{}root{}", &caps[1], &caps[2])).to_string();
@@ -7216,7 +7321,16 @@ fn update_php_config_file(path: &Path, db_name: &str, site_path: &str) -> bool {
     res = re_user_var.replace_all(&res, |caps: &regex::Captures| format!("{}root{}", &caps[1], &caps[2])).to_string();
     res = re_pass_var.replace_all(&res, |caps: &regex::Captures| format!("{}{}", &caps[1], &caps[2])).to_string();
     res = re_url_var.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], site_path, &caps[2])).to_string();
+    res = re_cfg_folder.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], folder_val, &caps[2])).to_string();
 
+    res = re_def_name.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], db_name, &caps[2])).to_string();
+    res = re_def_host.replace_all(&res, |caps: &regex::Captures| format!("{}localhost{}", &caps[1], &caps[2])).to_string();
+    res = re_def_user.replace_all(&res, |caps: &regex::Captures| format!("{}root{}", &caps[1], &caps[2])).to_string();
+    res = re_def_pass.replace_all(&res, |caps: &regex::Captures| format!("{}{}", &caps[1], &caps[2])).to_string();
+
+    if res == content {
+        return false;
+    }
     fs::write(path, res).is_ok()
 }
 
@@ -7450,15 +7564,12 @@ fn configure_local_project_env_and_htaccess(p_root: &Path, site_path: &str, db_n
     let env_file = p_root.join(".env");
     let env_example = p_root.join(".env.example");
 
-    let lib_cfg = p_root.join("libraries").join("config.php");
-    let conf_cfg = p_root.join("config").join("config.php");
-    let has_php_cfg = if lib_cfg.is_file() {
-        update_php_config_file(&lib_cfg, db_name, site_path)
-    } else if conf_cfg.is_file() {
-        update_php_config_file(&conf_cfg, db_name, site_path)
-    } else {
-        false
-    };
+    let mut has_php_cfg = false;
+    for cfg_path in find_php_db_config_files(p_root) {
+        if update_php_config_file(&cfg_path, db_name, site_path) {
+            has_php_cfg = true;
+        }
+    }
 
     if !env_file.is_file() && env_example.is_file() {
         let _ = fs::copy(&env_example, &env_file);
@@ -12927,9 +13038,11 @@ pub fn handle_download_package(project_name: &str, category: &str, job_id: &str)
         }
     };
     let rel_sub = resolve_bridge_sub_path(&proj, &proj_cfg, "demo");
-    let (_, base_root) = resolve_fm_target(project_name, &proj.category, "demo").unwrap_or((srv.clone(), String::new()));
-
-    if !base_root.is_empty()
+    let (_, _base_root) = resolve_fm_target(project_name, &proj.category, "demo").unwrap_or((srv.clone(), String::new()));
+    let bp = match crate::bridge_security::write_secure_pro_bridge_temp_file() {
+        Ok(p) => p,
+        Err(e) => {
+            write_job_log(job_id, json!({ "status": "error", "message": e }));
             return json!({ "status": "error", "message": e });
         }
     };

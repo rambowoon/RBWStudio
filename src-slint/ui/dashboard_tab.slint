@@ -1,8 +1,10 @@
-import { ScrollView } from "std-widgets.slint";
+﻿import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Btn, Card, CustomSelect, IconBtn, Pill, SectionHeader, SwitchToggle, Tile } from "widgets.slint";
 
 export component DashboardTab inherits ScrollView {
+    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
     in property <string> web-server-type: "Apache";
     in property <bool> web-running: false;
     in property <bool> php-running: false;

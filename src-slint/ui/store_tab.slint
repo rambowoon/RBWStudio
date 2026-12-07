@@ -1,4 +1,4 @@
-import { ScrollView } from "std-widgets.slint";
+﻿import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { StoreItemRow } from "types.slint";
 import { Btn, Card, Pill, ProgressBarCustom, SectionHeader, SegBar, SegBtn, SvgIcon, Tile } from "widgets.slint";
@@ -163,6 +163,8 @@ export component StoreTab inherits VerticalLayout {
 
     // .store-grid (responsive 2-col grid)
     ScrollView {
+        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         vertical-stretch: 1;
         VerticalLayout {
             spacing: 10px;

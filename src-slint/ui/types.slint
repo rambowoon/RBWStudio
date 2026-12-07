@@ -66,9 +66,21 @@ export struct FzFileRow {
     entry-name: string,
     entry-path: string,
     is-dir: bool,
+    is-zip: bool,
     size-str: string,
     modified: string,
     permissions: string,
+    is-selected: bool,
+}
+
+export struct FzSmTreeRow {
+    item-key: string,
+    label: string,
+    sub-label: string,
+    is-section: bool,
+    is-folder: bool,
+    is-readonly: bool,
+    depth: int,
     is-selected: bool,
 }
 
@@ -83,6 +95,17 @@ export struct FzQueueItemRow {
     status-str: string,
     status-key: string,
     error-msg: string,
+}
+
+export struct FzHistoryRow {
+    hist-id: int,
+    label: string,
+    item-name: string,
+    detail: string,
+    time-str: string,
+    status-str: string,
+    undoable: bool,
+    undone: bool,
 }
 
 export struct ProCategoryRow {
@@ -137,6 +160,7 @@ export struct ProMediaGroupRow {
     matched-count: int,
     files-preview: string,
     is-selected: bool,
+    images: [ProImageItemRow],
 }
 
 export struct ProSeedSubTypeRow {
@@ -149,6 +173,12 @@ export struct ProSeedSubTypeRow {
     selected-count: int,
 }
 
+export struct ProFontVariantChip {
+    label: string,
+    raw-value: string,
+    checked: bool,
+}
+
 export struct ProFontItemRow {
     family-name: string,
     variants-str: string,
@@ -156,6 +186,12 @@ export struct ProFontItemRow {
     is-installed: bool,
     font-path: string,
     font-id: string,
+    is-section: bool,
+    section-tone: string,
+    card-kind: string,
+    variants-count: int,
+    result-index: int,
+    variants: [ProFontVariantChip],
 }
 
 export struct ProSchemaItemRow {
@@ -173,6 +209,46 @@ export struct ProHostFileRow {
     size-str: string,
     modified: string,
     sync-badge: string,
+    is-selected: bool,
+}
+
+export struct ProSyncItemRow {
+    path: string,
+    file-name: string,
+    status-key: string,     // "local_newer" | "local_only" | "remote_newer" | "remote_only" | "conflict"
+    status-label: string,
+    direction: string,      // "upload" | "download"
+    scope-key: string,      // "admin" | "web" | "model_other"
+    scope-label: string,
+    is-duplicate: bool,
+    local-info: string,
+    remote-info: string,
+    is-selected: bool,
+}
+
+export struct ProSyncDiffLine {
+    left-num: string,
+    left-text: string,
+    left-kind: string,  // "equal" | "del" | "empty"
+    right-num: string,
+    right-text: string,
+    right-kind: string, // "equal" | "add" | "empty"
+}
+
+export struct ProStatusCheckRow {
+    name: string,
+    status: string,         // "production" | "demo" | "local"
+    server-name: string,
+    matched-folder: string,
+}
+
+export struct ProFmTreeRow {
+    node-name: string,
+    node-path: string,
+    depth: int,
+    expanded: bool,
+    has-children: bool,
+    is-active: bool,
 }
 
 export struct ProBackupItemRow {

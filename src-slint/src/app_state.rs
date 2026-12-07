@@ -24,6 +24,20 @@ pub struct StoreDlProgress {
     pub status: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct FzHistoryRecord {
+    pub id: i32,
+    pub pane: String,
+    pub label: String,
+    pub item_name: String,
+    pub from_dir: String,
+    pub to_dir: String,
+    pub moved_names: Vec<String>,
+    pub time_str: String,
+    pub undoable: bool,
+    pub undone: bool,
+}
+
 #[derive(Default)]
 pub struct UiRuntimeState {
     pub sites: Vec<SiteInfo>,
@@ -35,14 +49,28 @@ pub struct UiRuntimeState {
 
     // FileZilla state
     pub fz_presets: Vec<Value>,
+    pub fz_demo_servers: Vec<Value>,
     pub fz_custom_tree: Value,
+    pub fz_sm_working_tree: Vec<Value>,
+    pub fz_sm_selected_key: String,
     pub fz_server_key: String,
+    pub fz_active_server: Option<crate::ftp_explorer::FzServerInput>,
     pub fz_local_entries: Vec<Value>,
     pub fz_local_selected: Vec<bool>,
+    pub fz_last_local_path: String,
     pub fz_remote_entries: Vec<Value>,
     pub fz_remote_selected: Vec<bool>,
+    pub fz_last_remote_path: String,
+    pub fz_history: Vec<FzHistoryRecord>,
+    pub fz_history_next_id: i32,
     pub fz_editing_is_local: bool,
     pub fz_editing_path: String,
+    pub fz_drag_pane: String,
+    pub fz_drag_origin_dir: String,
+    pub fz_drag_sources: Vec<(String, String, bool)>,
+    pub fz_pending_delete_pane: String,
+    pub fz_pending_delete_local_paths: Vec<String>,
+    pub fz_pending_delete_remote_items: Vec<(String, bool)>,
 
     // RBW Pro state
     pub pro_projects: Vec<Value>,
@@ -64,6 +92,10 @@ pub struct UiRuntimeState {
     pub pro_fm_entries: Vec<Value>,
     pub pro_sync_diff: Vec<Value>,
     pub pro_backups: Vec<Value>,
+    pub pro_demo_server_options: Vec<(String, String)>,
+    pub pro_pending_deploy_options: Value,
+    pub pro_pending_deploy_db_pass: String,
+    pub pro_pending_deploy_pw_updated: bool,
 }
 
 pub type SharedState = Arc<Mutex<UiRuntimeState>>;
