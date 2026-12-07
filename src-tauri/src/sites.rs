@@ -48,7 +48,7 @@ pub fn get_sites_list() -> Vec<SiteInfo> {
     };
 
     let mut list = Vec::new();
-    let re_month = regex::Regex::new(r"^\d{4}_\d{2}$|^(?i)thang\d{1,2}$").unwrap();
+    let is_year_dir = |n: &str| n.len() == 4 && n.starts_with("20") && n.chars().all(|c| c.is_ascii_digit());
     let mut raw_entries = Vec::new();
     if let Ok(entries) = fs::read_dir(&sites_root) {
         for entry in entries.flatten() {
@@ -60,7 +60,7 @@ pub fn get_sites_list() -> Vec<SiteInfo> {
             if name.starts_with('.') || name.eq_ignore_ascii_case("RBWManager") {
                 continue;
             }
-            if re_month.is_match(&name) {
+            if config::is_month_or_cat_folder(&name) {
                 if let Ok(subs) = fs::read_dir(&p) {
                     for sub in subs.flatten() {
                         let sp = sub.path();
@@ -71,6 +71,38 @@ pub fn get_sites_list() -> Vec<SiteInfo> {
                             }
                         }
                     }
+                }
+            } else if is_year_dir(&name) {
+                let mut had_month_subdirs = false;
+                if let Ok(subs) = fs::read_dir(&p) {
+                    for sub in subs.flatten() {
+                        let sp = sub.path();
+                        if !sp.is_dir() {
+                            continue;
+                        }
+                        let sname = sub.file_name().to_string_lossy().to_string();
+                        if sname.starts_with('.') {
+                            continue;
+                        }
+                        let rel_month = format!("{}/{}", name, sname);
+                        if config::parse_month_folder_with_config(&rel_month).is_some() {
+                            had_month_subdirs = true;
+                            if let Ok(projs) = fs::read_dir(&sp) {
+                                for proj in projs.flatten() {
+                                    let pp = proj.path();
+                                    if pp.is_dir() {
+                                        let pname = proj.file_name().to_string_lossy().to_string();
+                                        if !pname.starts_with('.') {
+                                            raw_entries.push((pname, pp));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !had_month_subdirs {
+                    raw_entries.push((name, p));
                 }
             } else {
                 raw_entries.push((name, p));
@@ -184,15 +216,35 @@ pub fn set_site_engine(site_name: &str, engine: &str) -> Result<(), String> {
     map.insert(site_name.to_string(), engine.to_string());
 
     if let Ok(entries) = fs::read_dir(&sites_root) {
-        let re_month = regex::Regex::new(r"^\d{4}_\d{2}$|^(?i)thang\d{1,2}$").unwrap();
         for entry in entries.flatten() {
             let mpath = entry.path();
             if mpath.is_dir() {
                 let mname = entry.file_name().to_string_lossy().to_string();
-                if re_month.is_match(&mname) && mpath.join(site_name).is_dir() {
+                if config::is_month_or_cat_folder(&mname) && mpath.join(site_name).is_dir() {
                     let rel = format!("{}/{}", mname, site_name);
                     map.insert(rel.clone(), engine.to_string());
                     let _ = crate::db::set_project_php(&rel, engine);
+                } else if mname.len() == 4
+                    && mname.starts_with("20")
+                    && mname.chars().all(|c| c.is_ascii_digit())
+                {
+                    if let Ok(subs) = fs::read_dir(&mpath) {
+                        for sub in subs.flatten() {
+                            let sp = sub.path();
+                            if !sp.is_dir() {
+                                continue;
+                            }
+                            let sname = sub.file_name().to_string_lossy().to_string();
+                            let rel_month = format!("{}/{}", mname, sname);
+                            if config::parse_month_folder_with_config(&rel_month).is_some()
+                                && sp.join(site_name).is_dir()
+                            {
+                                let rel = format!("{}/{}", rel_month, site_name);
+                                map.insert(rel.clone(), engine.to_string());
+                                let _ = crate::db::set_project_php(&rel, engine);
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -138,17 +138,39 @@ const UI = {
 				App.loadProjects(cat);
 			};
 
-			const isStrict = /^\d{4}_\d{2}$/.test(cat);
+			let year = "";
+			let month = "";
+			const normCat = String(cat).replace(/\\/g, "/").trim();
+			let m =
+				normCat.match(/^(20\d{2})[_-](\d{1,2})$/) ||
+				normCat.match(/^(20\d{2})\/(?:thang|t)[_-]?(\d{1,2})$/i) ||
+				normCat.match(/^(20\d{2})\/(\d{1,2})$/);
+			if (m) {
+				year = m[1];
+				month = m[2].padStart(2, "0");
+			} else if ((m = normCat.match(/^(20\d{2})\/(\d{2})t(\d{1,2})$/i))) {
+				year = m[1];
+				month = m[3].padStart(2, "0");
+			} else if (
+				(m = normCat.match(/^(?:thang|t)[_-]?(\d{1,2})[_-](20\d{2})$/i)) ||
+				(m = normCat.match(/^(\d{1,2})[_-](20\d{2})$/))
+			) {
+				month = m[1].padStart(2, "0");
+				year = m[2];
+			} else if ((m = normCat.match(/^(\d{2})t(\d{1,2})$/i))) {
+				year = `20${m[1]}`;
+				month = m[2].padStart(2, "0");
+			} else if ((m = normCat.match(/^thang[_-]?(\d{1,2})$/i))) {
+				month = m[1].padStart(2, "0");
+			}
+
 			let displayTitle = "";
 			let displaySubtitle = "";
 			let displayIcon = "";
 
-			if (isStrict) {
-				const parts = cat.split("_");
-				const year = parts[0];
-				const month = parts[1];
+			if (month && Number(month) >= 1 && Number(month) <= 12) {
 				displayTitle = `Tháng ${month}`;
-				displaySubtitle = year;
+				displaySubtitle = year || "Tháng";
 				displayIcon = month;
 			} else {
 				displayTitle = cat;

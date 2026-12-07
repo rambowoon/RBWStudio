@@ -468,6 +468,9 @@ pub fn scan_categories(strict_month: bool) -> Vec<String> {
     let mut categories = Vec::new();
     let re_year = Regex::new(r"^\d{4}$").unwrap();
     let re_thang = Regex::new(r"(?i)^(thang\d{1,2}|\d{2}t\d{1,2}|\d{1,2})$").unwrap();
+    let custom_has_slash = config::get_configured_custom_month_pattern()
+        .map(|p| p.contains('/'))
+        .unwrap_or(false);
 
     if let Ok(entries) = fs::read_dir(&base_dir) {
         for entry in entries.flatten() {
@@ -481,21 +484,24 @@ pub fn scan_categories(strict_month: bool) -> Vec<String> {
             }
             if is_month_or_cat_folder(&item) {
                 categories.push(item);
-            } else if re_year.is_match(&item) {
+            } else if re_year.is_match(&item) || custom_has_slash {
                 let p = entry.path();
                 let mut has_month_subdirs = false;
                 if let Ok(sub_entries) = fs::read_dir(&p) {
                     for sub in sub_entries.flatten() {
                         if sub.file_type().map(|ft| ft.is_dir()).unwrap_or(false) {
                             let sub_name = sub.file_name().to_string_lossy().to_string();
-                            if re_thang.is_match(&sub_name) {
-                                categories.push(format!("{}/{}", item, sub_name));
+                            let rel = format!("{}/{}", item, sub_name);
+                            let matched_rel = config::parse_month_folder_with_config(&rel).is_some()
+                                || (re_year.is_match(&item) && re_thang.is_match(&sub_name));
+                            if matched_rel {
+                                categories.push(rel);
                                 has_month_subdirs = true;
                             }
                         }
                     }
                 }
-                if !strict_month && !has_month_subdirs {
+                if re_year.is_match(&item) && !strict_month && !has_month_subdirs {
                     categories.push(item);
                 }
             }
@@ -512,6 +518,14 @@ pub fn scan_categories(strict_month: bool) -> Vec<String> {
     let cur_year = Local::now().format("%Y").to_string();
 
     let normalize_cat = |cat: &str| -> String {
+        if let Some((y, m)) = config::parse_month_folder_with_config(cat) {
+            let y_str = if y > 0 {
+                y.to_string()
+            } else {
+                cur_year.clone()
+            };
+            return format!("{}_{:02}", y_str, m);
+        }
         if let Some(c) = re1.captures(cat) {
             return format!("{}_{}", &c[1], &c[2]);
         }
@@ -11409,7 +11423,12 @@ fn generate_demo_db_suffix(category: &str, project_name: &str, manual_suffix: &s
     let mut year = Local::now().format("%Y").to_string();
     let mut month = Local::now().format("%m").to_string();
 
-    if let Some(caps) = Regex::new(r"^(\d{4})_(\d{1,2})$").unwrap().captures(&cat_norm) {
+    if let Some((y, m)) = config::parse_month_folder_with_config(&cat_norm) {
+        if y > 0 {
+            year = y.to_string();
+        }
+        month = format!("{:02}", m);
+    } else if let Some(caps) = Regex::new(r"^(\d{4})_(\d{1,2})$").unwrap().captures(&cat_norm) {
         year = caps[1].to_string();
         month = format!("{:02}", caps[2].parse::<u32>().unwrap_or(1));
     } else if let Some(caps) = Regex::new(r"(?i)^(\d{4})/(?:thang)?(\d{1,2})$").unwrap().captures(&cat_norm) {
@@ -12911,24 +12930,6 @@ pub fn handle_download_package(project_name: &str, category: &str, job_id: &str)
     let (_, base_root) = resolve_fm_target(project_name, &proj.category, "demo").unwrap_or((srv.clone(), String::new()));
 
     if !base_root.is_empty()
-        && ftp_list_items_checked(&srv, &base_root).map(|l| l.is_empty()).unwrap_or(false)
-    {
-        let msg = format!(
-            "Dự án chưa tồn tại trên Demo Server (thư mục '{}' chưa được triển khai). Vui lòng Deploy Demo trước khi đóng gói!",
-            rel_sub
-        );
-        write_job_log(job_id, json!({ "status": "error", "message": msg }));
-        return json!({ "status": "error", "message": msg });
-    }
-
-    write_job_log(
-        job_id,
-        json!({ "status": "info", "step": 1, "progress": 30, "log": "🔐 Đang đồng bộ Bridge bảo mật lên Server Demo..." }),
-    );
-    let bp = match crate::bridge_security::write_secure_pro_bridge_temp_file() {
-        Ok(p) => p,
-        Err(e) => {
-            write_job_log(job_id, json!({ "status": "error", "message": e }));
             return json!({ "status": "error", "message": e });
         }
     };
@@ -15682,6 +15683,24 @@ mod media_pipeline_tests {
         assert_eq!(
             match_month_folder_pattern("thang9-2026"),
             Some((2026, 9, "thang{M}-{YYYY}".to_string()))
+        );
+
+        assert!(config::is_month_or_cat_folder("2026_12"));
+        assert!(config::is_month_or_cat_folder("thang12-2026"));
+        assert!(config::is_month_or_cat_folder("thang9-2026"));
+        assert!(config::is_month_or_cat_folder("12-2026"));
+        assert!(config::is_month_or_cat_folder("thang12"));
+        assert!(!config::is_month_or_cat_folder("my_project"));
+
+        assert_eq!(config::parse_month_folder("thang12-2026"), Some((2026, 12)));
+        assert_eq!(config::parse_month_folder("2026/thang09"), Some((2026, 9)));
+        assert_eq!(
+            config::match_custom_month_folder_pattern("duan/t12-2026", "duan/t{MM}-{YYYY}"),
+            Some((2026, 12))
+        );
+        assert_eq!(
+            generate_demo_db_suffix("thang12-2026", "ksb_2030426w", ""),
+            "612ksb"
         );
     }
 
