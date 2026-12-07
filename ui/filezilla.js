@@ -2505,17 +2505,19 @@
     const doneJobs = jobs.filter((j) => isDoneStatus(j.status));
     const failedJobs = jobs.filter((j) => isFailedStatus(j.status));
 
+    const activeCount = (q.active || 0) + (q.queued || 0);
+    const doneCount = q.completed || 0;
+    const failedTotal = (q.failed || 0) + (q.cancelled || 0);
+
     const bActive = getEl("fzQBadgeActive");
     const bDone = getEl("fzQBadgeDone");
     const bFailed = getEl("fzQBadgeFailed");
-    if (bActive) bActive.textContent = String(activeJobs.length);
-    if (bDone) bDone.textContent = String(doneJobs.length);
+    if (bActive) bActive.textContent = String(activeCount);
+    if (bDone) bDone.textContent = String(doneCount);
     if (bFailed) {
-      bFailed.textContent = String(failedJobs.length);
-      bFailed.classList.toggle("has-items", failedJobs.length > 0);
+      bFailed.textContent = String(failedTotal);
+      bFailed.classList.toggle("has-items", failedTotal > 0);
     }
-
-    const activeCount = (q.active || 0) + (q.queued || 0);
     if (navBadge) {
       navBadge.hidden = activeCount === 0;
       navBadge.textContent = activeCount > 999 ? "999+" : String(activeCount);
@@ -2543,7 +2545,7 @@
       fillEl.style.width = `${pct}%`;
     }
     if (btnCancel) btnCancel.style.display = activeCount > 0 ? "inline-flex" : "none";
-    if (btnRetry) btnRetry.style.display = failedJobs.length > 0 ? "inline-flex" : "none";
+    if (btnRetry) btnRetry.style.display = failedTotal > 0 ? "inline-flex" : "none";
 
     if (state.queue.prevActive > 0 && activeCount === 0) {
       if (state.connected) loadRemoteDir(state.remote.path, true);

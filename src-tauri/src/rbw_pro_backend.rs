@@ -7298,6 +7298,7 @@ fn update_php_config_file(path: &Path, db_name: &str, site_path: &str) -> bool {
     let re_pass_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"](?:password|pass|db_pass)['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
     let re_url_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"]url['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
     let re_cfg_folder = Regex::new(r#"(?i)(\$config_folder\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_cfg_url = Regex::new(r#"(?i)(\$config_url\s*=\s*\$_SERVER\s*\[\s*['"]SERVER_NAME['"]\s*\]\s*\.\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
 
     let re_def_name = Regex::new(r#"(?i)(define\s*\(\s*['"](?:DB_NAME|DB_DATABASE)['"]\s*,\s*['"])[^'"]*(['"]\s*\))"#).unwrap();
     let re_def_host = Regex::new(r#"(?i)(define\s*\(\s*['"]DB_HOST['"]\s*,\s*['"])[^'"]*(['"]\s*\))"#).unwrap();
@@ -7322,6 +7323,7 @@ fn update_php_config_file(path: &Path, db_name: &str, site_path: &str) -> bool {
     res = re_pass_var.replace_all(&res, |caps: &regex::Captures| format!("{}{}", &caps[1], &caps[2])).to_string();
     res = re_url_var.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], site_path, &caps[2])).to_string();
     res = re_cfg_folder.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], folder_val, &caps[2])).to_string();
+    res = re_cfg_url.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], folder_val, &caps[2])).to_string();
 
     res = re_def_name.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], db_name, &caps[2])).to_string();
     res = re_def_host.replace_all(&res, |caps: &regex::Captures| format!("{}localhost{}", &caps[1], &caps[2])).to_string();

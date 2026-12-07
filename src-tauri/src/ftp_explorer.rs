@@ -2114,13 +2114,42 @@ impl FtpTransferManager {
             }
         }
 
-        let recent: Vec<FzTransferJobSnapshot> = guard
-            .jobs
-            .iter()
-            .rev()
-            .take(150)
-            .map(|j| j.snapshot())
-            .collect();
+        let mut recent: Vec<FzTransferJobSnapshot> = Vec::new();
+        // 1. Always include all currently running/zipping/extracting jobs
+        for j in guard.jobs.iter() {
+            if matches!(j.status.as_str(), "running" | "zipping" | "extracting") {
+                recent.push(j.snapshot());
+            }
+        }
+        // 2. Include up to 100 queued jobs (head of queue)
+        recent.extend(
+            guard
+                .jobs
+                .iter()
+                .filter(|j| j.status == "queued")
+                .take(100)
+                .map(|j| j.snapshot()),
+        );
+        // 3. Include up to 100 most recent completed/skipped jobs
+        recent.extend(
+            guard
+                .jobs
+                .iter()
+                .rev()
+                .filter(|j| matches!(j.status.as_str(), "completed" | "skipped"))
+                .take(100)
+                .map(|j| j.snapshot()),
+        );
+        // 4. Include up to 100 most recent failed/cancelled jobs
+        recent.extend(
+            guard
+                .jobs
+                .iter()
+                .rev()
+                .filter(|j| matches!(j.status.as_str(), "failed" | "cancelled"))
+                .take(100)
+                .map(|j| j.snapshot()),
+        );
 
         let speed_bps = if active > 0 { guard.last_speed_bps } else { 0 };
         json!({
@@ -3080,6 +3109,277 @@ fn execute_batch_zip_upload(
     Ok(())
 }
 
+fn execute_batch_zip_download(
+    mgr: &Arc<FtpTransferManager>,
+    cfg: &FzServerConfig,
+    common_parent: &str,
+    rel_items: &[String],
+    local_dest_dir: &str,
+    policy: &str,
+    batch_job_id: u64,
+    cancel_flag: &Arc<AtomicBool>,
+    app: &MaybeAppHandle,
+) -> Result<(), String> {
+    let ts = rbw_pro_backend::now_unix();
+    let secret = crate::bridge_security::get_or_create_bridge_secret();
+    let temp_bridge_name = format!("rbw_dlzip_{}.php", ts);
+    let remote_zip_name = format!("rbw_dl_{}.zip", ts);
+
+    let bridge_urls = infer_bridge_urls_for_remote_dir(
+        cfg,
+        common_parent,
+        None,
+        &temp_bridge_name,
+        "?action=zipItems",
+    );
+    if bridge_urls.is_empty() {
+        return Err("Không xác định được URL Web cho Auto-Zip download".to_string());
+    }
+
+    let cleanup_remote = |zip_opt: &Option<String>| {
+        let _ = with_ftp_conn(cfg, |stream| {
+            if let Some(zp) = zip_opt {
+                let _ = stream.rm(zp);
+            }
+            let bp = join_remote(common_parent, &temp_bridge_name);
+            let _ = stream.rm(&bp);
+            Ok(())
+        });
+        if let Ok(mut cg) = dir_cache().lock() {
+            cg.invalidate_path(&cfg.session_key, common_parent);
+        }
+    };
+
+    // 1. Upload temporary bridge to common_parent
+    let bp = crate::bridge_security::write_secure_pro_bridge_temp_file()?;
+    let up_res = with_ftp_conn(cfg, |stream| {
+        stream
+            .cwd(common_parent)
+            .map_err(|e| (format!("Không mở được {}: {}", common_parent, e), true))?;
+        let mut bf = File::open(&bp).map_err(|e| (format!("Lỗi đọc bridge tạm: {}", e), false))?;
+        stream
+            .put_file(&temp_bridge_name, &mut bf)
+            .map_err(|e| (format!("Không tải được {} lên host: {}", temp_bridge_name, e), true))?;
+        Ok(())
+    });
+    let _ = fs::remove_file(&bp);
+    up_res?;
+
+    if cancel_flag.load(Ordering::SeqCst) {
+        cleanup_remote(&None);
+        return Err("CANCELLED".to_string());
+    }
+
+    // 2. Ask host bridge to zip selected items
+    let items_json = serde_json::to_string(rel_items).unwrap_or_else(|_| "[]".to_string());
+    let http_client = reqwest::blocking::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(300))
+        .build()
+        .unwrap_or_else(|_| reqwest::blocking::Client::new());
+
+    let call_zip_items = |url: &str, client: &reqwest::blocking::Client| -> Result<Value, String> {
+        let form = [
+            ("items", items_json.as_str()),
+            ("zip_name", remote_zip_name.as_str()),
+            (crate::bridge_security::BRIDGE_POST_TOKEN_FIELD, secret.as_str()),
+        ];
+        let resp = client
+            .post(url)
+            .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &secret)
+            .timeout(Duration::from_secs(300))
+            .form(&form)
+            .send()
+            .map_err(|e| format!("Lỗi gọi {}: {}", url, e))?;
+        let status_code = resp.status().as_u16();
+        let raw = resp.text().unwrap_or_default();
+        if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+            return Ok(v);
+        }
+        if let (Some(s), Some(e)) = (raw.find('{'), raw.rfind('}')) {
+            if e > s {
+                if let Ok(v) = serde_json::from_str::<Value>(&raw[s..=e]) {
+                    return Ok(v);
+                }
+            }
+        }
+        Err(format!("HTTP {} tại {}", status_code, url))
+    };
+
+    let mut zip_res: Option<Value> = None;
+    let mut last_err = String::new();
+    for (u, _) in &bridge_urls {
+        match call_zip_items(u, &http_client) {
+            Ok(v) => {
+                zip_res = Some(v);
+                break;
+            }
+            Err(e) => last_err = e,
+        }
+    }
+    if zip_res.is_none() {
+        if let Ok(ip) = cfg.ftp_host.parse::<IpAddr>() {
+            'ip_loop: for (u, dom_opt) in &bridge_urls {
+                if let Some(dom) = dom_opt {
+                    let port: u16 = if u.starts_with("https://") { 443 } else { 80 };
+                    if let Ok(resolved_client) = reqwest::blocking::Client::builder()
+                        .danger_accept_invalid_certs(true)
+                        .resolve(dom, SocketAddr::new(ip, port))
+                        .connect_timeout(Duration::from_secs(10))
+                        .timeout(Duration::from_secs(300))
+                        .build()
+                    {
+                        match call_zip_items(u, &resolved_client) {
+                            Ok(v) => {
+                                zip_res = Some(v);
+                                break 'ip_loop;
+                            }
+                            Err(e) => last_err = e,
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let Some(res_val) = zip_res else {
+        cleanup_remote(&None);
+        return Err(if last_err.is_empty() {
+            "Không thể kết nối bridge Auto-Zip".to_string()
+        } else {
+            last_err
+        });
+    };
+    if res_val.get("status").and_then(|v| v.as_str()) != Some("success") {
+        cleanup_remote(&None);
+        let msg = res_val
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Nén Auto-Zip trên host thất bại")
+            .to_string();
+        return Err(msg);
+    }
+
+    let actual_zip_name = res_val
+        .get("file")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&remote_zip_name)
+        .to_string();
+    let reported_size = res_val.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+    let dl_url = res_val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let fallback_url = res_val.get("fallback_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let remote_zip_path = join_remote(common_parent, &actual_zip_name);
+    let local_tmp_zip = std::env::temp_dir().join(format!("rbw_fz_dlbatch_{}.zip", ts));
+
+    // 3. Download single zip (FTP first, HTTP fallback)
+    let dl_job_snap = {
+        let mut guard = mgr.inner.lock().unwrap();
+        let mut snap = None;
+        if let Some(j) = guard.jobs.iter_mut().find(|x| x.id == batch_job_id) {
+            j.status = "running".to_string();
+            j.remote_path = remote_zip_path.clone();
+            j.local_path = local_tmp_zip.to_string_lossy().to_string();
+            j.total_bytes = reported_size.max(j.total_bytes);
+            j.transferred_bytes = 0;
+            j.batch_note = "Đang tải Auto-Zip...".to_string();
+            snap = Some(j.clone());
+        }
+        snap
+    };
+    mgr.maybe_emit(app, true);
+
+    let dl_res = if let Some(job_obj) = dl_job_snap {
+        match mgr.run_download_job(&job_obj, app) {
+            Ok(bytes) => Ok(bytes),
+            Err(e) if e == "CANCELLED" => Err(e),
+            Err(_) => stream_http_zip_to_local(
+                &[dl_url, fallback_url],
+                &local_tmp_zip,
+                batch_job_id,
+                reported_size,
+                &secret,
+                cancel_flag,
+                mgr,
+                app,
+            ),
+        }
+    } else {
+        Err("Không tìm thấy tác vụ tải Auto-Zip".to_string())
+    };
+
+    cleanup_remote(&Some(remote_zip_path));
+
+    let downloaded_bytes = match dl_res {
+        Ok(b) => b,
+        Err(e) => {
+            let _ = fs::remove_file(&local_tmp_zip);
+            return Err(e);
+        }
+    };
+
+    // 4. Extract locally into local_dest_dir
+    if let Ok(mut guard) = mgr.inner.lock() {
+        if let Some(j) = guard.jobs.iter_mut().find(|x| x.id == batch_job_id) {
+            j.status = "extracting".to_string();
+            j.batch_note = "Đang giải nén vào thư mục đích...".to_string();
+        }
+    }
+    mgr.maybe_emit(app, true);
+
+    let dest_root = Path::new(local_dest_dir);
+    let extract_res: Result<(), String> = (|| {
+        let zf = File::open(&local_tmp_zip)
+            .map_err(|e| format!("Không mở được file zip tạm: {}", e))?;
+        let mut archive = zip::ZipArchive::new(zf)
+            .map_err(|e| format!("File zip tải về không hợp lệ: {}", e))?;
+
+        for i in 0..archive.len() {
+            if cancel_flag.load(Ordering::SeqCst) {
+                return Err("CANCELLED".to_string());
+            }
+            let mut entry = archive
+                .by_index(i)
+                .map_err(|e| format!("Lỗi đọc mục trong zip: {}", e))?;
+            let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                continue;
+            };
+            let out_path = dest_root.join(&rel_path);
+            if entry.is_dir() {
+                fs::create_dir_all(&out_path)
+                    .map_err(|e| format!("Không tạo được thư mục {}: {}", out_path.display(), e))?;
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("Không tạo được thư mục {}: {}", parent.display(), e))?;
+                }
+                if policy == "skip" && out_path.exists() {
+                    continue;
+                }
+                let mut out_f = File::create(&out_path)
+                    .map_err(|e| format!("Không ghi được {}: {}", out_path.display(), e))?;
+                std::io::copy(&mut entry, &mut out_f)
+                    .map_err(|e| format!("Lỗi giải nén {}: {}", out_path.display(), e))?;
+            }
+        }
+        Ok(())
+    })();
+
+    let _ = fs::remove_file(&local_tmp_zip);
+    extract_res?;
+
+    if let Ok(mut guard) = mgr.inner.lock() {
+        if let Some(j) = guard.jobs.iter_mut().find(|x| x.id == batch_job_id) {
+            j.total_bytes = downloaded_bytes.max(j.total_bytes);
+            j.local_path = local_dest_dir.to_string();
+            j.batch_note = "⚡ Auto-Zip Download ✓".to_string();
+        }
+    }
+    mgr.finish_job(batch_job_id, "completed", String::new(), Some(downloaded_bytes), app);
+    Ok(())
+}
+
 pub fn enqueue_transfer_internal(app: MaybeAppHandle, req: FzTransferRequest) -> Result<Value, String> {
     let cfg = FzServerConfig::from_input(req.server)?;
     if req.sources.is_empty() {
@@ -3303,6 +3603,51 @@ pub fn enqueue_transfer_internal(app: MaybeAppHandle, req: FzTransferRequest) ->
                 }
             };
             let (todo, skipped) = filter_download_conflicts(raw_files, &policy);
+            let total_todo_bytes: u64 = todo.iter().map(|i| i.size).sum();
+
+            let mut common_parent: Option<String> = None;
+            let mut rel_items: Vec<String> = Vec::new();
+            let mut same_parent_ok = !sources.is_empty();
+            for s in &sources {
+                let norm = normalize_remote_path(&s.path);
+                let (par, name) = remote_parent_and_name(&norm);
+                if name.is_empty() {
+                    same_parent_ok = false;
+                    break;
+                }
+                match &common_parent {
+                    None => common_parent = Some(par),
+                    Some(prev) if prev != &par => {
+                        same_parent_ok = false;
+                        break;
+                    }
+                    _ => {}
+                }
+                rel_items.push(name);
+            }
+            let can_bridge_zip = same_parent_ok
+                && common_parent
+                    .as_deref()
+                    .map(|par| {
+                        !infer_bridge_urls_for_remote_dir(
+                            &cfg,
+                            par,
+                            None,
+                            "rbw_dlzip.php",
+                            "?action=zipItems",
+                        )
+                        .is_empty()
+                    })
+                    .unwrap_or(false);
+            let use_batch_zip = auto_zip
+                && can_bridge_zip
+                && todo.len() >= MIN_BATCH_ZIP_FILES
+                && total_todo_bytes > 0
+                && total_todo_bytes <= MAX_BATCH_ZIP_BYTES;
+
+            let batch_cancel = Arc::new(AtomicBool::new(false));
+            let mut batch_summary_id: Option<u64> = None;
+
             {
                 let mut guard = mgr.inner.lock().unwrap();
                 for s in &skipped {
@@ -3323,26 +3668,103 @@ pub fn enqueue_transfer_internal(app: MaybeAppHandle, req: FzTransferRequest) ->
                         cancel_flag: Arc::new(AtomicBool::new(false)),
                     });
                 }
-                for t in &todo {
+                if use_batch_zip {
                     let id = guard.next_id;
                     guard.next_id += 1;
+                    batch_summary_id = Some(id);
+                    let batch_label = if sources.len() == 1 {
+                        let base_name = remote_parent_and_name(&normalize_remote_path(&sources[0].path)).1;
+                        let disp = if base_name.is_empty() { "Auto-Zip".to_string() } else { base_name };
+                        format!("{} ({} tệp)", disp, todo.len())
+                    } else {
+                        format!("Auto-Zip ({} tệp)", todo.len())
+                    };
                     guard.jobs.push(TransferJob {
                         id,
                         server: cfg.clone(),
                         direction: "download".into(),
-                        name: t.name.clone(),
-                        local_path: t.local_path.clone(),
-                        remote_path: t.remote_path.clone(),
-                        total_bytes: t.size,
+                        name: batch_label,
+                        local_path: dest_dir.clone(),
+                        remote_path: common_parent.clone().unwrap_or_default(),
+                        total_bytes: total_todo_bytes,
                         transferred_bytes: 0,
-                        status: "queued".into(),
+                        status: "zipping".into(),
                         error: String::new(),
-                        batch_note: String::new(),
-                        cancel_flag: Arc::new(AtomicBool::new(false)),
+                        batch_note: format!("Đang nén Auto-Zip trên Host ({} tệp)...", todo.len()),
+                        cancel_flag: Arc::clone(&batch_cancel),
                     });
+                } else {
+                    for t in &todo {
+                        let id = guard.next_id;
+                        guard.next_id += 1;
+                        guard.jobs.push(TransferJob {
+                            id,
+                            server: cfg.clone(),
+                            direction: "download".into(),
+                            name: t.name.clone(),
+                            local_path: t.local_path.clone(),
+                            remote_path: t.remote_path.clone(),
+                            total_bytes: t.size,
+                            transferred_bytes: 0,
+                            status: "queued".into(),
+                            error: String::new(),
+                            batch_note: String::new(),
+                            cancel_flag: Arc::new(AtomicBool::new(false)),
+                        });
+                    }
                 }
             }
             mgr.maybe_emit(&app_bg, true);
+
+            if let (Some(summary_id), Some(par)) = (batch_summary_id, common_parent) {
+                match execute_batch_zip_download(
+                    &mgr,
+                    &cfg,
+                    &par,
+                    &rel_items,
+                    &dest_dir,
+                    &policy,
+                    summary_id,
+                    &batch_cancel,
+                    &app_bg,
+                ) {
+                    Ok(_) => return,
+                    Err(e) if e == "CANCELLED" => {
+                        let mut guard = mgr.inner.lock().unwrap();
+                        if let Some(j) = guard.jobs.iter_mut().find(|x| x.id == summary_id) {
+                            j.status = "cancelled".into();
+                        }
+                        drop(guard);
+                        mgr.maybe_emit(&app_bg, true);
+                        return;
+                    }
+                    Err(_) => {
+                        // Fall back cleanly to 4-worker persistent FTP pool
+                        let mut guard = mgr.inner.lock().unwrap();
+                        guard.jobs.retain(|x| x.id != summary_id);
+                        for t in &todo {
+                            let id = guard.next_id;
+                            guard.next_id += 1;
+                            guard.jobs.push(TransferJob {
+                                id,
+                                server: cfg.clone(),
+                                direction: "download".into(),
+                                name: t.name.clone(),
+                                local_path: t.local_path.clone(),
+                                remote_path: t.remote_path.clone(),
+                                total_bytes: t.size,
+                                transferred_bytes: 0,
+                                status: "queued".into(),
+                                error: String::new(),
+                                batch_note: "FTP Pool Fallback".into(),
+                                cancel_flag: Arc::new(AtomicBool::new(false)),
+                            });
+                        }
+                        drop(guard);
+                        mgr.maybe_emit(&app_bg, true);
+                    }
+                }
+            }
             mgr.spawn_workers_if_needed(app_bg);
         }
     });
