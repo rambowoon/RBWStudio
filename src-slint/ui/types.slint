@@ -202,6 +202,57 @@ export struct ProSchemaItemRow {
     ratio-str: string,
 }
 
+export struct ProSchemaTypeTabRow {
+    type-key: string,
+    title: string,
+    index-num: int,
+    is-active: bool,
+}
+
+export struct ProSchemaPresetChoiceRow {
+    group-label: string,
+    value-key: string,
+    display-label: string,
+    is-header: bool,
+}
+
+export struct ProSchemaFieldRow {
+    row-kind: string,
+    path: string,
+    field-key: string,
+    label: string,
+    sub-label: string,
+    bool-val: bool,
+    str-val: string,
+    indent-level: int,
+    accent-hex: string,
+    can-delete: bool,
+    has-extra-btn: bool,
+    can-add-amp: bool,
+    can-add-route: bool,
+    is-gallery: bool,
+    hide-title: bool,
+    img-w: string,
+    img-h: string,
+    img-rw: string,
+    img-rh: string,
+    img-scale: string,
+    img-thumb: string,
+    can-add-list: bool,
+    can-add-cat: bool,
+    can-add-item: bool,
+    can-add-sub: bool,
+    can-add-brand: bool,
+    has-right: bool,
+    right-kind: string,
+    right-path: string,
+    right-field-key: string,
+    right-label: string,
+    right-bool-val: bool,
+    right-str-val: string,
+    right-can-delete: bool,
+}
+
 export struct ProHostFileRow {
     entry-name: string,
     entry-path: string,

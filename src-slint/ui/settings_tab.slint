@@ -18,11 +18,11 @@ export component SettingsTab inherits ScrollView {
     in-out property <bool> minimize-to-tray: true;
     in-out property <bool> auto-optimize-php: true;
     in-out property <bool> admin-vhost-mode: false;
-    in-out property <bool> low-spec-mode: false;
 
     // Demo servers & Global DB naming
     in-out property <int> db-naming-mode: 0;
     in property <[DemoServerRow]> demo-servers: [];
+    in property <[string]> demo-overflow-labels: [];
     in-out property <int> active-server-index: -1;
     in-out property <string> srv-name: "";
     in-out property <string> srv-domain: "";
@@ -53,6 +53,7 @@ export component SettingsTab inherits ScrollView {
     callback pick-color-now();
     callback add-demo-server();
     callback select-demo-server(int);
+    callback set-default-demo-server(int);
     callback update-active-demo-server();
     callback delete-demo-server(int);
     callback open-quick-paste();
@@ -208,16 +209,6 @@ export component SettingsTab inherits ScrollView {
                             checked <=> root.admin-vhost-mode;
                         }
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        ToggleRow {
-                            min-width: 0px; preferred-width: 0px; horizontal-stretch: 1;
-                            title: "Chế độ cho máy yếu (Tiết kiệm Disk/CPU)";
-                            desc: "Chỉ kiểm tra khi thao tác, tắt tự động quét liên tục và ẩn dung lượng dự án";
-                            checked <=> root.low-spec-mode;
-                        }
-                        Rectangle { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; }
-                    }
                 }
             }
         }
@@ -280,14 +271,31 @@ export component SettingsTab inherits ScrollView {
                     }
                 }
 
-                // Server selector pills (if multiple servers)
+                // Server selector pills (first 6) + overflow select for remaining servers
                 if root.demo-servers.length > 0: HorizontalLayout {
                     spacing: 6px;
-                    for srv in root.demo-servers: Btn {
+                    alignment: start;
+                    for srv in root.demo-servers: HorizontalLayout {
+                        if srv.srv-index < 6: Btn {
+                            small: true;
+                            active: root.active-server-index == srv.srv-index;
+                            label: srv.srv-name == "" ? ("Server #" + (srv.srv-index + 1)) : srv.srv-name;
+                            clicked => { root.select-demo-server(srv.srv-index); }
+                        }
+                    }
+                    if root.demo-servers.length > 6: CustomSelect {
+                        width: 200px;
                         small: true;
-                        active: root.active-server-index == srv.srv-index;
-                        label: srv.srv-name == "" ? ("Server #" + (srv.srv-index + 1)) : srv.srv-name;
-                        clicked => { root.select-demo-server(srv.srv-index); }
+                        model: root.demo-overflow-labels;
+                        current-index: root.active-server-index >= 6 ? (root.active-server-index - 6) : -1;
+                        current-value: (root.active-server-index >= 6 && (root.active-server-index - 6) < root.demo-overflow-labels.length)
+                            ? root.demo-overflow-labels[root.active-server-index - 6] : "";
+                        placeholder: "Demo khác (" + (root.demo-servers.length - 6) + ")...";
+                        selected(_) => {
+                            if (self.current-index >= 0) {
+                                root.select-demo-server(6 + self.current-index);
+                            }
+                        }
                     }
                 }
 
@@ -336,6 +344,17 @@ export component SettingsTab inherits ScrollView {
                                                 padding-left: 7px; padding-right: 7px;
                                                 Text { text: "MẶC ĐỊNH"; font-size: 10.5px; font-weight: 700; color: Theme.success-text; vertical-alignment: center; }
                                             }
+                                        }
+                                    }
+                                    if root.active-server-index > 0: VerticalLayout {
+                                        alignment: center;
+                                        Btn {
+                                            has-icon: true;
+                                            icon: @image-url("icons/star.svg");
+                                            label: "Đặt mặc định";
+                                            variant: "ghost";
+                                            small: true;
+                                            clicked => { root.set-default-demo-server(root.active-server-index); }
                                         }
                                     }
                                 }

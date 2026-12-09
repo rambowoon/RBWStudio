@@ -1,4 +1,4 @@
-﻿import { ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { EmailRow } from "types.slint";
 import { Btn, Card, CustomTextArea, IconBtn, SectionHeader, SvgIcon } from "widgets.slint";
@@ -9,6 +9,9 @@ export component MailTab inherits VerticalLayout {
     in property <string> preview-subject: "Chưa chọn email";
     in property <string> preview-meta: "";
     in property <string> preview-body: "";
+    in property <image> preview-image;
+    in property <bool> has-preview-image: false;
+    in-out property <bool> zoom-large: false;
 
     callback refresh-emails();
     callback clear-all-emails();
@@ -180,10 +183,22 @@ export component MailTab inherits VerticalLayout {
                         }
                         if root.selected-mail-id != "": HorizontalLayout {
                             spacing: 6px;
+                            if root.has-preview-image: VerticalLayout {
+                                alignment: center;
+                                Btn {
+                                    label: root.zoom-large ? "Thu nhỏ" : "Xem lớn hơn";
+                                    variant: "ghost";
+                                    small: true;
+                                    clicked => { root.zoom-large = !root.zoom-large; }
+                                }
+                            }
                             VerticalLayout {
                                 alignment: center;
-                                IconBtn {
+                                Btn {
+                                    has-icon: true;
                                     icon: @image-url("icons/external.svg");
+                                    label: "Mở trình duyệt";
+                                    small: true;
                                     clicked => { root.open-mail-browser(root.selected-mail-id); }
                                 }
                             }
@@ -224,8 +239,27 @@ export component MailTab inherits VerticalLayout {
                     }
                 }
 
-                // Mail body viewer
-                if root.selected-mail-id != "": CustomTextArea {
+                // Mail body viewer (full-width HTML/CSS rendered view when available, otherwise plain text)
+                if root.selected-mail-id != "" && root.has-preview-image: Rectangle {
+                    vertical-stretch: 1;
+                    background: #FFFFFF;
+                    mail-scroll := ScrollView {
+                        width: 100%;
+                        height: 100%;
+                        horizontal-scrollbar-policy: root.zoom-large ? ScrollBarPolicy.as-needed : ScrollBarPolicy.always-off;
+                        VerticalLayout {
+                            alignment: start;
+                            property <length> target-w: root.zoom-large ? max(780px, mail-scroll.width * 1.4) : mail-scroll.width;
+                            Image {
+                                source: root.preview-image;
+                                width: parent.target-w;
+                                height: root.preview-image.width > 0 ? parent.target-w * (root.preview-image.height / root.preview-image.width) : 700px;
+                                image-fit: contain;
+                            }
+                        }
+                    }
+                }
+                if root.selected-mail-id != "" && !root.has-preview-image: CustomTextArea {
                     vertical-stretch: 1;
                     read-only: true;
                     border-width: 0px;

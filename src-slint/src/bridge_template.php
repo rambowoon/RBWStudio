@@ -125,6 +125,9 @@ class RamboWoonBridge
             case 'deleteItems':
                 $this->deleteItems();
                 break;
+            case 'zipItems':
+                $this->zipItems();
+                break;
             default:
                 echo json_encode(['status' => 'error', 'message' => 'Invalid action']);
                 break;
@@ -1418,20 +1421,22 @@ class RamboWoonBridge
 
     private function packageSource($zipFile, $clean = false)
     {
-        $excludes = ['.agents', 'bridge.php', 'rbw_fullpkg_', basename(__FILE__), 'dist.zip', 'vite.config.js', 'README.md', '.gitignore', 'package_temp.zip', 'backups', basename($zipFile)];
+        $baseExcludes = ['.agents', 'bridge.php', 'rbw_fullpkg_', basename(__FILE__), basename($zipFile)];
+        $cleanOnlyExcludes = ['dist.zip', 'vite.config.js', 'README.md', '.gitignore', 'package_temp.zip', 'backups'];
+        $excludes = $clean ? array_merge($baseExcludes, $cleanOnlyExcludes) : $baseExcludes;
         $mediaExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'pdf', 'zip', 'rar', 'docx', 'xlsx'];
-        $alwaysEmptyFolders = ['thumbs', 'watermarks', 'caches', 'compiled'];
-        
+        $alwaysEmptyFolders = $clean ? ['thumbs', 'watermarks', 'caches', 'compiled'] : [];
+
         if (function_exists('exec')) {
             $excludeStr = '';
             foreach ($excludes as $ex) {
                 $excludeStr .= " -x \"$ex*\" -x \"*/$ex*\"";
             }
-            foreach ($alwaysEmptyFolders as $f) {
-                $excludeStr .= " -x \"$f/*\" -x \"*/$f/*\"";
-            }
-            $excludeStr .= " -x \"*.zip\" -x \"*/*.zip\" -x \"*.rar\" -x \"backups/*\" -x \"*/backups/*\"";
             if ($clean) {
+                foreach ($alwaysEmptyFolders as $f) {
+                    $excludeStr .= " -x \"$f/*\" -x \"*/$f/*\"";
+                }
+                $excludeStr .= " -x \"*.zip\" -x \"*/*.zip\" -x \"*.rar\" -x \"backups/*\" -x \"*/backups/*\"";
                 foreach ($mediaExtensions as $ext) {
                     $excludeStr .= " -x \"upload/*.$ext\" -x \"uploads/*.$ext\" -x \"*/upload/*.$ext\" -x \"*/uploads/*.$ext\"";
                 }
@@ -1446,9 +1451,8 @@ class RamboWoonBridge
         if (class_exists('ZipArchive')) {
             $zip = new ZipArchive();
             if ($zip->open($zipFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
-                $rootReal = realpath('.');
                 $addedCount = 0;
-                $scanAndAdd = function ($dir) use (&$scanAndAdd, &$zip, $zipFile, $rootReal, $excludes, $mediaExtensions, $alwaysEmptyFolders, $clean, &$addedCount) {
+                $scanAndAdd = function ($dir) use (&$scanAndAdd, &$zip, $zipFile, $excludes, $mediaExtensions, $alwaysEmptyFolders, $clean, &$addedCount) {
                     $items = @scandir($dir);
                     if (!is_array($items)) return;
                     foreach ($items as $it) {
@@ -1480,24 +1484,32 @@ class RamboWoonBridge
                                 @$zip->addEmptyDir($rel);
                                 continue;
                             }
-                            $isUploadFolder = ($rel === 'upload' || $rel === 'uploads' || strpos($rel, 'upload/') === 0 || strpos($rel, 'uploads/') === 0 || strpos($rel, '/upload') !== false || strpos($rel, '/uploads') !== false);
-                            if ($isUploadFolder) {
+                            if (!$clean) {
                                 @$zip->addEmptyDir($rel);
+                            } else {
+                                $isUploadFolder = ($rel === 'upload' || $rel === 'uploads' || strpos($rel, 'upload/') === 0 || strpos($rel, 'uploads/') === 0 || strpos($rel, '/upload') !== false || strpos($rel, '/uploads') !== false);
+                                if ($isUploadFolder) {
+                                    @$zip->addEmptyDir($rel);
+                                }
                             }
                             $scanAndAdd($full);
                         } elseif (is_file($full) && is_readable($full)) {
                             if ($isAlwaysEmpty) continue;
-                            $ext = strtolower(pathinfo($rel, PATHINFO_EXTENSION));
-                            if ($ext === 'zip' || $ext === 'rar') continue;
-                            $isUploadFolder = (strpos($rel, 'upload/') === 0 || strpos($rel, 'uploads/') === 0 || strpos($rel, '/upload/') !== false || strpos($rel, '/uploads/') !== false);
-                            if ($clean && $isUploadFolder && in_array($ext, $mediaExtensions, true)) {
-                                continue;
+                            if ($clean) {
+                                $ext = strtolower(pathinfo($rel, PATHINFO_EXTENSION));
+                                if ($ext === 'zip' || $ext === 'rar') continue;
+                                $isUploadFolder = (strpos($rel, 'upload/') === 0 || strpos($rel, 'uploads/') === 0 || strpos($rel, '/upload/') !== false || strpos($rel, '/uploads/') !== false);
+                                if ($isUploadFolder && in_array($ext, $mediaExtensions, true)) {
+                                    continue;
+                                }
                             }
                             if (@$zip->addFile($full, $rel)) {
                                 $addedCount++;
-                                if ($addedCount % 400 === 0) {
+                                if ($addedCount % 1000 === 0) {
                                     @$zip->close();
-                                    $zip->open($zipFile, ZipArchive::CREATE);
+                                    if ($zip->open($zipFile, ZipArchive::CREATE) !== true) {
+                                        return;
+                                    }
                                 }
                             }
                         }
@@ -1632,6 +1644,110 @@ class RamboWoonBridge
             'size' => @filesize($zipFile) ?: 0,
             'db_exported' => $dbExported,
             'db_name' => $dbConfig['name'] ?? ''
+        ]);
+        exit;
+    }
+
+    public function zipItems()
+    {
+        header('Content-Type: application/json');
+        @set_time_limit(0);
+        @ini_set('memory_limit', '512M');
+
+        $rawItems = $_POST['items'] ?? '';
+        $decoded = json_decode((string)$rawItems, true);
+        if (!is_array($decoded) || empty($decoded)) {
+            echo json_encode(['status' => 'error', 'message' => 'Danh sách mục cần nén trống.']);
+            exit;
+        }
+
+        $items = [];
+        foreach ($decoded as $it) {
+            $s = trim(str_replace('\\', '/', (string)$it), '/');
+            if ($s === '' || $s === '.' || $s === '..' || strpos($s, '../') !== false || strpos($s, '/..') !== false) {
+                continue;
+            }
+            if (file_exists($s)) {
+                $items[] = $s;
+            }
+        }
+        if (empty($items)) {
+            echo json_encode(['status' => 'error', 'message' => 'Không tìm thấy tệp/thư mục hợp lệ trên Host để nén.']);
+            exit;
+        }
+
+        $zipFile = 'rbw_dl_' . time() . '_' . mt_rand(100, 999) . '.zip';
+        @unlink($zipFile);
+        $ok = false;
+
+        if (function_exists('exec')) {
+            $argParts = [];
+            foreach ($items as $it) {
+                $argParts[] = escapeshellarg($it);
+            }
+            $cmd = 'zip -r ' . escapeshellarg($zipFile) . ' ' . implode(' ', $argParts) . ' -x ' . escapeshellarg(basename(__FILE__)) . ' ' . escapeshellarg('rbw_dlzip_*') . ' 2>&1';
+            @exec($cmd, $out, $ret);
+            if ($ret === 0 && file_exists($zipFile) && filesize($zipFile) > 0) {
+                $ok = true;
+            }
+        }
+
+        if (!$ok && class_exists('ZipArchive')) {
+            $zip = new ZipArchive();
+            if ($zip->open($zipFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+                $addedCount = 0;
+                $addRec = function ($path) use (&$addRec, &$zip, $zipFile, &$addedCount) {
+                    if (is_link($path)) return;
+                    if (is_dir($path)) {
+                        @$zip->addEmptyDir($path);
+                        $children = @scandir($path);
+                        if (!is_array($children)) return;
+                        foreach ($children as $ch) {
+                            if ($ch === '.' || $ch === '..') continue;
+                            $addRec($path . '/' . $ch);
+                        }
+                    } elseif (is_file($path) && is_readable($path)) {
+                        $bn = basename($path);
+                        if ($bn === basename(__FILE__) || strpos($bn, 'rbw_dlzip_') === 0 || $bn === $zipFile) return;
+                        if (@$zip->addFile($path, $path)) {
+                            $addedCount++;
+                            if ($addedCount % 1000 === 0) {
+                                @$zip->close();
+                                if ($zip->open($zipFile, ZipArchive::CREATE) !== true) {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                };
+                foreach ($items as $it) {
+                    $addRec($it);
+                }
+                @$zip->close();
+                $ok = file_exists($zipFile) && filesize($zipFile) > 0;
+            }
+        }
+
+        if (!$ok) {
+            @unlink($zipFile);
+            echo json_encode(['status' => 'error', 'message' => 'Không thể nén các mục đã chọn trên Host.']);
+            exit;
+        }
+
+        $scriptName = basename($_SERVER['SCRIPT_NAME'] ?? 'bridge.php');
+        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
+        $host = $_SERVER['HTTP_HOST'];
+        $uri = $_SERVER['REQUEST_URI'];
+        $pos = strpos($uri, $scriptName);
+        $baseUri = ($pos !== false) ? substr($uri, 0, $pos) : rtrim(dirname($uri), '/') . '/';
+        $baseUrl = $scheme . $host . $baseUri;
+
+        echo json_encode([
+            'status' => 'success',
+            'url' => $baseUrl . urlencode($zipFile),
+            'fallback_url' => $baseUrl . $scriptName . '?action=downloadTemp&file=' . urlencode($zipFile),
+            'file' => $zipFile,
+            'size' => @filesize($zipFile) ?: 0,
         ]);
         exit;
     }

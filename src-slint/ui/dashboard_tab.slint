@@ -1,4 +1,4 @@
-﻿import { ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Btn, Card, CustomSelect, IconBtn, Pill, SectionHeader, SwitchToggle, Tile } from "widgets.slint";
 
@@ -41,14 +41,6 @@ export component DashboardTab inherits ScrollView {
         SectionHeader {
             title: "Dịch vụ";
             subtitle: "Bật / tắt Web Server, PHP FastCGI và Cơ sở dữ liệu chỉ với một chạm";
-            Btn {
-                has-icon: true;
-                icon: @image-url("icons/refresh.svg");
-                label: "Làm mới";
-                variant: "ghost";
-                small: true;
-                clicked => { root.refresh-services(); }
-            }
         }
 
         // .svc-grid (3 columns)

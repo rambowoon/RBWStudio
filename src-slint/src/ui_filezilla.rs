@@ -107,17 +107,34 @@ fn resolve_visible_index(entries: &[Value], filter: &str, vis_idx: usize) -> Opt
 }
 
 pub fn push_fz_queue_to_ui(win: &MainWindow, payload: &Value) {
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+    static PREV_DONE_UPLOAD: AtomicUsize = AtomicUsize::new(0);
+    static PREV_DONE_DOWNLOAD: AtomicUsize = AtomicUsize::new(0);
+    static LAST_REFRESH_MS: AtomicU64 = AtomicU64::new(0);
+
     let jobs = payload.get("jobs").and_then(|v| v.as_array()).cloned().unwrap_or_default();
     let mut running_cnt = 0usize;
     let mut queued_cnt = 0usize;
     let mut done_cnt = 0usize;
     let mut failed_cnt = 0usize;
+    let mut done_upload_cnt = 0usize;
+    let mut done_download_cnt = 0usize;
 
     for j in &jobs {
-        match j.get("status").and_then(|v| v.as_str()).unwrap_or("") {
+        let st = j.get("status").and_then(|v| v.as_str()).unwrap_or("");
+        match st {
             "running" | "zipping" | "extracting" => running_cnt += 1,
             "queued" => queued_cnt += 1,
-            "completed" => done_cnt += 1,
+            "completed" | "skipped" => {
+                done_cnt += 1;
+                if st == "completed" {
+                    match j.get("direction").and_then(|v| v.as_str()).unwrap_or("") {
+                        "upload" => done_upload_cnt += 1,
+                        "download" => done_download_cnt += 1,
+                        _ => {}
+                    }
+                }
+            }
             "failed" | "error" | "cancelled" => failed_cnt += 1,
             _ => {}
         }
@@ -127,6 +144,31 @@ pub fn push_fz_queue_to_ui(win: &MainWindow, payload: &Value) {
     win.set_fz_queue_count_active(active_cnt as i32);
     win.set_fz_queue_count_done(done_cnt as i32);
     win.set_fz_queue_count_failed(failed_cnt as i32);
+
+    let prev_up = PREV_DONE_UPLOAD.load(Ordering::Relaxed);
+    let prev_dl = PREV_DONE_DOWNLOAD.load(Ordering::Relaxed);
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let last_ms = LAST_REFRESH_MS.load(Ordering::Relaxed);
+    let throttle_ok = active_cnt == 0 || now_ms.saturating_sub(last_ms) >= 1200;
+
+    if done_upload_cnt < prev_up {
+        PREV_DONE_UPLOAD.store(done_upload_cnt, Ordering::Relaxed);
+    } else if done_upload_cnt > prev_up && throttle_ok {
+        PREV_DONE_UPLOAD.store(done_upload_cnt, Ordering::Relaxed);
+        LAST_REFRESH_MS.store(now_ms, Ordering::Relaxed);
+        win.invoke_fz_remote_refresh();
+    }
+
+    if done_download_cnt < prev_dl {
+        PREV_DONE_DOWNLOAD.store(done_download_cnt, Ordering::Relaxed);
+    } else if done_download_cnt > prev_dl && throttle_ok {
+        PREV_DONE_DOWNLOAD.store(done_download_cnt, Ordering::Relaxed);
+        LAST_REFRESH_MS.store(now_ms, Ordering::Relaxed);
+        win.invoke_fz_local_refresh();
+    }
 
     let speed = payload.get("speedFormatted").and_then(|v| v.as_str()).unwrap_or("");
     let summary = if !speed.is_empty() && active_cnt > 0 {
@@ -149,6 +191,17 @@ pub fn push_fz_queue_to_ui(win: &MainWindow, payload: &Value) {
             } else {
                 0.0
             };
+            let default_label = match status {
+                "queued" => "Đang chờ",
+                "running" => "Đang truyền",
+                "zipping" => "Đang nén",
+                "extracting" => "Đang giải nén",
+                "completed" => "Hoàn tất ✓",
+                "skipped" => "Bỏ qua",
+                "failed" | "error" => "Lỗi",
+                "cancelled" => "Đã hủy",
+                other => other,
+            };
             FzQueueItemRow {
                 job_id: j.get("id").and_then(|v| v.as_i64()).unwrap_or(0) as i32,
                 direction: SharedString::from(j.get("direction").and_then(|v| v.as_str()).unwrap_or("").to_string()),
@@ -161,7 +214,7 @@ pub fn push_fz_queue_to_ui(win: &MainWindow, payload: &Value) {
                     j.get("batchNote")
                         .and_then(|v| v.as_str())
                         .filter(|s| !s.is_empty())
-                        .unwrap_or(status)
+                        .unwrap_or(default_label)
                         .to_string(),
                 ),
                 status_key: SharedString::from(status.to_string()),
@@ -169,6 +222,24 @@ pub fn push_fz_queue_to_ui(win: &MainWindow, payload: &Value) {
             }
         })
         .collect();
+    let existing_rc = win.get_fz_queue_items();
+    if let Some(vec_model) = existing_rc.as_any().downcast_ref::<VecModel<FzQueueItemRow>>() {
+        use slint::Model;
+        let cur_len = vec_model.row_count();
+        let same_ids = cur_len == rows.len()
+            && rows
+                .iter()
+                .enumerate()
+                .all(|(i, r)| vec_model.row_data(i).map(|old| old.job_id == r.job_id).unwrap_or(false));
+        if same_ids && cur_len > 0 {
+            for (i, row) in rows.into_iter().enumerate() {
+                if vec_model.row_data(i).as_ref() != Some(&row) {
+                    vec_model.set_row_data(i, row);
+                }
+            }
+            return;
+        }
+    }
     win.set_fz_queue_items(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -2035,6 +2106,7 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
             let Some(win) = w.upgrade() else { return };
             win.set_active_modal(SharedString::from(""));
             win.set_fz_queue_collapsed(false);
+            win.set_fz_queue_active_tab(SharedString::from("active"));
             let (pane, local_paths, remote_items) = {
                 let mut guard = st.lock().unwrap();
                 let pane = std::mem::take(&mut guard.fz_pending_delete_pane);
@@ -2374,6 +2446,8 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                 return;
             }
             if let Some(win) = w.upgrade() {
+                win.set_fz_queue_collapsed(false);
+                win.set_fz_queue_active_tab(SharedString::from("active"));
                 let req = ftp_explorer::FzTransferRequest {
                     server: active_server_or_ui(&win, &st),
                     direction: "upload".to_string(),
@@ -2419,6 +2493,8 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                 return;
             }
             if let Some(win) = w.upgrade() {
+                win.set_fz_queue_collapsed(false);
+                win.set_fz_queue_active_tab(SharedString::from("active"));
                 let req = ftp_explorer::FzTransferRequest {
                     server: active_server_or_ui(&win, &st),
                     direction: "download".to_string(),
@@ -2721,6 +2797,7 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                     td
                 };
                 win.set_fz_queue_collapsed(false);
+                win.set_fz_queue_active_tab(SharedString::from("active"));
                 let direction = if src_pane == "local" { "upload" } else { "download" };
                 let sources: Vec<ftp_explorer::FzTransferSource> = items
                     .into_iter()
@@ -2819,6 +2896,125 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                     }
                 });
             }
+        });
+    }
+}
+
+fn copy_local_path_recursive(src: &std::path::Path, dst: &std::path::Path) -> Result<(), String> {
+    if src.is_dir() {
+        std::fs::create_dir_all(dst).map_err(|e| format!("Không tạo được {}: {}", dst.display(), e))?;
+        let entries = std::fs::read_dir(src).map_err(|e| format!("Không đọc được {}: {}", src.display(), e))?;
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if let Some(name) = p.file_name() {
+                copy_local_path_recursive(&p, &dst.join(name))?;
+            }
+        }
+    } else {
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("Không tạo được {}: {}", parent.display(), e))?;
+        }
+        std::fs::copy(src, dst).map_err(|e| format!("Lỗi chép {}: {}", src.display(), e))?;
+    }
+    Ok(())
+}
+
+pub fn handle_external_os_drop(
+    weak: Weak<MainWindow>,
+    state: &SharedState,
+    app_handle: &AppHandle,
+    target_pane: &str,
+    paths: Vec<String>,
+) {
+    let valid_paths: Vec<String> = paths
+        .into_iter()
+        .filter(|p| !p.is_empty() && std::path::Path::new(p).exists())
+        .collect();
+    if valid_paths.is_empty() {
+        return;
+    }
+    let Some(win) = weak.upgrade() else { return };
+    if win.get_active_tab().as_str() != "filezilla" {
+        return;
+    }
+
+    if target_pane == "remote" {
+        if !win.get_fz_connected() {
+            show_toast(
+                &weak,
+                "Hãy kết nối Host trước khi kéo tệp/thư mục từ máy tính lên Upload!",
+                "warn",
+            );
+            return;
+        }
+        let dest_dir = win.get_fz_remote_path().to_string();
+        if dest_dir.trim().is_empty() {
+            show_toast(&weak, "Thư mục đích trên Host chưa sẵn sàng!", "warn");
+            return;
+        }
+        win.set_fz_queue_collapsed(false);
+        win.set_fz_queue_active_tab(SharedString::from("active"));
+        let count = valid_paths.len();
+        let sources: Vec<ftp_explorer::FzTransferSource> = valid_paths
+            .into_iter()
+            .map(|p| {
+                let is_dir = std::path::Path::new(&p).is_dir();
+                ftp_explorer::FzTransferSource { path: p, is_dir }
+            })
+            .collect();
+        let req = ftp_explorer::FzTransferRequest {
+            server: active_server_or_ui(&win, state),
+            direction: "upload".to_string(),
+            sources,
+            dest_dir,
+            conflict_policy: win.get_fz_conflict_policy().to_string(),
+            auto_zip: win.get_fz_auto_zip(),
+        };
+        let w_bg = weak.clone();
+        let ah_bg = app_handle.clone();
+        std::thread::spawn(move || {
+            match ftp_explorer::fz_enqueue_transfer(ah_bg, req) {
+                Ok(_) => show_toast(
+                    &w_bg,
+                    &format!("Đã thêm {} mục từ Windows vào hàng đợi Upload!", count),
+                    "success",
+                ),
+                Err(e) => show_toast(&w_bg, &e, "error"),
+            }
+        });
+    } else {
+        if valid_paths.len() == 1 && std::path::Path::new(&valid_paths[0]).is_dir() {
+            let folder = valid_paths[0].clone();
+            load_local_dir(weak.clone(), Arc::clone(state), folder.clone());
+            show_toast(&weak, &format!("Đã mở thư mục: {}", folder), "info");
+            return;
+        }
+        let dest_dir = win.get_fz_local_path().to_string();
+        if dest_dir.trim().is_empty() {
+            return;
+        }
+        let w_bg = weak.clone();
+        let st_bg = Arc::clone(state);
+        std::thread::spawn(move || {
+            let dest_root = std::path::Path::new(&dest_dir);
+            let mut copied = 0usize;
+            for src_str in &valid_paths {
+                let src_path = std::path::Path::new(src_str);
+                let Some(name) = src_path.file_name() else { continue };
+                let dst_path = dest_root.join(name);
+                if src_path == dst_path {
+                    continue;
+                }
+                if let Err(e) = copy_local_path_recursive(src_path, &dst_path) {
+                    show_toast(&w_bg, &e, "error");
+                    return;
+                }
+                copied += 1;
+            }
+            if copied > 0 {
+                show_toast(&w_bg, &format!("Đã chép {} mục vào thư mục Local!", copied), "success");
+            }
+            load_local_dir(w_bg, st_bg, dest_dir);
         });
     }
 }

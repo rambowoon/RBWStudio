@@ -1,6 +1,15 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
+export global TooltipState {
+    in-out property <bool> visible: false;
+    in-out property <string> text: "";
+    in-out property <length> anchor-x: 0px;
+    in-out property <length> anchor-y: 0px;
+    in-out property <length> anchor-w: 0px;
+    in-out property <length> anchor-h: 0px;
+}
+
 export component SvgIcon inherits Image {
     in property <length> size: 15px;
     in property <color> icon-color: Theme.text-secondary;
@@ -130,6 +139,7 @@ export component IconBtn inherits Rectangle {
     in property <bool> is-enabled: true;
     in property <bool> active: false;
     in property <string> tooltip: "";
+    out property <bool> is-hovered: ta.has-hover;
     callback clicked();
 
     width: variant == "window" || variant == "window-close" ? 34px : size;
@@ -164,29 +174,23 @@ export component IconBtn inherits Rectangle {
     ta := TouchArea {
         enabled: root.is-enabled;
         mouse-cursor: root.is-enabled ? pointer : default;
-        clicked => { root.clicked(); }
-    }
-
-    if ta.has-hover && root.tooltip != "": Rectangle {
-        x: Math.max(-60px, (root.width - tt-txt.preferred-width - 14px) / 2);
-        y: root.height + 6px;
-        width: tt-txt.preferred-width + 14px;
-        height: 24px;
-        border-radius: 6px;
-        background: #0B1120;
-        border-width: 1px;
-        border-color: Theme.border-strong;
-        drop-shadow-blur: 8px;
-        drop-shadow-offset-y: 3px;
-        drop-shadow-color: #00000066;
-        z: 99;
-        tt-txt := Text {
-            text: root.tooltip;
-            font-size: 11px;
-            font-weight: 600;
-            color: #F8FAFC;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        clicked => {
+            TooltipState.visible = false;
+            root.clicked();
+        }
+        changed has-hover => {
+            if (root.tooltip != "") {
+                if (self.has-hover) {
+                    TooltipState.text = root.tooltip;
+                    TooltipState.anchor-x = root.absolute-position.x;
+                    TooltipState.anchor-y = root.absolute-position.y;
+                    TooltipState.anchor-w = root.width;
+                    TooltipState.anchor-h = root.height;
+                    TooltipState.visible = true;
+                } else if (TooltipState.text == root.tooltip) {
+                    TooltipState.visible = false;
+                }
+            }
         }
     }
 }
@@ -307,7 +311,7 @@ export component CustomInput inherits Rectangle {
                 text <=> root.text;
                 input-type: root.input-type;
                 read-only: root.read-only;
-                font-size: small ? 12px : 12.5px;
+                font-size: root.input-type == InputType.password ? 8.5px : (small ? 12px : 12.5px);
                 font-family: root.mono ? "Cascadia Code" : "";
                 color: Theme.text-primary;
                 vertical-alignment: center;
@@ -619,6 +623,7 @@ export component Tag inherits Rectangle {
     in property <string> label;
     in property <string> tone: "muted"; // "muted" | "success" | "warn" | "primary" | "danger"
 
+    horizontal-stretch: 0;
     height: 19px;
     border-radius: 9.5px;
     background: tone == "success" ? Theme.success-soft :

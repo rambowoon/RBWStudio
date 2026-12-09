@@ -345,7 +345,6 @@ export component FilezillaTab inherits Rectangle {
             padding-left: 12px;
             padding-right: 12px;
             spacing: 8px;
-            alignment: start;
 
             // Title
             HorizontalLayout {
@@ -420,8 +419,10 @@ export component FilezillaTab inherits Rectangle {
             // Status pill (clickable to diagnose)
             VerticalLayout {
                 alignment: center;
+                horizontal-stretch: 0;
                 Rectangle {
                     height: 28px;
+                    horizontal-stretch: 0;
                     border-radius: 14px;
                     background: root.is-connected ? Theme.success-soft : (status-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
                     border-width: 1px;
@@ -455,24 +456,27 @@ export component FilezillaTab inherits Rectangle {
                 }
             }
 
-            // Manual FTP toggle
+            // Spacer
+            Rectangle { horizontal-stretch: 1; }
+
+            // Manual FTP toggle (next to Settings)
             VerticalLayout {
                 alignment: center;
-                IconBtn {
-                    size: 30px;
-                    tooltip: "Nhập thông số FTP thủ công";
+                horizontal-stretch: 0;
+                Btn {
+                    small: true;
+                    has-icon: true;
                     icon: @image-url("icons/sliders.svg");
-                    active: root.show-quick-connect;
+                    label: "FTP thủ công";
+                    variant: root.show-quick-connect ? "primary" : "default";
                     clicked => { root.show-quick-connect = !root.show-quick-connect; }
                 }
             }
 
-            // Spacer
-            Rectangle { horizontal-stretch: 1; }
-
             // Settings modal button (Auto-Zip, Auto-Save, Conflict policy)
             VerticalLayout {
                 alignment: center;
+                horizontal-stretch: 0;
                 Btn {
                     small: true;
                     has-icon: true;
@@ -545,37 +549,6 @@ export component FilezillaTab inherits Rectangle {
         }
     }
 
-    // ACTIVE EDIT WATCH BANNER
-    if root.active-watch-id != "": Rectangle {
-        height: 40px;
-        border-radius: 9px;
-        background: Theme.warn-soft;
-        border-width: 1px;
-        border-color: Theme.warn;
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 12px;
-            spacing: 10px;
-            Text {
-                horizontal-stretch: 1;
-                text: "Đang mở chỉnh sửa tệp: " + root.active-watch-file + (root.auto-save-ext ? " (Tự động Upload khi lưu)" : "");
-                font-size: 12px;
-                font-weight: 600;
-                color: Theme.warn-text;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            VerticalLayout {
-                alignment: center;
-                Btn { small: true; label: "Upload lại ngay"; variant: "primary"; clicked => { root.confirm-upload-edited(); } }
-            }
-            VerticalLayout {
-                alignment: center;
-                Btn { small: true; label: "Ngừng theo dõi"; variant: "ghost"; clicked => { root.stop-edit-watch(); } }
-            }
-        }
-    }
-
     // INLINE TEXT QUICK EDITOR
     if root.text-editor-open: Rectangle {
         height: 230px;
@@ -617,6 +590,7 @@ export component FilezillaTab inherits Rectangle {
         // ==== LEFT PANE: MÁY TÍNH (LOCAL) ====
         lpane := Rectangle {
             horizontal-stretch: root.split-ratio;
+            vertical-stretch: 1;
             min-width: 240px;
             border-radius: 10px;
             background: Theme.surface;
@@ -935,6 +909,52 @@ export component FilezillaTab inherits Rectangle {
                     Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
                 }
 
+                // Fixed parent directory row (.. Thư mục cha)
+                lparent-row := Rectangle {
+                    height: 30px;
+                    background: (root.fz-dragging && root.fz-hover-pane == "local" && root.fz-hover-row == -1) ? Theme.primary-soft : (lparent-ta.has-hover ? Theme.surface-2 : Theme.surface);
+                    border-width: (root.fz-dragging && root.fz-hover-pane == "local" && root.fz-hover-row == -1) ? 1px : 0px;
+                    border-color: Theme.primary;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            width: 18px;
+                            alignment: center;
+                            SvgIcon { source: @image-url("icons/arrow-left.svg"); size: 12px; icon-color: Theme.text-muted; }
+                        }
+                        Text {
+                            text: "..";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Thư mục cha";
+                            font-size: 11.5px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            width: 72px;
+                            text: "—";
+                            font-size: 11px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                        Text { width: 120px; text: ""; }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                    lparent-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.local-up(); }
+                    }
+                }
+
                 // Scrollable local list
                 lscroll-box := Rectangle {
                     vertical-stretch: 1;
@@ -945,51 +965,6 @@ export component FilezillaTab inherits Rectangle {
                     VerticalLayout {
                         spacing: 0px;
                         alignment: start;
-
-                        // Parent directory row (.. Thư mục cha)
-                        Rectangle {
-                            height: 30px;
-                            background: (root.fz-dragging && root.fz-hover-pane == "local" && root.fz-hover-row == -1) ? Theme.primary-soft : (lparent-ta.has-hover ? Theme.surface-2 : transparent);
-                            border-width: (root.fz-dragging && root.fz-hover-pane == "local" && root.fz-hover-row == -1) ? 1px : 0px;
-                            border-color: Theme.primary;
-                            HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 12px;
-                                spacing: 8px;
-                                VerticalLayout {
-                                    width: 18px;
-                                    alignment: center;
-                                    SvgIcon { source: @image-url("icons/arrow-left.svg"); size: 12px; icon-color: Theme.text-muted; }
-                                }
-                                Text {
-                                    text: "..";
-                                    font-size: 12px;
-                                    font-weight: 700;
-                                    color: Theme.text-primary;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: "Thư mục cha";
-                                    font-size: 11.5px;
-                                    color: Theme.text-muted;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    width: 72px;
-                                    text: "—";
-                                    font-size: 11px;
-                                    color: Theme.text-muted;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                }
-                                Text { width: 120px; text: ""; }
-                            }
-                            lparent-ta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.local-up(); }
-                            }
-                        }
 
                         for entry[idx] in root.local-entries: Rectangle {
                             height: 30px;
@@ -1194,6 +1169,7 @@ export component FilezillaTab inherits Rectangle {
         // ==== RIGHT PANE: MÁY CHỦ (REMOTE HOST) ====
         rpane := Rectangle {
             horizontal-stretch: 1.0 - root.split-ratio;
+            vertical-stretch: 1;
             min-width: 240px;
             border-radius: 10px;
             background: Theme.surface;
@@ -1206,7 +1182,7 @@ export component FilezillaTab inherits Rectangle {
 
                 // Header bar
                 Rectangle {
-                    height: 34px;
+                    height: 36px;
                     background: Theme.surface-2;
                     HorizontalLayout {
                         padding-left: 10px;
@@ -1516,6 +1492,47 @@ export component FilezillaTab inherits Rectangle {
                     Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
                 }
 
+                // Fixed parent directory row (Remote)
+                rparent-row := Rectangle {
+                    height: (root.is-connected || root.remote-entries.length > 0) ? 30px : 0px;
+                    visible: root.is-connected || root.remote-entries.length > 0;
+                    background: (root.fz-dragging && root.fz-hover-pane == "remote" && root.fz-hover-row == -1) ? Theme.primary-soft : (rparent-ta.has-hover ? Theme.surface-2 : Theme.surface);
+                    border-width: (root.fz-dragging && root.fz-hover-pane == "remote" && root.fz-hover-row == -1) ? 1px : 0px;
+                    border-color: Theme.primary;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            width: 18px;
+                            alignment: center;
+                            SvgIcon { source: @image-url("icons/arrow-left.svg"); size: 12px; icon-color: Theme.text-muted; }
+                        }
+                        Text {
+                            text: "..";
+                            font-size: 12px;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "Thư mục cha";
+                            font-size: 11.5px;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                        }
+                        Text { width: 68px; text: "—"; font-size: 11px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 68px; text: ""; }
+                        Text { width: 112px; text: ""; }
+                    }
+                    Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                    rparent-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.remote-up(); }
+                    }
+                }
+
                 // Remote list or disconnected placeholder
                 rscroll-box := Rectangle {
                     vertical-stretch: 1;
@@ -1554,45 +1571,6 @@ export component FilezillaTab inherits Rectangle {
                     VerticalLayout {
                         spacing: 0px;
                         alignment: start;
-
-                        // Parent directory row
-                        Rectangle {
-                            height: 30px;
-                            background: (root.fz-dragging && root.fz-hover-pane == "remote" && root.fz-hover-row == -1) ? Theme.primary-soft : (rparent-ta.has-hover ? Theme.surface-2 : transparent);
-                            border-width: (root.fz-dragging && root.fz-hover-pane == "remote" && root.fz-hover-row == -1) ? 1px : 0px;
-                            border-color: Theme.primary;
-                            HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 12px;
-                                spacing: 8px;
-                                VerticalLayout {
-                                    width: 18px;
-                                    alignment: center;
-                                    SvgIcon { source: @image-url("icons/arrow-left.svg"); size: 12px; icon-color: Theme.text-muted; }
-                                }
-                                Text {
-                                    text: "..";
-                                    font-size: 12px;
-                                    font-weight: 700;
-                                    color: Theme.text-primary;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: "Thư mục cha";
-                                    font-size: 11.5px;
-                                    color: Theme.text-muted;
-                                    vertical-alignment: center;
-                                }
-                                Text { width: 68px; text: "—"; font-size: 11px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
-                                Text { width: 68px; text: ""; }
-                                Text { width: 112px; text: ""; }
-                            }
-                            rparent-ta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.remote-up(); }
-                            }
-                        }
 
                         for entry[idx] in root.remote-entries: Rectangle {
                             height: 30px;
@@ -1795,7 +1773,6 @@ export component FilezillaTab inherits Rectangle {
                     padding-left: 12px;
                     padding-right: 10px;
                     spacing: 8px;
-                    alignment: start;
 
                     VerticalLayout {
                         alignment: center;
@@ -2139,7 +2116,7 @@ export component FilezillaTab inherits Rectangle {
                                     Text {
                                         width: 220px;
                                         text: q.error-msg != "" ? q.error-msg :
-                                              (q.size-str == "—" || q.status-key == "completed" || q.status-key == "cancelled" || q.status-key == "skipped") ? q.status-str :
+                                              ((q.size-str == "—" && q.progress <= 0) || q.status-key == "completed" || q.status-key == "cancelled" || q.status-key == "skipped") ? q.status-str :
                                               (q.status-str + " (" + Math.round(q.progress) + "%)");
                                         font-size: 11px;
                                         color: q.error-msg != "" ? Theme.danger-text :
@@ -2451,17 +2428,18 @@ export component FilezillaTab inherits Rectangle {
             root.fz-hover-row = -2;
             root.fz-hover-dir = "";
             root.fz-hover-name = "";
-            if (root.fz-drag-y >= lscroll-box.absolute-position.y - root.absolute-position.y &&
+            if (root.fz-drag-y >= lparent-row.absolute-position.y - root.absolute-position.y &&
+                root.fz-drag-y <= lparent-row.absolute-position.y - root.absolute-position.y + lparent-row.height) {
+                root.fz-hover-row = -1;
+                root.fz-hover-dir = "__PARENT__";
+                root.fz-hover-name = "Thư mục cha";
+            } else if (root.fz-drag-y >= lscroll-box.absolute-position.y - root.absolute-position.y &&
                 root.fz-drag-y <= lscroll-box.absolute-position.y - root.absolute-position.y + lscroll-box.height) {
-                if (Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) == 0) {
-                    root.fz-hover-row = -1;
-                    root.fz-hover-dir = "__PARENT__";
-                    root.fz-hover-name = "Thư mục cha";
-                } else if (Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1 >= 0 &&
-                           Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1 < root.local-entries.length) {
-                    if (root.local-entries[Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1].is-dir &&
-                        root.local-entries[Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1].entry-path != root.fz-drag-src-path) {
-                        root.fz-hover-row = Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) - 1;
+                if (Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) >= 0 &&
+                    Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px) < root.local-entries.length) {
+                    if (root.local-entries[Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px)].is-dir &&
+                        root.local-entries[Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px)].entry-path != root.fz-drag-src-path) {
+                        root.fz-hover-row = Math.floor((root.fz-drag-y - (lscroll-box.absolute-position.y - root.absolute-position.y) - lscroll.content-y) / 30px);
                         root.fz-hover-dir = root.local-entries[root.fz-hover-row].entry-path;
                         root.fz-hover-name = root.local-entries[root.fz-hover-row].entry-name;
                     }
@@ -2476,17 +2454,19 @@ export component FilezillaTab inherits Rectangle {
             root.fz-hover-dir = "";
             root.fz-hover-name = "";
             if (root.is-connected &&
+                root.fz-drag-y >= rparent-row.absolute-position.y - root.absolute-position.y &&
+                root.fz-drag-y <= rparent-row.absolute-position.y - root.absolute-position.y + rparent-row.height) {
+                root.fz-hover-row = -1;
+                root.fz-hover-dir = "__PARENT__";
+                root.fz-hover-name = "Thư mục cha";
+            } else if (root.is-connected &&
                 root.fz-drag-y >= rscroll-box.absolute-position.y - root.absolute-position.y &&
                 root.fz-drag-y <= rscroll-box.absolute-position.y - root.absolute-position.y + rscroll-box.height) {
-                if (Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) == 0) {
-                    root.fz-hover-row = -1;
-                    root.fz-hover-dir = "__PARENT__";
-                    root.fz-hover-name = "Thư mục cha";
-                } else if (Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1 >= 0 &&
-                           Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1 < root.remote-entries.length) {
-                    if (root.remote-entries[Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1].is-dir &&
-                        root.remote-entries[Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1].entry-path != root.fz-drag-src-path) {
-                        root.fz-hover-row = Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) - 1;
+                if (Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) >= 0 &&
+                    Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px) < root.remote-entries.length) {
+                    if (root.remote-entries[Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px)].is-dir &&
+                        root.remote-entries[Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px)].entry-path != root.fz-drag-src-path) {
+                        root.fz-hover-row = Math.floor((root.fz-drag-y - (rscroll-box.absolute-position.y - root.absolute-position.y) - rscroll.content-y) / 30px);
                         root.fz-hover-dir = root.remote-entries[root.fz-hover-row].entry-path;
                         root.fz-hover-name = root.remote-entries[root.fz-hover-row].entry-name;
                     }

@@ -1,8 +1,9 @@
 use crate::app_state::{format_bytes_human, show_toast, spawn_async_thumbs, vec_str_model, SharedState};
 use crate::{
-    pro_tools, rbw_pro_backend, services, sites, CacheItemRow, HostEntryRow, MainWindow,
-    ProBackupItemRow, ProCategoryRow, ProFmTreeRow, ProFontItemRow, ProFontVariantChip, ProHistoryItemRow,
-    ProHostFileRow, ProImageItemRow, ProMediaGroupRow, ProProjectRow, ProSchemaItemRow,
+    pro_tools, rbw_pro_backend, schema_builder, services, sites, CacheItemRow, HostEntryRow,
+    MainWindow, ProBackupItemRow, ProCategoryRow, ProFmTreeRow, ProFontItemRow,
+    ProFontVariantChip, ProHistoryItemRow, ProHostFileRow, ProImageItemRow, ProMediaGroupRow,
+    ProProjectRow, ProSchemaFieldRow, ProSchemaPresetChoiceRow, ProSchemaTypeTabRow,
     ProSeedSubTypeRow, ProStatusCheckRow, ProStepItemRow, ProSyncDiffLine, ProSyncItemRow, Theme,
 };
 use base64::Engine;
@@ -76,8 +77,17 @@ fn push_projects_to_ui(win: &MainWindow, projects: &[Value], filter: &str) {
         }
 
         let deadline = ni.and_then(|n| n.get("deadline").or_else(|| n.get("completed_at"))).and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let days_left = ni.and_then(|n| n.get("days_left")).and_then(|v| v.as_i64()).map(|d| format!("{} ngày", d)).unwrap_or_default();
         let is_done = ni.and_then(|n| n.get("is_done")).and_then(|v| v.as_bool()).unwrap_or(false);
+        let days_left = if is_done {
+            "Hoàn thành".to_string()
+        } else {
+            let rem = format_remaining_countdown(&deadline, chrono::Local::now().timestamp());
+            if rem.is_empty() {
+                ni.and_then(|n| n.get("days_left")).and_then(|v| v.as_i64()).map(|d| format!("Còn {} ngày", d)).unwrap_or_default()
+            } else {
+                rem
+            }
+        };
         let design_url = ni.and_then(|n| n.get("design_url")).and_then(|v| v.as_str()).unwrap_or("").to_string();
 
         let has_shot = p.get("screenshot").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
@@ -148,7 +158,267 @@ fn push_projects_to_ui(win: &MainWindow, projects: &[Value], filter: &str) {
     win.set_pro_projects(ModelRc::new(VecModel::from(rows)));
 }
 
+fn extract_contract_code_for_project(proj_name: &str, proj_val: Option<&Value>) -> String {
+    if let Some(code) = proj_val
+        .and_then(|p| p.get("nasani_info"))
+        .and_then(|n| n.get("contract_code"))
+        .and_then(|v| v.as_str())
+    {
+        let c = code.trim();
+        if !c.is_empty() {
+            return c.to_string();
+        }
+    }
+    if let Ok(re) = regex::Regex::new(r"(?i)_(\d+)w?$") {
+        if let Some(caps) = re.captures(proj_name.trim()) {
+            return caps[1].to_string();
+        }
+    }
+    if let Ok(re) = regex::Regex::new(r"(\d{6,})") {
+        if let Some(caps) = re.captures(proj_name.trim()) {
+            return caps[1].to_string();
+        }
+    }
+    proj_name
+        .rsplit('_')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(proj_name)
+        .to_string()
+}
+
+fn resolve_demo_url_for_report(
+    proj_name: &str,
+    cat: &str,
+    proj_val: Option<&Value>,
+    cfg_val: Option<&Value>,
+    servers: &[Value],
+) -> String {
+    if let Some(u) = proj_val.and_then(|p| p.get("demo_url")).and_then(|v| v.as_str()) {
+        let t = u.trim();
+        if !t.is_empty() {
+            return t.to_string();
+        }
+    }
+    if let Some(cfg) = cfg_val {
+        for cand in [
+            cfg.get("deployed").and_then(|d| d.get("demo")).and_then(|dm| dm.get("url")).and_then(|v| v.as_str()),
+            cfg.get("demo_url").and_then(|v| v.as_str()),
+            cfg.get("deployed").and_then(|d| d.get("demo")).and_then(|dm| dm.get("custom_domain")).and_then(|v| v.as_str()),
+            cfg.get("custom_domain").and_then(|v| v.as_str()),
+        ] {
+            if let Some(u) = cand {
+                let t = u.trim();
+                if !t.is_empty() {
+                    if t.starts_with("http://") || t.starts_with("https://") {
+                        return t.to_string();
+                    }
+                    return format!("https://{}", t);
+                }
+            }
+        }
+        let srv_id = cfg
+            .get("deployed")
+            .and_then(|d| d.get("demo"))
+            .and_then(|dm| dm.get("demo_server_id"))
+            .and_then(|v| v.as_str())
+            .or_else(|| cfg.get("demo_server_id").and_then(|v| v.as_str()))
+            .unwrap_or("");
+        let folder = cfg
+            .get("deployed")
+            .and_then(|d| d.get("demo"))
+            .and_then(|dm| dm.get("demo_path"))
+            .and_then(|v| v.as_str())
+            .or_else(|| cfg.get("matched_folder").and_then(|v| v.as_str()))
+            .unwrap_or("")
+            .trim_matches('/');
+        if !srv_id.is_empty() || !folder.is_empty() {
+            if let Some(s) = servers.iter().find(|s| s.get("id").and_then(|v| v.as_str()) == Some(srv_id)).or_else(|| servers.first()) {
+                let raw_dom = s.get("web_domain").or_else(|| s.get("domain")).and_then(|v| v.as_str()).unwrap_or("").trim().trim_end_matches('/');
+                let clean_dom = raw_dom.trim_start_matches("https://").trim_start_matches("http://");
+                if !clean_dom.is_empty() {
+                    let scheme = if raw_dom.starts_with("http://") { "http" } else { "https" };
+                    let f = if folder.is_empty() {
+                        if cat.is_empty() || cat == "all" { proj_name.to_string() } else { format!("{}/{}", cat.trim_matches('/'), proj_name) }
+                    } else {
+                        folder.to_string()
+                    };
+                    return format!("{}://{}/{}/", scheme, clean_dom, f.trim_matches('/'));
+                }
+            }
+        }
+    }
+    String::new()
+}
+
+fn open_nasani_report_in_browser(contract_code: &str, demo_url: &str) -> String {
+    let admin_url = if demo_url.trim().is_empty() {
+        String::new()
+    } else if demo_url.trim().trim_end_matches('/').ends_with("/admin") {
+        demo_url.trim().to_string()
+    } else {
+        format!("{}/admin", demo_url.trim().trim_end_matches('/'))
+    };
+
+    use rand::Rng;
+    const CHARSET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+    let mut rng = rand::thread_rng();
+    let admin_pass: String = (0..10)
+        .map(|_| CHARSET[rng.gen_range(0..CHARSET.len())] as char)
+        .collect();
+
+    if !demo_url.trim().is_empty() {
+        if let Ok(mut cb) = arboard::Clipboard::new() {
+            let _ = cb.set_text(demo_url.trim().to_string());
+        }
+    }
+
+    let pct_encode = |s: &str| -> String {
+        let mut out = String::with_capacity(s.len() * 2);
+        for b in s.as_bytes() {
+            match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(*b as char),
+                _ => out.push_str(&format!("%{:02X}", b)),
+            }
+        }
+        out
+    };
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let report_url = format!(
+        "https://projects.nasani.vn/ky-thuat/program/list/?auto_report_code={}&auto_admin_url={}&auto_admin_user=admin&auto_admin_pass={}&rbw_t={}",
+        pct_encode(contract_code),
+        pct_encode(&admin_url),
+        pct_encode(&admin_pass),
+        ts
+    );
+    let _ = sites::open_url_in_browser(&report_url);
+    admin_pass
+}
+
+fn parse_deadline_local_ts(raw: &str) -> Option<i64> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    for fmt in [
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+        "%d/%m/%Y %H:%M:%S",
+        "%d/%m/%Y %H:%M",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+    ] {
+        if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(s, fmt) {
+            if let Some(dt) = ndt.and_local_timezone(chrono::Local).earliest() {
+                return Some(dt.timestamp());
+            }
+        }
+    }
+    None
+}
+
+fn format_remaining_countdown(dl_str: &str, now_ts: i64) -> String {
+    let Some(dl_ts) = parse_deadline_local_ts(dl_str) else {
+        return String::new();
+    };
+    let diff = dl_ts - now_ts;
+    if diff <= 0 {
+        return "Quá hạn".to_string();
+    }
+    let days = diff / 86400;
+    let hrs = (diff % 86400) / 3600;
+    let mins = (diff % 3600) / 60;
+    let secs = diff % 60;
+    if days > 0 {
+        format!("Còn {}n {:02}g {:02}p {:02}s", days, hrs, mins, secs)
+    } else if hrs > 0 {
+        format!("Còn {}g {:02}p {:02}s", hrs, mins, secs)
+    } else {
+        format!("Còn {:02}p {:02}s", mins, secs)
+    }
+}
+
 pub fn init_pro_dashboard(weak: &Weak<MainWindow>, state: &SharedState) {
+    // 1-second live deadline countdown + 10-minute auto-report watcher (matches old app's startDeadlineTicker)
+    static AUTO_REPORT_WATCHER_STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !AUTO_REPORT_WATCHER_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        let w_dl = weak.clone();
+        let st_dl = Arc::clone(state);
+        std::thread::spawn(move || {
+            let mut triggered: HashMap<String, std::time::Instant> = HashMap::new();
+            let mut tick_count: u64 = 0;
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                tick_count = tick_count.wrapping_add(1);
+                let now_ts = chrono::Local::now().timestamp();
+
+                // Update live countdown every 1s on visible project cards
+                let _ = w_dl.upgrade_in_event_loop(move |win| {
+                    if !win.get_pro_in_detail() && win.get_active_tab().as_str() == "pro" {
+                        let model = win.get_pro_projects();
+                        let len = model.row_count();
+                        for idx in 0..len {
+                            if let Some(mut row) = model.row_data(idx) {
+                                if !row.is_done && !row.deadline.is_empty() {
+                                    let txt = format_remaining_countdown(row.deadline.as_str(), now_ts);
+                                    if !txt.is_empty() && row.days_left_str.as_str() != txt {
+                                        row.days_left_str = SharedString::from(txt);
+                                        model.set_row_data(idx, row);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+
+                // Check 10-minute auto-report every 5s
+                if tick_count % 5 != 1 {
+                    continue;
+                }
+                let (projects, servers) = {
+                    let g = st_dl.lock().unwrap();
+                    (g.pro_projects.clone(), g.demo_servers.clone())
+                };
+                for p in &projects {
+                    let Some(ni) = p.get("nasani_info") else { continue; };
+                    let is_active = ni.get("is_active").and_then(|v| v.as_bool()).unwrap_or(false);
+                    let is_done = ni.get("is_done").and_then(|v| v.as_bool()).unwrap_or(false);
+                    if !is_active || is_done {
+                        continue;
+                    }
+                    let dl_str = ni.get("deadline").and_then(|v| v.as_str()).unwrap_or("");
+                    let Some(dl_ts) = parse_deadline_local_ts(dl_str) else { continue; };
+                    let diff = dl_ts - now_ts;
+                    if diff > 0 && diff <= 10 * 60 {
+                        let p_name = p.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        let p_cat = p.get("category").and_then(|v| v.as_str()).unwrap_or("");
+                        let code = extract_contract_code_for_project(p_name, Some(p));
+                        if code.is_empty() {
+                            continue;
+                        }
+                        if let Some(last) = triggered.get(&code) {
+                            if last.elapsed() < std::time::Duration::from_secs(15 * 60) {
+                                continue;
+                            }
+                        }
+                        triggered.insert(code.clone(), std::time::Instant::now());
+                        let cfg = rbw_pro_backend::get_project_config_entry(p_name, p_cat);
+                        let demo_url = resolve_demo_url_for_report(p_name, p_cat, Some(p), Some(&cfg), &servers);
+                        let pass = open_nasani_report_in_browser(&code, &demo_url);
+                        show_toast(
+                            &w_dl,
+                            &format!("⏰ Còn {} phút tới deadline \"{}\" — Tự động mở báo cáo #{} (Admin: admin / {})!", (diff + 59) / 60, p_name, code, pass),
+                            "warn",
+                        );
+                    }
+                }
+            }
+        });
+    }
+
     let w_bg = weak.clone();
     let st_bg = Arc::clone(state);
     std::thread::spawn(move || {
@@ -845,36 +1115,71 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
         win.on_pro_create_new_project(move || {
             if let Some(win) = w.upgrade() {
                 let name = win.get_modal_new_proj_name().trim().to_string();
-                let cat = win.get_modal_new_proj_cat().trim().to_string();
+                let mut cat = win.get_modal_new_proj_cat().trim().to_string();
+                if cat.is_empty() || cat == "all" {
+                    let active_cat = win.get_pro_active_category().trim().to_string();
+                    cat = if !active_cat.is_empty() && active_cat != "all" {
+                        active_cat
+                    } else {
+                        chrono::Local::now().format("%Y_%m").to_string()
+                    };
+                }
                 let db = win.get_modal_new_proj_db().trim().to_string();
                 let open_vs = win.get_modal_new_proj_vscode();
                 if name.is_empty() {
                     show_toast(&w, "Nhập tên dự án mới!", "warn");
                     return;
                 }
+                {
+                    let mut g = st.lock().unwrap();
+                    g.pro_active_project = name.clone();
+                    g.pro_active_category = cat.clone();
+                }
                 win.set_active_modal(SharedString::from(""));
-                let w_bg = w.clone();
-                let st_bg = Arc::clone(&st);
-                show_toast(&w_bg, &format!("Đang khởi tạo {}...", name), "info");
-                std::thread::spawn(move || {
-                    let res = call_api(
-                        "setupLocalSource",
-                        HashMap::from([
-                            ("name".to_string(), name.clone()),
-                            ("category".to_string(), cat.clone()),
-                            ("db_name".to_string(), if db.is_empty() { name.clone() } else { db }),
-                        ]),
-                        Some(json!({ "forceOverwriteDb": false })),
-                    );
-                    if open_vs {
-                        if let Some(p) = rbw_pro_backend::find_project(&name, if cat.is_empty() { None } else { Some(&cat) }) {
-                            let _ = sites::open_in_vscode(&p.path);
+
+                let mut extra = Map::new();
+                extra.insert("projectName".to_string(), json!(name.clone()));
+                extra.insert("category".to_string(), json!(cat.clone()));
+                if !db.is_empty() {
+                    extra.insert("db_name".to_string(), json!(db));
+                }
+
+                let w_vs = w.clone();
+                let st_vs = Arc::clone(&st);
+                let name_vs = name.clone();
+                let cat_vs = cat.clone();
+
+                run_step_job_flow(
+                    w.clone(),
+                    Arc::clone(&st),
+                    name.clone(),
+                    cat.clone(),
+                    "deployNewProject".to_string(),
+                    format!("Triển khai dự án mới — {}", name),
+                    format!("Đang khởi tạo dự án {} trong {}...", name, cat),
+                    vec![
+                        (1, "1. Kiểm tra & sao chép mã nguồn mẫu".to_string(), "Copy source & khởi tạo thư mục dự án".to_string()),
+                        (2, "2. Tạo Database & nạp dữ liệu mẫu".to_string(), "Khởi tạo MySQL DB và import SQL".to_string()),
+                        (3, "3. Cấu hình .env & thông số Local".to_string(), "Cập nhật DB_DATABASE, APP_URL & cấu hình".to_string()),
+                        (4, "4. Hoàn tất triển khai".to_string(), "Làm mới danh sách dự án".to_string()),
+                    ],
+                    extra,
+                );
+
+                if open_vs {
+                    std::thread::spawn(move || {
+                        for _ in 0..60 {
+                            std::thread::sleep(std::time::Duration::from_millis(500));
+                            if let Some(p) = rbw_pro_backend::find_project(&name_vs, Some(&cat_vs)) {
+                                if std::path::Path::new(&p.path).exists() {
+                                    let _ = sites::open_in_vscode(&p.path);
+                                    break;
+                                }
+                            }
                         }
-                    }
-                    let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Hoàn tất khởi tạo dự án");
-                    show_toast(&w_bg, msg, if res.get("status").and_then(|v| v.as_str()) == Some("success") { "success" } else { "error" });
-                    init_pro_dashboard(&w_bg, &st_bg);
-                });
+                        let _ = (w_vs, st_vs);
+                    });
+                }
             }
         });
     }
@@ -883,11 +1188,81 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
         win.on_pro_batch_screenshots(move || {
             let cat = w.upgrade().map(|win| win.get_pro_active_category().to_string()).unwrap_or_else(|| "all".to_string());
             let w_bg = w.clone();
-            show_toast(&w_bg, "Đang chụp ảnh hàng loạt...", "info");
+            let cat_bg = cat.clone();
+            if let Some(win) = w.upgrade() {
+                win.set_modal_step_title(SharedString::from("Tiến trình chụp ảnh hàng loạt"));
+                win.set_modal_step_status_text(SharedString::from("Đang nạp danh sách dự án..."));
+                win.set_modal_step_progress(0.0);
+                win.set_modal_step_log_text(SharedString::from(""));
+                win.set_modal_step_items(ModelRc::new(VecModel::from(Vec::<ProStepItemRow>::new())));
+                win.set_active_modal(SharedString::from("pro-step-modal"));
+            }
             std::thread::spawn(move || {
-                let res = call_api("batchCaptureScreenshots", HashMap::from([("category".to_string(), cat)]), None);
-                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Hoàn tất chụp ảnh");
-                show_toast(&w_bg, msg, "success");
+                let projs = rbw_pro_backend::scan_projects(&cat_bg);
+                let total = projs.len();
+                if total == 0 {
+                    let _ = w_bg.upgrade_in_event_loop(|win| {
+                        win.set_modal_step_status_text(SharedString::from("Không có dự án nào trong danh mục này."));
+                        win.set_modal_step_progress(1.0);
+                    });
+                    return;
+                }
+                let mut rows: Vec<ProStepItemRow> = projs
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, p)| ProStepItemRow {
+                        step_num: (idx + 1) as i32,
+                        step_title: SharedString::from(p.name.clone()),
+                        step_sub: SharedString::from("Đang chờ..."),
+                        step_state: SharedString::from("pending"),
+                    })
+                    .collect();
+                let mut log_lines: Vec<String> = Vec::new();
+                let mut ok_count = 0usize;
+
+                for (idx, p) in projs.iter().enumerate() {
+                    rows[idx].step_state = SharedString::from("running");
+                    rows[idx].step_sub = SharedString::from("Đang chụp ảnh...");
+                    let rows_snap = rows.clone();
+                    let status_msg = format!("Đang chụp {}/{}: {}...", idx + 1, total, p.name);
+                    let prog = idx as f32 / total as f32;
+                    let _ = w_bg.upgrade_in_event_loop(move |win| {
+                        win.set_modal_step_items(ModelRc::new(VecModel::from(rows_snap)));
+                        win.set_modal_step_status_text(SharedString::from(status_msg));
+                        win.set_modal_step_progress(prog);
+                    });
+
+                    let res = rbw_pro_backend::handle_capture_screenshot(&p.name, &cat_bg);
+                    let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
+                    let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or(if ok { "Thành công" } else { "Lỗi chụp ảnh" }).to_string();
+                    if ok {
+                        ok_count += 1;
+                        rows[idx].step_state = SharedString::from("done");
+                        rows[idx].step_sub = SharedString::from("Chụp thành công");
+                        log_lines.push(format!("[OK] {} — {}", p.name, msg));
+                    } else {
+                        rows[idx].step_state = SharedString::from("error");
+                        rows[idx].step_sub = SharedString::from(msg.clone());
+                        log_lines.push(format!("[ERR] {} — {}", p.name, msg));
+                    }
+                    let rows_after = rows.clone();
+                    let log_str = log_lines.join("\n");
+                    let prog_after = (idx + 1) as f32 / total as f32;
+                    let _ = w_bg.upgrade_in_event_loop(move |win| {
+                        win.set_modal_step_items(ModelRc::new(VecModel::from(rows_after)));
+                        win.set_modal_step_log_text(SharedString::from(log_str));
+                        win.set_modal_step_progress(prog_after);
+                    });
+                }
+
+                let final_msg = format!("Hoàn tất: đã chụp thành công {}/{} dự án!", ok_count, total);
+                show_toast(&w_bg, &final_msg, if ok_count > 0 { "success" } else { "warn" });
+                let cat_refresh = cat_bg.clone();
+                let _ = w_bg.upgrade_in_event_loop(move |win| {
+                    win.set_modal_step_status_text(SharedString::from(final_msg));
+                    win.set_modal_step_progress(1.0);
+                    win.invoke_pro_select_category(SharedString::from(cat_refresh));
+                });
             });
         });
     }
@@ -938,9 +1313,122 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
             let n = name.to_string();
             let c = cat.to_string();
             let w_bg = w.clone();
+            if let Some(win) = w.upgrade() {
+                win.set_modal_step_title(SharedString::from(format!("Chụp ảnh xem trước — {}", n)));
+                win.set_modal_step_status_text(SharedString::from("Đang kiểm tra kết nối Website..."));
+                win.set_modal_step_progress(0.2);
+                win.set_modal_step_log_text(SharedString::from(format!("Bắt đầu chụp ảnh cho dự án {}...", n)));
+                let init_steps = vec![
+                    ProStepItemRow {
+                        step_num: 1,
+                        step_title: SharedString::from("1. Kiểm tra kết nối Website & HTTP Status"),
+                        step_sub: SharedString::from("Đang kiểm tra..."),
+                        step_state: SharedString::from("running"),
+                    },
+                    ProStepItemRow {
+                        step_num: 2,
+                        step_title: SharedString::from("2. Khởi động Headless Browser & chụp ảnh"),
+                        step_sub: SharedString::from("Đang chờ..."),
+                        step_state: SharedString::from("pending"),
+                    },
+                    ProStepItemRow {
+                        step_num: 3,
+                        step_title: SharedString::from("3. Lưu ảnh WebP & cập nhật giao diện"),
+                        step_sub: SharedString::from("Đang chờ..."),
+                        step_state: SharedString::from("pending"),
+                    },
+                ];
+                win.set_modal_step_items(ModelRc::new(VecModel::from(init_steps)));
+                win.set_active_modal(SharedString::from("pro-step-modal"));
+            }
             std::thread::spawn(move || {
-                let res = call_api("captureScreenshot", HashMap::from([("name".to_string(), n), ("category".to_string(), c)]), None);
-                show_toast(&w_bg, res.get("message").and_then(|v| v.as_str()).unwrap_or("Đã chụp screenshot"), "info");
+                let mid_steps = vec![
+                    ProStepItemRow {
+                        step_num: 1,
+                        step_title: SharedString::from("1. Kiểm tra kết nối Website & HTTP Status"),
+                        step_sub: SharedString::from("Đang xử lý..."),
+                        step_state: SharedString::from("done"),
+                    },
+                    ProStepItemRow {
+                        step_num: 2,
+                        step_title: SharedString::from("2. Khởi động Headless Browser & chụp ảnh"),
+                        step_sub: SharedString::from("Đang render trang web..."),
+                        step_state: SharedString::from("running"),
+                    },
+                    ProStepItemRow {
+                        step_num: 3,
+                        step_title: SharedString::from("3. Lưu ảnh WebP & cập nhật giao diện"),
+                        step_sub: SharedString::from("Đang chờ..."),
+                        step_state: SharedString::from("pending"),
+                    },
+                ];
+                let _ = w_bg.upgrade_in_event_loop(move |win| {
+                    win.set_modal_step_items(ModelRc::new(VecModel::from(mid_steps)));
+                    win.set_modal_step_status_text(SharedString::from("Đang mở Headless Browser chụp ảnh..."));
+                    win.set_modal_step_progress(0.55);
+                });
+
+                let res = rbw_pro_backend::handle_capture_screenshot(&n, &c);
+                let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
+                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Đã chụp screenshot").to_string();
+                let target_url = res.get("targetUrl").and_then(|v| v.as_str()).unwrap_or("").to_string();
+
+                let final_steps = if ok {
+                    vec![
+                        ProStepItemRow {
+                            step_num: 1,
+                            step_title: SharedString::from("1. Kiểm tra kết nối Website & HTTP Status"),
+                            step_sub: SharedString::from(target_url.clone()),
+                            step_state: SharedString::from("done"),
+                        },
+                        ProStepItemRow {
+                            step_num: 2,
+                            step_title: SharedString::from("2. Khởi động Headless Browser & chụp ảnh"),
+                            step_sub: SharedString::from("Đã chụp màn hình 1280×800"),
+                            step_state: SharedString::from("done"),
+                        },
+                        ProStepItemRow {
+                            step_num: 3,
+                            step_title: SharedString::from("3. Lưu ảnh WebP & cập nhật giao diện"),
+                            step_sub: SharedString::from("Hoàn tất"),
+                            step_state: SharedString::from("done"),
+                        },
+                    ]
+                } else {
+                    vec![
+                        ProStepItemRow {
+                            step_num: 1,
+                            step_title: SharedString::from("1. Kiểm tra kết nối Website & HTTP Status"),
+                            step_sub: SharedString::from(target_url.clone()),
+                            step_state: SharedString::from("error"),
+                        },
+                        ProStepItemRow {
+                            step_num: 2,
+                            step_title: SharedString::from("2. Khởi động Headless Browser & chụp ảnh"),
+                            step_sub: SharedString::from(msg.clone()),
+                            step_state: SharedString::from("error"),
+                        },
+                        ProStepItemRow {
+                            step_num: 3,
+                            step_title: SharedString::from("3. Lưu ảnh WebP & cập nhật giao diện"),
+                            step_sub: SharedString::from("Đã hủy"),
+                            step_state: SharedString::from("error"),
+                        },
+                    ]
+                };
+
+                show_toast(&w_bg, &msg, if ok { "success" } else { "error" });
+                let log_line = if target_url.is_empty() { msg.clone() } else { format!("URL: {}\n{}", target_url, msg) };
+                let _ = w_bg.upgrade_in_event_loop(move |win| {
+                    win.set_modal_step_items(ModelRc::new(VecModel::from(final_steps)));
+                    win.set_modal_step_status_text(SharedString::from(msg));
+                    win.set_modal_step_log_text(SharedString::from(log_line));
+                    win.set_modal_step_progress(1.0);
+                    if ok {
+                        let active_cat = win.get_pro_active_category().to_string();
+                        win.invoke_pro_select_category(SharedString::from(if active_cat.is_empty() { c } else { active_cat }));
+                    }
+                });
             });
         });
     }
@@ -1009,12 +1497,70 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                     .unwrap_or_default();
                 let cur_php = php_res.get("data").and_then(|d| d.get("current")).and_then(|v| v.as_str()).unwrap_or("").to_string();
 
-                let demo_url = matched_proj.as_ref().and_then(|p| p.get("demo_url")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let servers_snapshot = { st_bg.lock().unwrap().demo_servers.clone() };
+                let mut demo_url = matched_proj
+                    .as_ref()
+                    .and_then(|p| p.get("demo_url"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if demo_url.is_empty() {
+                    demo_url = cfg
+                        .get("deployed")
+                        .and_then(|d| d.get("demo"))
+                        .and_then(|dm| dm.get("url"))
+                        .and_then(|v| v.as_str())
+                        .or_else(|| cfg.get("demo_url").and_then(|v| v.as_str()))
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                }
                 let has_prod = cfg.get("deployed").and_then(|d| d.get("production")).and_then(|pr| pr.as_object()).map(|m| !m.is_empty()).unwrap_or(false)
                     || cfg.get("has_prod").and_then(|v| v.as_bool()).unwrap_or(false);
                 let has_demo = !demo_url.is_empty()
                     || cfg.get("deployed").and_then(|d| d.get("demo")).and_then(|dm| dm.as_object()).map(|m| !m.is_empty()).unwrap_or(false)
                     || cfg.get("has_demo").and_then(|v| v.as_bool()).unwrap_or(false);
+                if has_demo && demo_url.is_empty() {
+                    let srv_id = cfg
+                        .get("deployed")
+                        .and_then(|d| d.get("demo"))
+                        .and_then(|dm| dm.get("demo_server_id"))
+                        .and_then(|v| v.as_str())
+                        .or_else(|| cfg.get("demo_server_id").and_then(|v| v.as_str()))
+                        .unwrap_or("");
+                    let folder = cfg
+                        .get("deployed")
+                        .and_then(|d| d.get("demo"))
+                        .and_then(|dm| dm.get("demo_path"))
+                        .and_then(|v| v.as_str())
+                        .or_else(|| cfg.get("matched_folder").and_then(|v| v.as_str()))
+                        .unwrap_or("")
+                        .trim_matches('/');
+                    let srv_opt = servers_snapshot
+                        .iter()
+                        .find(|s| s.get("id").and_then(|v| v.as_str()) == Some(srv_id))
+                        .or_else(|| servers_snapshot.first());
+                    if let Some(s) = srv_opt {
+                        let raw_dom = s
+                            .get("web_domain")
+                            .or_else(|| s.get("domain"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .trim_end_matches('/');
+                        let clean_dom = raw_dom.trim_start_matches("https://").trim_start_matches("http://");
+                        if !clean_dom.is_empty() {
+                            let scheme = if raw_dom.starts_with("http://") { "http" } else { "https" };
+                            let f = if folder.is_empty() {
+                                if c.is_empty() || c == "all" { n.clone() } else { format!("{}/{}", c.trim_matches('/'), n) }
+                            } else {
+                                folder.to_string()
+                            };
+                            demo_url = format!("{}://{}/{}/", scheme, clean_dom, f.trim_matches('/'));
+                        }
+                    }
+                }
                 let lock_demo = cfg.get("lock_demo").and_then(|v| v.as_bool()).unwrap_or(false);
                 let sz = matched_proj.as_ref().and_then(|p| p.get("size_formatted")).and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let ni = matched_proj.as_ref().and_then(|p| p.get("nasani_info")).cloned();
@@ -1104,7 +1650,7 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
             if let Some(win) = w.upgrade() {
                 win.set_pro_active_sub_tab(SharedString::from(t.clone()));
                 match t.as_str() {
-                    "schema" => win.invoke_pro_schema_select_module(win.get_pro_schema_module()),
+                    "schema" => win.invoke_pro_schema_init(),
                     "fonts" => win.invoke_pro_font_search(win.get_pro_font_search_query()),
                     "webp" => win.invoke_pro_webp_scan(),
                     "trim" => win.invoke_pro_trim_scan(),
@@ -1184,16 +1730,32 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
     }
     {
         let w = weak.clone();
+        let st = Arc::clone(&state);
         win.on_pro_trigger_report(move || {
             if let Some(win) = w.upgrade() {
-                let url = win.get_pro_detail_demo_url().to_string();
-                if !url.is_empty() {
-                    if let Ok(mut cb) = arboard::Clipboard::new() {
-                        let _ = cb.set_text(url);
-                    }
-                }
-                let _ = sites::open_url_in_browser("https://projects.nasani.vn/ky-thuat/program/list/");
-                show_toast(&w, "Đã copy link Demo & mở trang báo cáo Nasani!", "success");
+                let ui_demo_url = win.get_pro_detail_demo_url().trim().to_string();
+                let ui_contract_code = win.get_pro_detail_contract_code().trim().to_string();
+                let (proj_name, cat, cfg, servers, proj_val) = {
+                    let g = st.lock().unwrap();
+                    let pv = g.pro_projects.iter().find(|p| p.get("name").and_then(|v| v.as_str()) == Some(&g.pro_active_project)).cloned();
+                    (g.pro_active_project.clone(), g.pro_active_category.clone(), g.pro_active_config.clone(), g.demo_servers.clone(), pv)
+                };
+                let contract_code = if !ui_contract_code.is_empty() {
+                    ui_contract_code
+                } else {
+                    extract_contract_code_for_project(&proj_name, proj_val.as_ref())
+                };
+                let demo_url = if !ui_demo_url.is_empty() {
+                    ui_demo_url
+                } else {
+                    resolve_demo_url_for_report(&proj_name, &cat, proj_val.as_ref(), Some(&cfg), &servers)
+                };
+                let admin_pass = open_nasani_report_in_browser(&contract_code, &demo_url);
+                show_toast(
+                    &w,
+                    &format!("Đã mở báo cáo #{} (Admin: admin / {})!", contract_code, admin_pass),
+                    "success",
+                );
             }
         });
     }
@@ -2078,17 +2640,40 @@ fn run_deploy_demo_flow(
                     .map(|s| s.to_string())
                     .unwrap_or_else(|| if cat.is_empty() || cat == "all" { proj.clone() } else { format!("{}/{}", cat, proj) });
                 win.set_modal_set_demo_subfolder(SharedString::from(folder.clone()));
-                let saved_url = cfg.get("demo_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let saved_url = cfg
+                    .get("demo_url")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| cfg.get("deployed").and_then(|d| d.get("demo")).and_then(|dm| dm.get("url")).and_then(|v| v.as_str()))
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
                 let url = if !saved_url.is_empty() {
                     saved_url
                 } else if let Some(s) = matched_srv {
-                    let dom = s.get("domain").and_then(|v| v.as_str()).unwrap_or("").trim_end_matches('/');
-                    if dom.is_empty() { String::new() } else { format!("https://{}/{}", dom, folder.trim_start_matches('/')) }
+                    let raw_dom = s
+                        .get("web_domain")
+                        .or_else(|| s.get("domain"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .trim_end_matches('/');
+                    let clean_dom = raw_dom.trim_start_matches("https://").trim_start_matches("http://");
+                    if clean_dom.is_empty() {
+                        String::new()
+                    } else {
+                        let scheme = if raw_dom.starts_with("http://") { "http" } else { "https" };
+                        format!("{}://{}/{}", scheme, clean_dom, folder.trim_start_matches('/'))
+                    }
                 } else {
                     String::new()
                 };
                 win.set_modal_set_demo_url(SharedString::from(url));
-                win.set_modal_set_demo_domain(SharedString::from(cfg.get("domain").and_then(|v| v.as_str()).unwrap_or("")));
+                win.set_modal_set_demo_domain(SharedString::from(
+                    cfg.get("custom_domain")
+                        .or_else(|| cfg.get("domain"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                ));
                 win.set_modal_set_demo_db(SharedString::from(cfg.get("demo_db_name").and_then(|v| v.as_str()).unwrap_or("")));
                 win.set_modal_set_demo_db_user(SharedString::from(cfg.get("demo_db_user").and_then(|v| v.as_str()).unwrap_or("")));
                 win.set_modal_set_demo_db_pass(SharedString::from(cfg.get("demo_db_pass").and_then(|v| v.as_str()).unwrap_or("")));
@@ -2104,10 +2689,22 @@ fn run_deploy_demo_flow(
             if let Some(win) = w.upgrade() {
                 let servers = st.lock().unwrap().demo_servers.clone();
                 let folder = win.get_modal_set_demo_subfolder().to_string();
-                if let Some(s) = servers.iter().find(|s| s.get("name").and_then(|v| v.as_str()) == Some(chosen.as_str()) || s.get("domain").and_then(|v| v.as_str()) == Some(chosen.as_str())) {
-                    let dom = s.get("domain").and_then(|v| v.as_str()).unwrap_or("").trim_end_matches('/');
-                    if !dom.is_empty() {
-                        win.set_modal_set_demo_url(SharedString::from(format!("https://{}/{}", dom, folder.trim_start_matches('/'))));
+                if let Some(s) = servers.iter().find(|s| {
+                    s.get("name").and_then(|v| v.as_str()) == Some(chosen.as_str())
+                        || s.get("web_domain").and_then(|v| v.as_str()) == Some(chosen.as_str())
+                        || s.get("domain").and_then(|v| v.as_str()) == Some(chosen.as_str())
+                }) {
+                    let raw_dom = s
+                        .get("web_domain")
+                        .or_else(|| s.get("domain"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .trim_end_matches('/');
+                    let clean_dom = raw_dom.trim_start_matches("https://").trim_start_matches("http://");
+                    if !clean_dom.is_empty() {
+                        let scheme = if raw_dom.starts_with("http://") { "http" } else { "https" };
+                        win.set_modal_set_demo_url(SharedString::from(format!("{}://{}/{}", scheme, clean_dom, folder.trim_start_matches('/'))));
                     }
                 }
             }
@@ -2202,8 +2799,9 @@ fn run_deploy_demo_flow(
         win.on_pro_step_done(move || {
             let (proj, cat) = { let g = st.lock().unwrap(); (g.pro_active_project.clone(), g.pro_active_category.clone()) };
             if let Some(win) = w.upgrade() {
+                let title_lower = win.get_modal_step_title().to_string().to_lowercase();
                 win.set_active_modal(SharedString::from(""));
-                if !proj.is_empty() {
+                if !title_lower.contains("chụp ảnh") && !proj.is_empty() {
                     win.invoke_pro_open_detail(SharedString::from(proj), SharedString::from(cat));
                 }
             }
@@ -2272,112 +2870,715 @@ fn run_deploy_demo_flow(
         });
     }
 
-    // Sub-tab 2: Schema Builder
+    // Sub-tab 2: Visual Schema Builder (100% parity with old Tauri app)
+    fn push_schema_to_ui(win: &MainWindow, state: &SharedState, rebuild_rows: bool, update_row_results: bool) {
+        let (
+            live_json,
+            type_tabs,
+            active_mod,
+            skel_lbl,
+            skel_confirm,
+            global_lang,
+            file_labels,
+            cur_file_lbl,
+            create_labels,
+            create_keys,
+            apply_choices,
+            form_rows_opt,
+        ) = {
+            let guard = state.lock().unwrap();
+            let sb = &guard.pro_schema_state;
+            let (cl, ck) = sb.preset_choices_for_create();
+            let rows = if rebuild_rows || update_row_results {
+                Some(sb.build_form_rows())
+            } else {
+                None
+            };
+            (
+                sb.live_preview_json(),
+                sb.type_tab_rows(),
+                sb.active_module.clone(),
+                sb.skeleton_button_label(),
+                sb.skeleton_confirm_message(),
+                sb.admin_lang,
+                sb.file_labels(),
+                sb.current_file_label(),
+                cl,
+                ck,
+                sb.preset_choices_for_apply(),
+                rows,
+            )
+        };
+
+        win.set_pro_schema_editor_json(SharedString::from(live_json));
+        win.set_pro_schema_type_tabs(ModelRc::new(VecModel::from(type_tabs)));
+        win.set_pro_schema_active_module(SharedString::from(active_mod));
+        win.set_pro_schema_skeleton_label(SharedString::from(skel_lbl));
+        win.set_pro_schema_skeleton_confirm_msg(SharedString::from(skel_confirm));
+        win.set_pro_schema_global_lang(global_lang);
+        win.set_pro_schema_file_labels(vec_str_model(file_labels));
+        win.set_pro_schema_current_file_label(SharedString::from(cur_file_lbl));
+        win.set_pro_schema_create_preset_labels(vec_str_model(create_labels));
+        win.set_pro_schema_create_preset_keys(vec_str_model(create_keys));
+        win.set_pro_schema_apply_preset_choices(ModelRc::new(VecModel::from(apply_choices)));
+
+        if let Some(new_rows) = form_rows_opt {
+            if !rebuild_rows && update_row_results {
+                let existing = win.get_pro_schema_form_rows();
+                if let Some(vm) = existing.as_any().downcast_ref::<VecModel<ProSchemaFieldRow>>() {
+                    if vm.row_count() == new_rows.len() {
+                        for (i, nr) in new_rows.into_iter().enumerate() {
+                            if nr.row_kind.as_str() == "image-editor" {
+                                if let Some(mut old_r) = vm.row_data(i) {
+                                    if old_r.path == nr.path {
+                                        old_r.img_w = nr.img_w;
+                                        old_r.img_h = nr.img_h;
+                                        old_r.img_thumb = nr.img_thumb;
+                                        vm.set_row_data(i, old_r);
+                                    }
+                                }
+                            }
+                        }
+                        return;
+                    }
+                }
+            } else {
+                win.set_pro_schema_form_rows(ModelRc::new(VecModel::from(new_rows)));
+            }
+        }
+    }
+
+    fn load_schema_file_bg(weak: Weak<MainWindow>, state: SharedState, proj: String, cat: String, file: String) {
+        std::thread::spawn(move || {
+            let res = call_api(
+                "loadModuleSchema",
+                HashMap::from([
+                    ("name".to_string(), proj),
+                    ("category".to_string(), cat),
+                    ("file".to_string(), file.clone()),
+                ]),
+                None,
+            );
+            let data = res.get("data").cloned().unwrap_or_else(|| json!({}));
+            {
+                let mut guard = state.lock().unwrap();
+                guard.pro_schema_raw = data.clone();
+                guard.pro_schema_state.current_file = file.clone();
+                guard.pro_schema_state.set_loaded_data(data);
+            }
+            let st_ui = Arc::clone(&state);
+            let _ = weak.upgrade_in_event_loop(move |win| {
+                push_schema_to_ui(&win, &st_ui, true, false);
+                win.set_pro_schema_status_text(SharedString::from(format!("Đã tải {}", file)));
+            });
+        });
+    }
+
     {
         let w = weak.clone();
         let st = Arc::clone(&state);
-        win.on_pro_schema_select_module(move |module| {
-            let m = module.to_string();
-            let file = if m.ends_with(".php") { m.clone() } else { format!("{}.php", m) };
-            let (proj, cat) = { let g = st.lock().unwrap(); (g.pro_active_project.clone(), g.pro_active_category.clone()) };
+        win.on_pro_schema_init(move || {
+            let (proj, cat) = {
+                let g = st.lock().unwrap();
+                (g.pro_active_project.clone(), g.pro_active_category.clone())
+            };
             let w_bg = w.clone();
             let st_bg = Arc::clone(&st);
             std::thread::spawn(move || {
-                let res = call_api("loadModuleSchema", HashMap::from([("name".to_string(), proj), ("category".to_string(), cat), ("file".to_string(), file)]), None);
-                let presets = call_api("getSchemaPresets", HashMap::new(), None);
-                let preset_names: Vec<String> = presets
+                let list_res = call_api(
+                    "getProjectSchemaList",
+                    HashMap::from([
+                        ("name".to_string(), proj.clone()),
+                        ("category".to_string(), cat.clone()),
+                    ]),
+                    None,
+                );
+                let presets_res = call_api("getSchemaPresets", HashMap::new(), None);
+                let api_files: Vec<String> = list_res
                     .get("data")
-                    .and_then(|v| v.as_object())
-                    .map(|m| m.keys().cloned().collect())
-                    .unwrap_or_default();
-
-                let data = res.get("data").cloned().unwrap_or_else(|| json!({}));
-                st_bg.lock().unwrap().pro_schema_raw = data.clone();
-                let pretty = serde_json::to_string_pretty(&data).unwrap_or_else(|_| "{}".to_string());
-                let items: Vec<ProSchemaItemRow> = data
-                    .as_object()
-                    .map(|obj| {
-                        obj.iter()
-                            .map(|(k, v)| ProSchemaItemRow {
-                                sub_key: SharedString::from(k),
-                                sub_title: SharedString::from(v.get("title_main").or_else(|| v.get("title")).and_then(|x| x.as_str()).unwrap_or(k)),
-                                table_name: SharedString::from(""),
-                                kind_str: SharedString::from(if v.get("kind").and_then(|x| x.as_str()) == Some("static") { "static" } else { "list" }),
-                                ratio_str: SharedString::from(format!("{}×{}", v.get("width").and_then(|x| x.as_u64()).unwrap_or(0), v.get("height").and_then(|x| x.as_u64()).unwrap_or(0))),
-                            })
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| s.to_string()))
                             .collect()
                     })
                     .unwrap_or_default();
 
-                let _ = w_bg.upgrade_in_event_loop(move |win| {
-                    win.set_pro_schema_module(SharedString::from(m));
-                    win.set_pro_schema_items(ModelRc::new(VecModel::from(items)));
-                    win.set_pro_schema_editor_json(SharedString::from(pretty));
-                    win.set_pro_schema_preset_names(vec_str_model(preset_names));
-                });
+                let cur_file = {
+                    let mut g = st_bg.lock().unwrap();
+                    if let Some(pdata) = presets_res.get("data") {
+                        g.pro_schema_state.merge_server_presets(pdata);
+                    }
+                    g.pro_schema_state.set_files_from_api(api_files);
+                    g.pro_schema_state.current_file.clone()
+                };
+
+                load_schema_file_bg(w_bg, st_bg, proj, cat, cur_file);
             });
         });
     }
     {
         let w = weak.clone();
-        win.on_pro_schema_add_subtype(move |new_key| {
-            let nk = new_key.trim().to_string();
-            if nk.is_empty() { return; }
-            if let Some(win) = w.upgrade() {
-                let raw = win.get_pro_schema_editor_json().to_string();
-                let mut map = serde_json::from_str::<Map<String, Value>>(&raw).unwrap_or_default();
-                map.insert(nk.clone(), json!({ "title_main": nk, "title": true, "images": true, "width": 800, "height": 600 }));
-                win.set_pro_schema_editor_json(SharedString::from(serde_json::to_string_pretty(&map).unwrap_or(raw)));
-            }
+        let st = Arc::clone(&state);
+        win.on_pro_schema_select_file(move |label| {
+            let (proj, cat, file) = {
+                let g = st.lock().unwrap();
+                let f = g.pro_schema_state.file_from_label(label.as_str());
+                (g.pro_active_project.clone(), g.pro_active_category.clone(), f)
+            };
+            load_schema_file_bg(w.clone(), Arc::clone(&st), proj, cat, file);
         });
     }
     {
         let w = weak.clone();
-        win.on_pro_schema_apply_preset(move |pname| {
-            let p = pname.to_string();
-            if p.is_empty() { return; }
-            let presets = call_api("getSchemaPresets", HashMap::new(), None);
-            if let Some(val) = presets.get("data").and_then(|d| d.get(&p)) {
-                if let Some(win) = w.upgrade() {
-                    let pretty = serde_json::to_string_pretty(val).unwrap_or_default();
-                    win.set_pro_schema_editor_json(SharedString::from(pretty));
-                    show_toast(&w, &format!("Đã nạp Preset '{}'", p), "success");
-                }
+        let st = Arc::clone(&state);
+        win.on_pro_schema_toggle_global_lang(move |active| {
+            {
+                st.lock().unwrap().pro_schema_state.toggle_global_lang(active);
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, true, false);
             }
         });
     }
     {
         let w = weak.clone();
         let st = Arc::clone(&state);
+        win.on_pro_schema_select_type(move |mod_key| {
+            {
+                st.lock().unwrap().pro_schema_state.active_module = mod_key.to_string();
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, true, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_create_type(move |preset_key, raw_key, raw_title| {
+            let res = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .create_type(preset_key.as_str(), raw_key.as_str(), raw_title.as_str())
+            };
+            match res {
+                Ok(new_k) => {
+                    if let Some(win) = w.upgrade() {
+                        win.set_pro_schema_create_type_key(SharedString::default());
+                        win.set_pro_schema_create_type_title(SharedString::default());
+                        win.set_pro_schema_create_preset_index(0);
+                        win.set_pro_schema_create_preset_label(SharedString::from("-- Trống (Mặc định) --"));
+                        push_schema_to_ui(&win, &st, true, false);
+                        show_toast(&w, &format!("Đã thêm Type '{}'", new_k), "success");
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "warn"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_delete_type(move |mod_key| {
+            {
+                st.lock().unwrap().pro_schema_state.delete_type(mod_key.as_str());
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, true, false);
+                show_toast(&w, &format!("Đã xóa Type '{}'", mod_key), "info");
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_apply_preset_to_type(move |mod_key, preset_val| {
+            let res = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .apply_preset_to_type(mod_key.as_str(), preset_val.as_str())
+            };
+            match res {
+                Ok(pname) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                        show_toast(&w, &format!("Đã áp dụng cấu hình mẫu '{}'!", pname), "success");
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "error"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_init_skeleton(move || {
+            let res = { st.lock().unwrap().pro_schema_state.init_skeleton() };
+            match res {
+                Ok(msg) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                        show_toast(&w, &msg, "success");
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "warn"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_update_bool(move |path, val| {
+            let rebuild = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .update_bool(path.as_str(), val)
+            };
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, rebuild, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_update_text(move |path, val| {
+            let rebuild = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .update_text(path.as_str(), val.as_str())
+            };
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, rebuild, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_delete_option(move |path| {
+            {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .delete_option(path.as_str());
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, true, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_add_custom_option(move |mod_key, opt_key| {
+            let res = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .add_custom_option(mod_key.as_str(), opt_key.as_str())
+            };
+            match res {
+                Ok(open_album) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                        if open_album {
+                            win.set_pro_schema_modal_target(SharedString::from(format!(
+                                "{}.{}",
+                                mod_key,
+                                opt_key.trim()
+                            )));
+                            win.set_pro_schema_modal_input_1(SharedString::default());
+                            win.set_pro_schema_modal_input_2(SharedString::default());
+                            win.set_pro_schema_modal(SharedString::from("add-album"));
+                        }
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "warn"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_add_website_amp(move |path| {
+            {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .add_website_amp(path.as_str());
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, true, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_add_website_route(move |path| {
+            {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .add_website_route(path.as_str());
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, true, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_update_status_entry(move |path, old_k, new_k, new_v| {
+            let key_changed = old_k.trim() != new_k.trim() && !new_k.trim().is_empty();
+            {
+                st.lock().unwrap().pro_schema_state.update_status_entry(
+                    path.as_str(),
+                    old_k.as_str(),
+                    new_k.as_str(),
+                    new_v.as_str(),
+                );
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, key_changed, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_add_status_entry(move |path, k, v| {
+            let res = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .add_status_entry(path.as_str(), k.as_str(), v.as_str())
+            };
+            match res {
+                Ok(()) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "warn"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_update_image_dims(move |path, w_s, rw_s, rh_s, sc_s| {
+            {
+                st.lock().unwrap().pro_schema_state.update_image_dims(
+                    path.as_str(),
+                    w_s.as_str(),
+                    rw_s.as_str(),
+                    rh_s.as_str(),
+                    sc_s.as_str(),
+                );
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, false, true);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_override_thumb(move |path, thumb| {
+            {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .override_image_thumb(path.as_str(), thumb.as_str());
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, true, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_auto_size_image(move |path| {
+            let p_str = path.to_string();
+            let (proj, cat) = {
+                let g = st.lock().unwrap();
+                (g.pro_active_project.clone(), g.pro_active_category.clone())
+            };
+            let w_bg = w.clone();
+            let st_bg = Arc::clone(&st);
+            std::thread::spawn(move || {
+                let type_key = schema_builder::SchemaBuilderState::compute_auto_size_type_key(&p_str);
+                let norm = |s: &str| -> String {
+                    s.chars()
+                        .filter(|c| c.is_ascii_alphanumeric())
+                        .map(|c| c.to_ascii_lowercase())
+                        .collect()
+                };
+                let target_norm = norm(&type_key);
+
+                let mut found: Option<(u32, u32, String)> = None;
+                let list_res = call_api(
+                    "listProjectImages",
+                    HashMap::from([
+                        ("name".to_string(), proj.clone()),
+                        ("category".to_string(), cat.clone()),
+                    ]),
+                    None,
+                );
+                if let Some(arr) = list_res.get("data").and_then(|v| v.as_array()) {
+                    for img in arr {
+                        let fname = img.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                        let stem = fname.rsplit_once('.').map(|(a, _)| a).unwrap_or(fname);
+                        let iw = img.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                        let ih = img.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                        if norm(stem) == target_norm && iw > 0 && ih > 0 {
+                            found = Some((iw, ih, fname.to_string()));
+                            break;
+                        }
+                    }
+                }
+                if found.is_none() {
+                    let res = call_api(
+                        "getTypeImageSize",
+                        HashMap::from([
+                            ("name".to_string(), proj),
+                            ("category".to_string(), cat),
+                            ("type".to_string(), type_key.clone()),
+                        ]),
+                        None,
+                    );
+                    if res.get("status").and_then(|v| v.as_str()) == Some("success") {
+                        if let Some(d) = res.get("data") {
+                            let iw = d.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                            let ih = d.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+                            let fnm = d.get("file").and_then(|v| v.as_str()).unwrap_or(&type_key).to_string();
+                            if iw > 0 && ih > 0 {
+                                found = Some((iw, ih, fnm));
+                            }
+                        }
+                    }
+                }
+
+                if let Some((iw, ih, fname)) = found {
+                    {
+                        st_bg
+                            .lock()
+                            .unwrap()
+                            .pro_schema_state
+                            .apply_auto_image_size(&p_str, iw, ih);
+                    }
+                    let st_ui = Arc::clone(&st_bg);
+                    let w_toast = w_bg.clone();
+                    let _ = w_bg.upgrade_in_event_loop(move |win| {
+                        push_schema_to_ui(&win, &st_ui, true, false);
+                        show_toast(&w_toast, &format!("Đã lấy size {}x{} từ {}", iw, ih, fname), "success");
+                    });
+                } else {
+                    show_toast(&w_bg, &format!("Không tìm thấy ảnh khớp với type '{}' trong dự án!", type_key), "warn");
+                }
+            });
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_add_image(move |path, name, key| {
+            let res = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .add_image_entry(path.as_str(), name.as_str(), key.as_str())
+            };
+            match res {
+                Ok(()) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "warn"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_add_album(move |path, name, key| {
+            let res = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .add_album_entry(path.as_str(), name.as_str(), key.as_str())
+            };
+            match res {
+                Ok(()) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "warn"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_add_category_level(move |mod_key, level| {
+            {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .add_category_level(mod_key.as_str(), level.as_str());
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, true, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_add_options2(move |path, key, title, typ, lang| {
+            let res = {
+                st.lock().unwrap().pro_schema_state.add_options2_entry(
+                    path.as_str(),
+                    key.as_str(),
+                    title.as_str(),
+                    typ.as_str(),
+                    lang,
+                )
+            };
+            match res {
+                Ok(()) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "warn"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_toggle_options2_lang(move |path, key, lang| {
+            {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .toggle_options2_lang(path.as_str(), key.as_str(), lang);
+            }
+            if let Some(win) = w.upgrade() {
+                push_schema_to_ui(&win, &st, false, false);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_move_module(move |mod_key, dir| {
+            let res = {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .move_module(mod_key.as_str(), dir.as_str())
+            };
+            match res {
+                Ok(msg) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                        if !msg.is_empty() {
+                            show_toast(&w, &msg, "info");
+                        }
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "error"),
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_schema_reorder_module(move |mod_key, target_idx| {
+            let res = if target_idx < 0 {
+                Ok(String::new())
+            } else {
+                st.lock()
+                    .unwrap()
+                    .pro_schema_state
+                    .reorder_module(mod_key.as_str(), target_idx as usize)
+            };
+            match res {
+                Ok(msg) => {
+                    if let Some(win) = w.upgrade() {
+                        push_schema_to_ui(&win, &st, true, false);
+                        if !msg.is_empty() {
+                            show_toast(&w, &msg, "info");
+                        }
+                    }
+                }
+                Err(e) => show_toast(&w, &e, "error"),
+            }
+        });
+    }
+    win.on_pro_schema_slugify_name(|s| SharedString::from(schema_builder::slugify_vi(s.as_str())));
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
         win.on_pro_schema_save(move || {
             if let Some(win) = w.upgrade() {
-                let raw = win.get_pro_schema_editor_json().to_string();
-                let parsed: Value = match serde_json::from_str(&raw) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        show_toast(&w, &format!("JSON Schema không hợp lệ: {}", e), "error");
-                        return;
-                    }
+                win.set_pro_schema_is_saving(true);
+                let (proj, cat, file, clean_val) = {
+                    let g = st.lock().unwrap();
+                    (
+                        g.pro_active_project.clone(),
+                        g.pro_active_category.clone(),
+                        g.pro_schema_state.current_file.clone(),
+                        g.pro_schema_state.clean_for_save(),
+                    )
                 };
-                let m = win.get_pro_schema_module().to_string();
-                let file = if m.ends_with(".php") { m } else { format!("{}.php", m) };
-                let (proj, cat) = { let g = st.lock().unwrap(); (g.pro_active_project.clone(), g.pro_active_category.clone()) };
                 let w_bg = w.clone();
                 let st_bg = Arc::clone(&st);
                 std::thread::spawn(move || {
                     let res = call_api(
                         "saveModuleSchema",
                         HashMap::new(),
-                        Some(json!({ "name": proj, "category": cat, "file": file, "config": parsed })),
+                        Some(json!({ "name": proj, "category": cat, "file": file, "config": clean_val })),
                     );
-                    if res.get("status").and_then(|v| v.as_str()) == Some("success") {
+                    let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
+                    if ok {
                         let mut g = st_bg.lock().unwrap();
                         g.pro_seed_types_cache.clear();
                         g.pro_am_groups.clear();
-                        show_toast(&w_bg, "Đã lưu Schema & làm mới cache Type!", "success");
-                    } else {
-                        show_toast(&w_bg, res.get("message").and_then(|v| v.as_str()).unwrap_or("Lỗi lưu Schema"), "error");
+                        g.pro_schema_state.existing_files.insert(file.clone());
                     }
+                    let msg = res
+                        .get("message")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(if ok {
+                            "Đã lưu cấu hình Schema thành công!"
+                        } else {
+                            "Lỗi lưu Schema"
+                        })
+                        .to_string();
+                    let st_ui = Arc::clone(&st_bg);
+                    let w_toast = w_bg.clone();
+                    let _ = w_bg.upgrade_in_event_loop(move |win| {
+                        win.set_pro_schema_is_saving(false);
+                        if ok {
+                            push_schema_to_ui(&win, &st_ui, false, false);
+                            win.set_pro_schema_status_text(SharedString::from("Đã lưu cấu hình thành công!"));
+                        }
+                        show_toast(&w_toast, &msg, if ok { "success" } else { "error" });
+                    });
                 });
             }
         });
@@ -3760,6 +4961,13 @@ fn run_deploy_demo_flow(
             let ex_bg = Arc::clone(&ex);
             std::thread::spawn(move || {
                 let res = call_api("fmList", HashMap::from([("name".to_string(), proj), ("category".to_string(), cat), ("path".to_string(), p.clone()), ("env".to_string(), env)]), None);
+                if res.get("status").and_then(|v| v.as_str()) != Some("success") {
+                    if let Some(err_msg) = res.get("message").and_then(|v| v.as_str()) {
+                        if !err_msg.is_empty() {
+                            show_toast(&w_bg, err_msg, "error");
+                        }
+                    }
+                }
                 let arr = res.get("data").or_else(|| res.get("files")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
                 { st_bg.lock().unwrap().pro_fm_entries = arr.clone(); }
                 let mut dir_kids = Vec::new();
@@ -3973,10 +5181,16 @@ fn run_deploy_demo_flow(
             let w_bg = w.clone();
             std::thread::spawn(move || {
                 let res = call_api("fmGet", HashMap::from([("name".to_string(), proj), ("category".to_string(), cat), ("path".to_string(), p.clone()), ("env".to_string(), env)]), None);
+                if res.get("status").and_then(|v| v.as_str()) != Some("success") {
+                    let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Không thể đọc nội dung tệp");
+                    show_toast(&w_bg, msg, "error");
+                    return;
+                }
                 let content = res.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let _ = w_bg.upgrade_in_event_loop(move |win| {
                     win.set_pro_fm_editor_path(SharedString::from(p));
                     win.set_pro_fm_editor_content(SharedString::from(content));
+                    win.set_active_modal(SharedString::from("pro-fm-editor"));
                 });
             });
         });
@@ -3993,7 +5207,13 @@ fn run_deploy_demo_flow(
                 let w_bg = w.clone();
                 std::thread::spawn(move || {
                     let res = call_api("fmSave", HashMap::new(), Some(json!({ "name": proj, "category": cat, "path": p, "content": content, "env": env })));
-                    show_toast(&w_bg, res.get("message").and_then(|v| v.as_str()).unwrap_or("Đã lưu lên Host!"), "success");
+                    let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
+                    show_toast(&w_bg, res.get("message").and_then(|v| v.as_str()).unwrap_or("Đã lưu lên Host!"), if ok { "success" } else { "error" });
+                    if ok {
+                        let _ = w_bg.upgrade_in_event_loop(|win| {
+                            win.set_active_modal(SharedString::from(""));
+                        });
+                    }
                 });
             }
         });
@@ -4643,6 +5863,7 @@ fn run_deploy_demo_flow(
                 dn_list.push(Value::String(path.clone()));
             }
             let w_bg = w.clone();
+            let sc_bg = Arc::clone(&sc_arc);
             show_toast(&w_bg, &format!("Đang đồng bộ {}...", path), "info");
             std::thread::spawn(move || {
                 let res = call_api(
@@ -4653,7 +5874,15 @@ fn run_deploy_demo_flow(
                 let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
                 let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Đã đồng bộ file (tự động Backup)!");
                 show_toast(&w_bg, msg, if ok { "success" } else { "error" });
-                let _ = w_bg.upgrade_in_event_loop(|win| win.invoke_pro_sync_compare(false));
+                if ok {
+                    let sc_ui = Arc::clone(&sc_bg);
+                    let p_done = path.clone();
+                    let _ = w_bg.upgrade_in_event_loop(move |win| {
+                        let mut sc = sc_ui.lock().unwrap();
+                        sc.items.retain(|i| i.path != p_done);
+                        refresh_sync_ui(&win, &sc);
+                    });
+                }
             });
         });
     }
@@ -4828,17 +6057,59 @@ fn run_deploy_demo_flow(
                 let res = call_api("fmListBackups", HashMap::from([("name".to_string(), proj), ("category".to_string(), cat)]), None);
                 let arr = res.get("backups").or_else(|| res.get("data")).and_then(|v| v.as_array()).cloned().unwrap_or_default();
                 { st_bg.lock().unwrap().pro_backups = arr.clone(); }
-                let rows: Vec<ProBackupItemRow> = arr.iter().map(|b| {
-                    ProBackupItemRow {
-                        backup_id: SharedString::from(b.get("file").or_else(|| b.get("id")).and_then(|v| v.as_str()).unwrap_or("")),
-                        created_at: SharedString::from(b.get("time_formatted").or_else(|| b.get("created_at")).and_then(|v| v.as_str()).unwrap_or("")),
-                        source_kind: SharedString::from(b.get("type").or_else(|| b.get("source")).and_then(|v| v.as_str()).unwrap_or("backup")),
-                        files_count_str: SharedString::from(b.get("size_formatted").and_then(|v| v.as_str()).unwrap_or("")),
-                        note: SharedString::from(b.get("path").and_then(|v| v.as_str()).unwrap_or("")),
+                let rows: Vec<ProBackupItemRow> = arr.iter().filter_map(|b| {
+                    let backup_id = b.get("backup_file")
+                        .or_else(|| b.get("file"))
+                        .or_else(|| b.get("id"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if backup_id.is_empty() {
+                        return None;
                     }
+                    let created_at = b.get("time_formatted")
+                        .or_else(|| b.get("created_at"))
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| {
+                            let ts = b.get("timestamp").or_else(|| b.get("mtime")).and_then(|v| v.as_u64()).unwrap_or(0);
+                            if ts > 0 {
+                                chrono::DateTime::from_timestamp(ts as i64, 0)
+                                    .map(|dt| dt.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M:%S").to_string())
+                                    .unwrap_or_default()
+                            } else {
+                                String::new()
+                            }
+                        });
+                    let size_str = b.get("size_formatted")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| {
+                            let sz = b.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                            if sz >= 1024 * 1024 {
+                                format!("{:.2} MB", sz as f64 / (1024.0 * 1024.0))
+                            } else if sz >= 1024 {
+                                format!("{:.1} KB", sz as f64 / 1024.0)
+                            } else {
+                                format!("{} B", sz)
+                            }
+                        });
+                    let note = b.get("original_rel_path")
+                        .or_else(|| b.get("path"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    Some(ProBackupItemRow {
+                        backup_id: SharedString::from(backup_id),
+                        created_at: SharedString::from(created_at),
+                        source_kind: SharedString::from(b.get("type").or_else(|| b.get("source")).and_then(|v| v.as_str()).unwrap_or("backup")),
+                        files_count_str: SharedString::from(size_str),
+                        note: SharedString::from(note),
+                    })
                 }).collect();
                 let _ = w_bg.upgrade_in_event_loop(move |win| {
                     win.set_pro_backup_items(ModelRc::new(VecModel::from(rows)));
+                    win.set_pro_backup_preview_content(SharedString::from(""));
                 });
             });
         });
@@ -4848,13 +6119,24 @@ fn run_deploy_demo_flow(
         let st = Arc::clone(&state);
         win.on_pro_backup_view(move |id| {
             let id_s = id.to_string();
+            if id_s.trim().is_empty() {
+                show_toast(&w, "Không tìm thấy tên file backup", "error");
+                return;
+            }
             let (proj, cat) = { let g = st.lock().unwrap(); (g.pro_active_project.clone(), g.pro_active_category.clone()) };
             let w_bg = w.clone();
             std::thread::spawn(move || {
                 let res = call_api("fmGetBackupContent", HashMap::from([("name".to_string(), proj), ("category".to_string(), cat), ("backup_file".to_string(), id_s)]), None);
+                let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
                 let content = res.get("content").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                if !ok {
+                    let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Không đọc được nội dung bản sao lưu");
+                    show_toast(&w_bg, msg, "error");
+                    return;
+                }
+                let display = if content.is_empty() { "(File sao lưu rỗng)".to_string() } else { content };
                 let _ = w_bg.upgrade_in_event_loop(move |win| {
-                    win.set_pro_backup_preview_content(SharedString::from(content));
+                    win.set_pro_backup_preview_content(SharedString::from(display));
                 });
             });
         });

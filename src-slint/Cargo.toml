@@ -1,6 +1,6 @@
 [package]
 name = "rbwstudio"
-version = "2.0.1"
+version = "3.0.0"
 description = "RBWStudio - Cross-Platform Portable Web Server Manager (Rust + Slint)"
 authors = ["RamboWoon"]
 edition = "2021"
@@ -16,7 +16,7 @@ slint-build = "1.19"
 winresource = "0.1"
 
 [dependencies]
-slint = "1.19"
+slint = { version = "1.19", features = ["renderer-skia"] }
 tray-icon = "0.28"
 single-instance = "0.3"
 rfd = "0.18"
@@ -42,5 +42,5 @@ suppaftp = { version = "13.1", features = ["rustls-ring"] }
 panic = "abort"
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = 3
 strip = true

@@ -1,4 +1,4 @@
-use crate::{config, rbw_pro_backend, services, sites, MainWindow};
+use crate::{config, rbw_pro_backend, services, sites, MainWindow, TrayPopup};
 use single_instance::SingleInstance;
 use slint::{ComponentHandle, SharedString, Weak};
 use std::io::{Read, Write};
@@ -6,7 +6,6 @@ use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 pub fn ensure_single_instance_or_activate() -> Option<SingleInstance> {
@@ -51,199 +50,223 @@ fn load_tray_icon_image() -> Result<Icon, String> {
 }
 
 pub fn setup_tray(weak: Weak<MainWindow>, visible_flag: Arc<AtomicBool>) -> Option<TrayIcon> {
-    let header_title = format!("⚡ RBWStudio v{}", env!("CARGO_PKG_VERSION"));
-    let header_i = MenuItem::with_id("title", &header_title, false, None);
-    let show_i = MenuItem::with_id("show", "🖥️  Mở Bảng Điều Khiển (Dashboard)", true, None);
-    let start_all_i = MenuItem::with_id("start_all", "▶  Start All Services", true, None);
-    let stop_all_i = MenuItem::with_id("stop_all", "■  Stop All Services", true, None);
-    let restart_all_i = MenuItem::with_id("restart_all", "🔄 Khởi động lại tất cả", true, None);
-
-    let toggle_web_i = MenuItem::with_id("toggle_web", "🌐 Web Server (Apache/Nginx)", true, None);
-    let toggle_php_i = MenuItem::with_id("toggle_php", "🐘 PHP FastCGI Engine", true, None);
-    let toggle_mysql_i = MenuItem::with_id("toggle_mysql", "🗄️ MySQL / MariaDB", true, None);
-    let svc_sub = Submenu::with_items(
-        "⚙️ Dịch vụ riêng lẻ",
-        true,
-        &[&toggle_web_i, &toggle_php_i, &toggle_mysql_i],
-    )
-    .ok()?;
-
-    let open_localhost_i = MenuItem::with_id("open_localhost", "🌍 Mở Localhost", true, None);
-    let open_pma_i = MenuItem::with_id("open_pma", "📊 Quản trị phpMyAdmin", true, None);
-    let open_www_i = MenuItem::with_id("open_www", "📂 Mở Thư mục Root (www)", true, None);
-
-    let cfg_php_i = MenuItem::with_id("cfg_php", "Sửa php.ini", true, None);
-    let cfg_web_i = MenuItem::with_id("cfg_web", "Sửa httpd.conf / nginx.conf", true, None);
-    let cfg_my_i = MenuItem::with_id("cfg_my", "Sửa my.ini", true, None);
-    let cfg_sub = Submenu::with_items(
-        "📝 Chỉnh sửa Cấu hình nhanh",
-        true,
-        &[&cfg_php_i, &cfg_web_i, &cfg_my_i],
-    )
-    .ok()?;
-
-    let sep1 = PredefinedMenuItem::separator();
-    let sep2 = PredefinedMenuItem::separator();
-    let sep3 = PredefinedMenuItem::separator();
-    let quit_i = MenuItem::with_id("quit", "❌ Thoát hoàn toàn (Exit)", true, None);
-
-    let menu = Menu::with_items(&[
-        &header_i,
-        &show_i,
-        &sep1,
-        &start_all_i,
-        &stop_all_i,
-        &restart_all_i,
-        &svc_sub,
-        &sep2,
-        &open_localhost_i,
-        &open_pma_i,
-        &open_www_i,
-        &cfg_sub,
-        &sep3,
-        &quit_i,
-    ])
-    .ok()?;
-
     let icon = load_tray_icon_image().ok()?;
     let tray = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
         .with_tooltip("RBWStudio — Portable Web Server Manager")
         .with_icon(icon)
-        .with_menu_on_left_click(cfg!(target_os = "macos"))
         .build()
         .ok()?;
 
-    // Menu event listener
-    let w_menu = weak.clone();
-    let vis_menu = Arc::clone(&visible_flag);
-    std::thread::spawn(move || {
-        let rx = MenuEvent::receiver();
-        while let Ok(event) = rx.recv() {
-            match event.id.as_ref() {
-                "show" => bring_window_to_front(&w_menu, &vis_menu),
-                "start_all" => {
-                    std::thread::spawn(|| {
-                        let settings = config::load_app_settings();
-                        services::start_all_services_fast(&settings);
-                    });
-                }
-                "stop_all" => {
-                    std::thread::spawn(|| {
-                        let _ = services::stop_web_service();
-                        let _ = services::stop_php_service();
-                        let _ = services::stop_mysql_service();
-                    });
-                }
-                "restart_all" => {
-                    std::thread::spawn(|| {
-                        let settings = config::load_app_settings();
-                        let _ = services::stop_web_service();
-                        let _ = services::stop_php_service();
-                        let _ = services::stop_mysql_service();
-                        std::thread::sleep(Duration::from_millis(300));
-                        services::start_all_services_fast(&settings);
-                    });
-                }
-                "toggle_web" => {
-                    std::thread::spawn(|| {
-                        let settings = config::load_app_settings();
-                        let st = services::get_service_status();
-                        if st.web_running {
-                            let _ = services::stop_web_service();
-                        } else {
-                            let _ = services::start_web_service(&settings);
-                        }
-                    });
-                }
-                "toggle_php" => {
-                    std::thread::spawn(|| {
-                        let settings = config::load_app_settings();
-                        let st = services::get_service_status();
-                        if st.php_running {
-                            let _ = services::stop_php_service();
-                        } else {
-                            let _ = services::start_php_service(&settings);
-                        }
-                    });
-                }
-                "toggle_mysql" => {
-                    std::thread::spawn(|| {
-                        let settings = config::load_app_settings();
-                        let st = services::get_service_status();
-                        if st.mysql_running {
-                            let _ = services::stop_mysql_service();
-                        } else {
-                            let _ = services::start_mysql_service(&settings);
-                        }
-                    });
-                }
-                "open_localhost" => {
-                    let settings = config::load_app_settings();
-                    let p = if settings.web_port == 80 {
-                        String::new()
-                    } else {
-                        format!(":{}", settings.web_port)
-                    };
-                    let _ = sites::open_url_in_browser(&format!("http://localhost{}", p));
-                }
-                "open_pma" => {
-                    let settings = config::load_app_settings();
-                    let p = if settings.web_port == 80 {
-                        String::new()
-                    } else {
-                        format!(":{}", settings.web_port)
-                    };
-                    let _ = sites::open_url_in_browser(&format!("http://localhost{}/phpmyadmin/", p));
-                }
-                "open_www" => {
-                    let root = config::get_www_base_dir();
-                    let _ = sites::open_in_file_manager(&root.to_string_lossy());
-                }
-                "cfg_php" => {
-                    if let Ok(path) = services::get_config_file_path("php") {
-                        let _ = sites::open_in_file_manager(&path.to_string_lossy());
-                    }
-                }
-                "cfg_web" => {
-                    if let Ok(path) = services::get_config_file_path("web") {
-                        let _ = sites::open_in_file_manager(&path.to_string_lossy());
-                    }
-                }
-                "cfg_my" => {
-                    if let Ok(path) = services::get_config_file_path("mysql") {
-                        let _ = sites::open_in_file_manager(&path.to_string_lossy());
-                    }
-                }
-                "quit" => {
-                    std::thread::spawn(|| {
-                        let _ = services::stop_web_service();
-                        let _ = services::stop_php_service();
-                        let _ = services::stop_mysql_service();
-                        let _ = slint::invoke_from_event_loop(|| {
-                            let _ = slint::quit_event_loop();
-                        });
-                    });
-                }
-                _ => {}
-            }
-        }
-    });
+    // Create custom Slint TrayPopup window (matches old app's tray.html)
+    let tray_popup = TrayPopup::new().ok()?;
+    let tray_weak = tray_popup.as_weak();
+    let tray_visible = Arc::new(AtomicBool::new(false));
 
-    // Left-click tray icon restores main window on Windows/Linux
+    let refresh_tray_status = |tw: &Weak<TrayPopup>| {
+        let tw_bg = tw.clone();
+        std::thread::spawn(move || {
+            let settings = config::load_app_settings();
+            let st = services::get_service_status();
+            let web_lbl = if settings.default_web_server.eq_ignore_ascii_case("nginx") {
+                "Nginx".to_string()
+            } else {
+                "Apache".to_string()
+            };
+            let php_lbl = if settings.active_php_version.trim().is_empty() {
+                "PHP FastCGI".to_string()
+            } else {
+                format!("PHP {}", settings.active_php_version)
+            };
+            let _ = tw_bg.upgrade_in_event_loop(move |tp| {
+                tp.set_web_label(SharedString::from(web_lbl));
+                tp.set_php_label(SharedString::from(php_lbl));
+                tp.set_web_running(st.web_running);
+                tp.set_php_running(st.php_running);
+                tp.set_mysql_running(st.mysql_running);
+            });
+        });
+    };
+
+    {
+        let tw = tray_weak.clone();
+        tray_popup.on_toggle_service(move |svc| {
+            let svc_s = svc.to_string();
+            let tw_bg = tw.clone();
+            std::thread::spawn(move || {
+                let settings = config::load_app_settings();
+                let st = services::get_service_status();
+                match svc_s.as_str() {
+                    "web" => {
+                        if st.web_running { let _ = services::stop_web_service(); } else { let _ = services::start_web_service(&settings); }
+                    }
+                    "php" => {
+                        if st.php_running { let _ = services::stop_php_service(); } else { let _ = services::start_php_service(&settings); }
+                    }
+                    "mysql" => {
+                        if st.mysql_running { let _ = services::stop_mysql_service(); } else { let _ = services::start_mysql_service(&settings); }
+                    }
+                    _ => {}
+                }
+                let st2 = services::get_service_status();
+                let _ = tw_bg.upgrade_in_event_loop(move |tp| {
+                    tp.set_web_running(st2.web_running);
+                    tp.set_php_running(st2.php_running);
+                    tp.set_mysql_running(st2.mysql_running);
+                });
+            });
+        });
+    }
+    {
+        let tw = tray_weak.clone();
+        tray_popup.on_start_all(move || {
+            let tw_bg = tw.clone();
+            std::thread::spawn(move || {
+                let settings = config::load_app_settings();
+                services::start_all_services_fast(&settings);
+                let st = services::get_service_status();
+                let _ = tw_bg.upgrade_in_event_loop(move |tp| {
+                    tp.set_web_running(st.web_running);
+                    tp.set_php_running(st.php_running);
+                    tp.set_mysql_running(st.mysql_running);
+                });
+            });
+        });
+    }
+    {
+        let tw = tray_weak.clone();
+        tray_popup.on_stop_all(move || {
+            let tw_bg = tw.clone();
+            std::thread::spawn(move || {
+                let _ = services::stop_web_service();
+                let _ = services::stop_php_service();
+                let _ = services::stop_mysql_service();
+                let st = services::get_service_status();
+                let _ = tw_bg.upgrade_in_event_loop(move |tp| {
+                    tp.set_web_running(st.web_running);
+                    tp.set_php_running(st.php_running);
+                    tp.set_mysql_running(st.mysql_running);
+                });
+            });
+        });
+    }
+    {
+        let w_dash = weak.clone();
+        let vis_dash = Arc::clone(&visible_flag);
+        let tw = tray_weak.clone();
+        let tv = Arc::clone(&tray_visible);
+        tray_popup.on_open_dashboard(move || {
+            tv.store(false, Ordering::SeqCst);
+            if let Some(tp) = tw.upgrade() { let _ = tp.hide(); }
+            bring_window_to_front(&w_dash, &vis_dash);
+        });
+    }
+    {
+        let tw = tray_weak.clone();
+        let tv = Arc::clone(&tray_visible);
+        tray_popup.on_open_pma(move || {
+            tv.store(false, Ordering::SeqCst);
+            if let Some(tp) = tw.upgrade() { let _ = tp.hide(); }
+            let settings = config::load_app_settings();
+            let p = if settings.web_port == 80 { String::new() } else { format!(":{}", settings.web_port) };
+            let _ = sites::open_url_in_browser(&format!("http://localhost{}/phpmyadmin/", p));
+        });
+    }
+    {
+        let tw = tray_weak.clone();
+        let tv = Arc::clone(&tray_visible);
+        tray_popup.on_open_localhost(move || {
+            tv.store(false, Ordering::SeqCst);
+            if let Some(tp) = tw.upgrade() { let _ = tp.hide(); }
+            let settings = config::load_app_settings();
+            let p = if settings.web_port == 80 { String::new() } else { format!(":{}", settings.web_port) };
+            let _ = sites::open_url_in_browser(&format!("http://localhost{}", p));
+        });
+    }
+    {
+        let tw = tray_weak.clone();
+        let tv = Arc::clone(&tray_visible);
+        tray_popup.on_hide_popup(move || {
+            tv.store(false, Ordering::SeqCst);
+            if let Some(tp) = tw.upgrade() { let _ = tp.hide(); }
+        });
+    }
+    {
+        let tw = tray_weak.clone();
+        let tv = Arc::clone(&tray_visible);
+        tray_popup.on_quit_app(move || {
+            tv.store(false, Ordering::SeqCst);
+            if let Some(tp) = tw.upgrade() { let _ = tp.hide(); }
+            std::thread::spawn(|| {
+                let _ = services::stop_web_service();
+                let _ = services::stop_php_service();
+                let _ = services::stop_mysql_service();
+                let _ = slint::invoke_from_event_loop(|| {
+                    let _ = slint::quit_event_loop();
+                });
+            });
+        });
+    }
+
+    // Keep tray_popup alive by leaking a handle or moving into event listener? Keep Box::leak on TrayPopup?
+    // No, Slint windows live on the event loop until dropped, so keep `tray_popup` alive inside the thread or leak a handle:
+    std::mem::forget(tray_popup);
+
+    // Tray icon click events: Right-click toggles TrayPopup above taskbar; Left-click restores main window
     let w_click = weak;
     let vis_click = visible_flag;
+    let tw_click = tray_weak;
+    let tv_click = tray_visible;
     std::thread::spawn(move || {
         let rx = TrayIconEvent::receiver();
         while let Ok(event) = rx.recv() {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                #[cfg(not(target_os = "macos"))]
-                bring_window_to_front(&w_click, &vis_click);
+            match event {
+                TrayIconEvent::Click {
+                    button: MouseButton::Right,
+                    button_state: MouseButtonState::Up,
+                    position,
+                    ..
+                } => {
+                    let is_vis = tv_click.load(Ordering::SeqCst);
+                    if is_vis {
+                        tv_click.store(false, Ordering::SeqCst);
+                        let _ = tw_click.upgrade_in_event_loop(|tp| {
+                            let _ = tp.hide();
+                        });
+                    } else {
+                        tv_click.store(true, Ordering::SeqCst);
+                        refresh_tray_status(&tw_click);
+                        let px = position.x;
+                        let py = position.y;
+                        let tv_watch = Arc::clone(&tv_click);
+                        let _ = tw_click.upgrade_in_event_loop(move |tp| {
+                            let sf = tp.window().scale_factor().max(1.0) as f64;
+                            let phys_w = 270.0 * sf;
+                            let phys_h = 416.0 * sf;
+                            let x = (px - phys_w / 2.0).max(10.0) as i32;
+                            #[cfg(target_os = "macos")]
+                            let y = (py + 10.0).max(10.0) as i32;
+                            #[cfg(not(target_os = "macos"))]
+                            let y = (py - phys_h - 10.0).max(10.0) as i32;
+                            tp.window().set_position(slint::PhysicalPosition::new(x, y));
+                            let _ = tp.show();
+                            #[cfg(target_os = "windows")]
+                            focus_tray_popup_and_watch(tp.as_weak(), Arc::clone(&tv_watch));
+                        });
+                    }
+                }
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } => {
+                    tv_click.store(false, Ordering::SeqCst);
+                    let _ = tw_click.upgrade_in_event_loop(|tp| {
+                        let _ = tp.hide();
+                    });
+                    #[cfg(not(target_os = "macos"))]
+                    bring_window_to_front(&w_click, &vis_click);
+                }
+                _ => {}
             }
         }
     });
@@ -361,6 +384,41 @@ pub fn start_studio_bridge_server(weak: Weak<MainWindow>, visible_flag: Arc<Atom
 
                 send_http(&mut stream, "404 Not Found", r#"{"status":"error","message":"Not found"}"#);
             });
+        }
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn focus_tray_popup_and_watch(tw: Weak<TrayPopup>, tv: Arc<AtomicBool>) {
+    extern "system" {
+        fn FindWindowW(lpClassName: *const u16, lpWindowName: *const u16) -> isize;
+        fn SetForegroundWindow(hWnd: isize) -> i32;
+        fn GetForegroundWindow() -> isize;
+    }
+    let title_utf16: Vec<u16> = "RBWStudio Tray\0".encode_utf16().collect();
+    let hwnd = unsafe { FindWindowW(std::ptr::null(), title_utf16.as_ptr()) };
+    if hwnd == 0 {
+        return;
+    }
+    unsafe {
+        SetForegroundWindow(hwnd);
+    }
+    std::thread::spawn(move || {
+        // Give Windows a brief moment to settle focus, then auto-hide if user clicks outside
+        std::thread::sleep(Duration::from_millis(180));
+        loop {
+            if !tv.load(Ordering::SeqCst) {
+                break;
+            }
+            let fg = unsafe { GetForegroundWindow() };
+            if fg != hwnd {
+                tv.store(false, Ordering::SeqCst);
+                let _ = tw.upgrade_in_event_loop(|tp| {
+                    let _ = tp.hide();
+                });
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
         }
     });
 }

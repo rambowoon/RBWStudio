@@ -78,6 +78,7 @@ pub struct UiRuntimeState {
     pub pro_active_category: String,
     pub pro_active_config: Value,
     pub pro_schema_raw: Value,
+    pub pro_schema_state: crate::schema_builder::SchemaBuilderState,
     pub pro_font_results: Vec<Value>,
     pub pro_webp_images: Vec<Value>,
     pub pro_webp_selected: Vec<bool>,

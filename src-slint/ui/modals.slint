@@ -198,6 +198,11 @@ export component ModalsLayer inherits Rectangle {
     in property <string> fz-diagnose-summary: "";
     in property <string> fz-diagnose-log: "";
 
+    // 16. Pro File Host Quick Editor Modal
+    in-out property <string> fm-editor-path: "";
+    in-out property <string> fm-editor-content: "";
+    callback fm-save-file();
+
     visible: root.active-modal != "";
     background: Theme.backdrop;
 
@@ -207,14 +212,14 @@ export component ModalsLayer inherits Rectangle {
     // .modal-dialog (border-radius: 16px, border: Theme.border-strong, shadow-lg)
     Rectangle {
         width: (active-modal == "pro-sync-diff") ? 920px :
-               (active-modal == "fz-site-manager") ? 840px :
+               (active-modal == "fz-site-manager" || active-modal == "pro-fm-editor") ? 840px :
                (active-modal == "config-editor" || active-modal == "pro-hosts" || active-modal == "pro-check-status") ? 780px :
                (active-modal == "pro-hosting-config" || active-modal == "pro-set-demo" || active-modal == "fz-diagnose") ? 630px :
                (active-modal == "pro-php-select" || active-modal == "pro-add-category" || active-modal == "fz-settings") ? 440px :
                (active-modal == "fz-confirm-delete") ? 460px :
                (active-modal == "pro-deploy-db-confirm" || active-modal == "fz-ext-save" || active-modal == "pro-confirm") ? 480px : 540px;
         height: (active-modal == "pro-sync-diff") ? 620px :
-                (active-modal == "fz-site-manager") ? 600px :
+                (active-modal == "fz-site-manager" || active-modal == "pro-fm-editor") ? 600px :
                 (active-modal == "pro-pre-deploy") ? 590px :
                 (active-modal == "config-editor" || active-modal == "pro-hosts" || active-modal == "pro-step-modal" || active-modal == "pro-cache" || active-modal == "pro-check-status") ? 540px :
                 (active-modal == "pro-hosting-config" || active-modal == "pro-set-demo") ? 570px :
@@ -269,6 +274,7 @@ export component ModalsLayer inherits Rectangle {
                               active-modal == "fz-ext-save" ? "Tệp tin đã thay đổi" :
                               active-modal == "fz-confirm-delete" ? root.fz-confirm-delete-title :
                               active-modal == "fz-diagnose" ? "Nhật ký & Chẩn đoán Kết nối FTP" :
+                              active-modal == "pro-fm-editor" ? "Sửa nhanh tệp trên Hosting" :
                               "Quản lý Site Host Explorer";
                         font-size: 14.5px;
                         font-weight: 700;
@@ -701,15 +707,18 @@ export component ModalsLayer inherits Rectangle {
                             border-radius: 8px; border-width: 1px; border-color: Theme.border; background: Theme.surface-2;
                             VerticalLayout {
                                 padding: 10px; spacing: 8px;
-                                HorizontalLayout {
-                                    alignment: space-between;
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/settings.svg"); size: 13px; icon-color: Theme.text-secondary; } }
-                                        Text { text: "Tùy chọn nâng cao (Custom Domain & Thông tin Database)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
-                                    }
-                                    Text { text: root.set-demo-advanced-open ? "▲" : "▼"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                Rectangle {
+                                    height: 24px;
                                     TouchArea { mouse-cursor: pointer; clicked => { root.set-demo-advanced-open = !root.set-demo-advanced-open; } }
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/settings.svg"); size: 13px; icon-color: Theme.text-secondary; } }
+                                            Text { text: "Tùy chọn nâng cao (Custom Domain & Thông tin Database)"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                                        }
+                                        Text { text: root.set-demo-advanced-open ? "▲" : "▼"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                    }
                                 }
                                 if root.set-demo-advanced-open: VerticalLayout {
                                     spacing: 8px;
@@ -1863,6 +1872,26 @@ export component ModalsLayer inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 18px; padding-right: 18px; alignment: end;
                         VerticalLayout { alignment: center; Btn { label: "Đóng"; variant: "primary"; clicked => { root.active-modal = ""; } } }
+                    }
+                }
+            }
+
+            // Body 21: Pro File Host Quick Editor Modal
+            if active-modal == "pro-fm-editor": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 18px; spacing: 8px;
+                    Text { text: root.fm-editor-path; font-family: "Cascadia Code"; font-size: 11.5px; color: Theme.text-muted; overflow: elide; }
+                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.fm-editor-content; font-size: 12.5px; }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Đóng"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu lên Host"; variant: "primary"; clicked => { root.fm-save-file(); } } }
                     }
                 }
             }

@@ -1,13 +1,12 @@
 import { ScrollView } from "std-widgets.slint";
-import "./fonts/Inter.ttf";
 import { Theme } from "theme.slint";
 import {
     CacheItemRow, DemoServerRow, EmailRow, FzFileRow, FzHistoryRow, FzQueueItemRow,
     FzSmTreeRow, HostEntryRow, ProBackupItemRow, ProCategoryRow, ProFmTreeRow, ProFontItemRow,
     ProHistoryItemRow, ProHostFileRow, ProImageItemRow, ProMediaGroupRow, ProProjectRow,
-    ProSchemaItemRow, ProSeedSubTypeRow, ProStatusCheckRow, ProStepItemRow, ProSyncDiffLine, ProSyncItemRow, ProFontVariantChip, SiteRow, StoreItemRow
+    ProSchemaFieldRow, ProSchemaItemRow, ProSchemaPresetChoiceRow, ProSchemaTypeTabRow, ProSeedSubTypeRow, ProStatusCheckRow, ProStepItemRow, ProSyncDiffLine, ProSyncItemRow, ProFontVariantChip, SiteRow, StoreItemRow
 } from "types.slint";
-import { Btn, IconBtn, SvgIcon, ToastPopup } from "widgets.slint";
+import { Btn, IconBtn, SvgIcon, ToastPopup, TooltipState } from "widgets.slint";
 import { DashboardTab } from "dashboard_tab.slint";
 import { SitesTab } from "sites_tab.slint";
 import { MailTab } from "mail_tab.slint";
@@ -17,11 +16,12 @@ import { SettingsTab } from "settings_tab.slint";
 import { ProTab } from "pro_tab.slint";
 import { AboutTab } from "about_tab.slint";
 import { ModalsLayer } from "modals.slint";
+import { TrayPopup } from "tray_popup.slint";
 
 export {
-    Theme, SiteRow, EmailRow, StoreItemRow, DemoServerRow, FzFileRow, FzQueueItemRow, FzHistoryRow,
+    Theme, TrayPopup, SiteRow, EmailRow, StoreItemRow, DemoServerRow, FzFileRow, FzQueueItemRow, FzHistoryRow,
     FzSmTreeRow, ProCategoryRow, ProProjectRow, ProImageItemRow, ProMediaGroupRow, ProSeedSubTypeRow,
-    ProFontItemRow, ProFontVariantChip, ProSchemaItemRow, ProHostFileRow, ProBackupItemRow, ProStepItemRow,
+    ProFontItemRow, ProFontVariantChip, ProSchemaFieldRow, ProSchemaItemRow, ProSchemaPresetChoiceRow, ProSchemaTypeTabRow, ProHostFileRow, ProBackupItemRow, ProStepItemRow,
     ProHistoryItemRow, HostEntryRow, CacheItemRow
 }
 
@@ -99,7 +99,7 @@ component NavItem inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "RBWStudio - Portable Web Server Manager";
-    default-font-family: "Inter";
+    default-font-family: "Segoe UI";
     icon: @image-url("../icons/icon.png");
     no-frame: true;
     min-width: (active-tab == "pro" || active-tab == "filezilla") ? 1280px : 1080px;
@@ -110,7 +110,7 @@ export component MainWindow inherits Window {
 
     // Global App State
     in-out property <string> active-tab: "dashboard"; // dashboard|sites|mail|filezilla|store|settings|pro|about
-    in property <string> os-badge: "v2.0.1 · Slint Native";
+    in property <string> os-badge: "v3.0.0 · Slint Native";
     in property <string> header-status-text: "Sẵn sàng";
     in property <int> sites-count: 0;
     in property <int> unread-mail-count: 0;
@@ -150,6 +150,8 @@ export component MainWindow inherits Window {
     in property <string> mail-preview-subject: "Chưa chọn email";
     in property <string> mail-preview-meta: "";
     in property <string> mail-preview-body: "";
+    in property <image> mail-preview-image;
+    in property <bool> mail-has-preview-image: false;
 
     // FileZilla Tab
     in property <[string]> fz-preset-labels: [];
@@ -181,6 +183,7 @@ export component MainWindow inherits Window {
     in property <[FzHistoryRow]> fz-history-items: [];
     in property <string> fz-queue-summary: "Đang chạy: 0 · Chờ: 0 · Xong: 0";
     in-out property <bool> fz-queue-collapsed: false;
+    in-out property <string> fz-queue-active-tab: "active";
     in property <int> fz-queue-count-active: 0;
     in property <int> fz-queue-count-done: 0;
     in property <int> fz-queue-count-failed: 0;
@@ -207,9 +210,9 @@ export component MainWindow inherits Window {
     in-out property <bool> cfg-minimize-to-tray: true;
     in-out property <bool> cfg-auto-optimize-php: true;
     in-out property <bool> cfg-admin-vhost-mode: false;
-    in-out property <bool> cfg-low-spec-mode: false;
     in-out property <int> cfg-db-naming-mode: 0;
     in property <[DemoServerRow]> cfg-demo-servers: [];
+    in property <[string]> cfg-demo-overflow-labels: [];
     in-out property <int> cfg-active-server-index: -1;
     in-out property <string> cfg-srv-name: "";
     in-out property <string> cfg-srv-domain: "";
@@ -275,10 +278,29 @@ export component MainWindow inherits Window {
     in-out property <string> pro-cfg-prod-web-domain: "";
     in-out property <string> pro-cfg-prod-da-user: "";
     in-out property <string> pro-cfg-prod-da-port: "2222";
-    in-out property <string> pro-schema-module: "type-photo";
-    in property <[ProSchemaItemRow]> pro-schema-items: [];
+    in-out property <bool> pro-schema-global-lang: false;
+    in property <[string]> pro-schema-file-labels: [];
+    in-out property <string> pro-schema-current-file-label: "type-products.php";
+    in property <bool> pro-schema-is-saving: false;
+    in property <string> pro-schema-status-text: "";
+    in property <[string]> pro-schema-create-preset-labels: [];
+    in property <[string]> pro-schema-create-preset-keys: [];
+    in-out property <int> pro-schema-create-preset-index: 0;
+    in-out property <string> pro-schema-create-preset-label: "-- Trống (Mặc định) --";
+    in-out property <string> pro-schema-create-type-key: "";
+    in-out property <string> pro-schema-create-type-title: "";
+    in property <[ProSchemaTypeTabRow]> pro-schema-type-tabs: [];
+    in-out property <string> pro-schema-active-module: "";
+    in property <string> pro-schema-skeleton-label: "";
+    in property <string> pro-schema-skeleton-confirm-msg: "";
+    in property <[ProSchemaFieldRow]> pro-schema-form-rows: [];
+    in-out property <string> pro-schema-right-tab: "preview";
     in-out property <string> pro-schema-editor-json: "";
-    in property <[string]> pro-schema-preset-names: [];
+    in property <[ProSchemaPresetChoiceRow]> pro-schema-apply-preset-choices: [];
+    in-out property <string> pro-schema-modal: "";
+    in-out property <string> pro-schema-modal-target: "";
+    in-out property <string> pro-schema-modal-input-1: "";
+    in-out property <string> pro-schema-modal-input-2: "";
     in-out property <string> pro-font-source-mode: "local";
     in-out property <string> pro-font-search-query: "";
     in property <[ProFontItemRow]> pro-font-results: [];
@@ -345,7 +367,7 @@ export component MainWindow inherits Window {
     in-out property <string> modal-sync-diff-remote: "";
 
     // About Tab
-    in property <string> current-version: "2.0.1";
+    in property <string> current-version: "3.0.0";
     in property <string> latest-update-status: "Đang dùng kiến trúc Rust + Slint Native — Siêu nhẹ RAM/CPU.";
     in property <bool> has-update: false;
     in property <bool> update-ready-restart: false;
@@ -574,6 +596,7 @@ export component MainWindow inherits Window {
     callback settings-pick-color();
     callback settings-add-demo-server();
     callback settings-select-demo-server(int);
+    callback settings-set-default-demo-server(int);
     callback settings-update-demo-server();
     callback settings-delete-demo-server(int);
     callback settings-apply-quick-paste();
@@ -636,10 +659,34 @@ export component MainWindow inherits Window {
     callback pro-push-tools();
     callback pro-cleanup-tools();
     callback pro-download-package();
-    callback pro-schema-select-module(string);
-    callback pro-schema-add-subtype(string);
-    callback pro-schema-apply-preset(string);
+    callback pro-schema-init();
+    callback pro-schema-toggle-global-lang(bool);
+    callback pro-schema-select-file(string);
     callback pro-schema-save();
+    callback pro-schema-select-type(string);
+    callback pro-schema-create-type(string, string, string);
+    callback pro-schema-delete-type(string);
+    callback pro-schema-apply-preset-to-type(string, string);
+    callback pro-schema-init-skeleton();
+    callback pro-schema-update-bool(string, bool);
+    callback pro-schema-update-text(string, string);
+    callback pro-schema-delete-option(string);
+    callback pro-schema-add-custom-option(string, string);
+    callback pro-schema-add-website-amp(string);
+    callback pro-schema-add-website-route(string);
+    callback pro-schema-update-status-entry(string, string, string, string);
+    callback pro-schema-add-status-entry(string, string, string);
+    callback pro-schema-update-image-dims(string, string, string, string, string);
+    callback pro-schema-override-thumb(string, string);
+    callback pro-schema-auto-size-image(string);
+    callback pro-schema-add-image(string, string, string);
+    callback pro-schema-add-album(string, string, string);
+    callback pro-schema-add-category-level(string, string);
+    callback pro-schema-add-options2(string, string, string, string, bool);
+    callback pro-schema-toggle-options2-lang(string, string, bool);
+    callback pro-schema-move-module(string, string);
+    callback pro-schema-reorder-module(string, int);
+    pure callback pro-schema-slugify-name(string) -> string;
     callback pro-font-mode-changed(string);
     callback pro-font-search(string);
     callback pro-font-reindex();
@@ -786,8 +833,10 @@ export component MainWindow inherits Window {
 
                 // Status Pill Center
                 VerticalLayout {
+                    horizontal-stretch: 0;
                     alignment: center;
                     Rectangle {
+                        width: pill-txt.preferred-width + 42px;
                         height: 26px;
                         border-radius: 13px;
                         background: Theme.surface-2;
@@ -808,7 +857,7 @@ export component MainWindow inherits Window {
                                     drop-shadow-color: Theme.success;
                                 }
                             }
-                            Text {
+                            pill-txt := Text {
                                 text: root.header-status-text;
                                 font-size: 11.5px;
                                 color: Theme.text-secondary;
@@ -1098,6 +1147,8 @@ export component MainWindow inherits Window {
                     preview-subject: root.mail-preview-subject;
                     preview-meta: root.mail-preview-meta;
                     preview-body: root.mail-preview-body;
+                    preview-image: root.mail-preview-image;
+                    has-preview-image: root.mail-has-preview-image;
                     refresh-emails => { root.refresh-emails(); }
                     clear-all-emails => { root.clear-all-emails(); }
                     select-email(id) => { root.select-email(id); }
@@ -1136,6 +1187,7 @@ export component MainWindow inherits Window {
                     history-items: root.fz-history-items;
                     queue-summary: root.fz-queue-summary;
                     queue-collapsed <=> root.fz-queue-collapsed;
+                    queue-active-tab <=> root.fz-queue-active-tab;
                     queue-count-active: root.fz-queue-count-active;
                     queue-count-done: root.fz-queue-count-done;
                     queue-count-failed: root.fz-queue-count-failed;
@@ -1228,9 +1280,9 @@ export component MainWindow inherits Window {
                     minimize-to-tray <=> root.cfg-minimize-to-tray;
                     auto-optimize-php <=> root.cfg-auto-optimize-php;
                     admin-vhost-mode <=> root.cfg-admin-vhost-mode;
-                    low-spec-mode <=> root.cfg-low-spec-mode;
                     db-naming-mode <=> root.cfg-db-naming-mode;
                     demo-servers: root.cfg-demo-servers;
+                    demo-overflow-labels: root.cfg-demo-overflow-labels;
                     active-server-index <=> root.cfg-active-server-index;
                     srv-name <=> root.cfg-srv-name;
                     srv-domain <=> root.cfg-srv-domain;
@@ -1255,6 +1307,7 @@ export component MainWindow inherits Window {
                     pick-color-now => { root.settings-pick-color(); }
                     add-demo-server => { root.settings-add-demo-server(); }
                     select-demo-server(i) => { root.settings-select-demo-server(i); }
+                    set-default-demo-server(i) => { root.settings-set-default-demo-server(i); }
                     update-active-demo-server => { root.settings-update-demo-server(); }
                     delete-demo-server(i) => { root.settings-delete-demo-server(i); }
                     open-quick-paste => { root.active-modal = "quick-paste-server"; }
@@ -1310,10 +1363,29 @@ export component MainWindow inherits Window {
                     cfg-prod-web-domain <=> root.pro-cfg-prod-web-domain;
                     cfg-prod-da-user <=> root.pro-cfg-prod-da-user;
                     cfg-prod-da-port <=> root.pro-cfg-prod-da-port;
-                    schema-module <=> root.pro-schema-module;
-                    schema-items: root.pro-schema-items;
+                    schema-global-lang <=> root.pro-schema-global-lang;
+                    schema-file-labels: root.pro-schema-file-labels;
+                    schema-current-file-label <=> root.pro-schema-current-file-label;
+                    schema-is-saving: root.pro-schema-is-saving;
+                    schema-status-text: root.pro-schema-status-text;
+                    schema-create-preset-labels: root.pro-schema-create-preset-labels;
+                    schema-create-preset-keys: root.pro-schema-create-preset-keys;
+                    schema-create-preset-index <=> root.pro-schema-create-preset-index;
+                    schema-create-preset-label <=> root.pro-schema-create-preset-label;
+                    schema-create-type-key <=> root.pro-schema-create-type-key;
+                    schema-create-type-title <=> root.pro-schema-create-type-title;
+                    schema-type-tabs: root.pro-schema-type-tabs;
+                    schema-active-module <=> root.pro-schema-active-module;
+                    schema-skeleton-label: root.pro-schema-skeleton-label;
+                    schema-skeleton-confirm-msg: root.pro-schema-skeleton-confirm-msg;
+                    schema-form-rows: root.pro-schema-form-rows;
+                    schema-right-tab <=> root.pro-schema-right-tab;
                     schema-editor-json <=> root.pro-schema-editor-json;
-                    schema-preset-names: root.pro-schema-preset-names;
+                    schema-apply-preset-choices: root.pro-schema-apply-preset-choices;
+                    schema-modal <=> root.pro-schema-modal;
+                    schema-modal-target <=> root.pro-schema-modal-target;
+                    schema-modal-input-1 <=> root.pro-schema-modal-input-1;
+                    schema-modal-input-2 <=> root.pro-schema-modal-input-2;
                     font-source-mode <=> root.pro-font-source-mode;
                     font-search-query <=> root.pro-font-search-query;
                     font-results: root.pro-font-results;
@@ -1409,10 +1481,34 @@ export component MainWindow inherits Window {
                     push-tools => { root.pro-push-tools(); }
                     cleanup-tools => { root.pro-cleanup-tools(); }
                     download-package => { root.pro-download-package(); }
-                    schema-select-module(m) => { root.pro-schema-select-module(m); }
-                    schema-add-subtype(k) => { root.pro-schema-add-subtype(k); }
-                    schema-apply-preset(p) => { root.pro-schema-apply-preset(p); }
+                    schema-init => { root.pro-schema-init(); }
+                    schema-toggle-global-lang(v) => { root.pro-schema-toggle-global-lang(v); }
+                    schema-select-file(f) => { root.pro-schema-select-file(f); }
                     schema-save => { root.pro-schema-save(); }
+                    schema-select-type(k) => { root.pro-schema-select-type(k); }
+                    schema-create-type(p, k, t) => { root.pro-schema-create-type(p, k, t); }
+                    schema-delete-type(k) => { root.pro-schema-delete-type(k); }
+                    schema-apply-preset-to-type(m, p) => { root.pro-schema-apply-preset-to-type(m, p); }
+                    schema-init-skeleton => { root.pro-schema-init-skeleton(); }
+                    schema-update-bool(p, v) => { root.pro-schema-update-bool(p, v); }
+                    schema-update-text(p, v) => { root.pro-schema-update-text(p, v); }
+                    schema-delete-option(p) => { root.pro-schema-delete-option(p); }
+                    schema-add-custom-option(m, k) => { root.pro-schema-add-custom-option(m, k); }
+                    schema-add-website-amp(p) => { root.pro-schema-add-website-amp(p); }
+                    schema-add-website-route(p) => { root.pro-schema-add-website-route(p); }
+                    schema-update-status-entry(p, ok, nk, nv) => { root.pro-schema-update-status-entry(p, ok, nk, nv); }
+                    schema-add-status-entry(p, k, v) => { root.pro-schema-add-status-entry(p, k, v); }
+                    schema-update-image-dims(p, w, rw, rh, sc) => { root.pro-schema-update-image-dims(p, w, rw, rh, sc); }
+                    schema-override-thumb(p, t) => { root.pro-schema-override-thumb(p, t); }
+                    schema-auto-size-image(p) => { root.pro-schema-auto-size-image(p); }
+                    schema-add-image(p, n, k) => { root.pro-schema-add-image(p, n, k); }
+                    schema-add-album(p, n, k) => { root.pro-schema-add-album(p, n, k); }
+                    schema-add-category-level(m, l) => { root.pro-schema-add-category-level(m, l); }
+                    schema-add-options2(p, k, t, ty, l) => { root.pro-schema-add-options2(p, k, t, ty, l); }
+                    schema-toggle-options2-lang(p, k, l) => { root.pro-schema-toggle-options2-lang(p, k, l); }
+                    schema-move-module(m, d) => { root.pro-schema-move-module(m, d); }
+                    schema-reorder-module(m, idx) => { root.pro-schema-reorder-module(m, idx); }
+                    schema-slugify-name(s) => { return root.pro-schema-slugify-name(s); }
                     font-mode-changed(m) => { root.pro-font-mode-changed(m); }
                     font-search(q) => { root.pro-font-search(q); }
                     font-reindex => { root.pro-font-reindex(); }
@@ -1507,6 +1603,9 @@ export component MainWindow inherits Window {
         width: parent.width;
         height: parent.height;
         active-modal <=> root.active-modal;
+        fm-editor-path <=> root.pro-fm-editor-path;
+        fm-editor-content <=> root.pro-fm-editor-content;
+        fm-save-file => { root.pro-fm-save-file(); }
         cfg-editor-title: root.modal-cfg-title;
         cfg-editor-path: root.modal-cfg-path;
         cfg-editor-content <=> root.modal-cfg-content;
@@ -1685,6 +1784,35 @@ export component MainWindow inherits Window {
                 let d = (self.mouse-x - self.pressed-x) / 1px;
                 root.resize-window(d, 0, -d, 0);
             }
+        }
+    }
+
+    // Global Tooltip Overlay (always on top, clamped to window bounds)
+    if TooltipState.visible && TooltipState.text != "": Rectangle {
+        property <length> tt-w: tt-txt.preferred-width + 16px;
+        property <length> tt-h: 26px;
+        property <length> raw-x: TooltipState.anchor-x + (TooltipState.anchor-w - self.tt-w) / 2;
+        property <length> below-y: TooltipState.anchor-y + TooltipState.anchor-h + 6px;
+        property <length> above-y: TooltipState.anchor-y - self.tt-h - 6px;
+        x: Math.max(8px, Math.min(self.raw-x, root.width - self.tt-w - 8px));
+        y: (self.below-y + self.tt-h + 8px > root.height) ? Math.max(8px, self.above-y) : self.below-y;
+        width: self.tt-w;
+        height: self.tt-h;
+        border-radius: 6px;
+        background: #0B1120;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        drop-shadow-blur: 8px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: #00000066;
+        z: 9999;
+        tt-txt := Text {
+            text: TooltipState.text;
+            font-size: 11px;
+            font-weight: 600;
+            color: #F8FAFC;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 }

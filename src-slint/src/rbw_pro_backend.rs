@@ -1207,11 +1207,7 @@ pub fn save_dynamic_image_as_webp_with_options(
         let _ = fs::create_dir_all(parent);
     }
 
-    let work_img = if deep && quality <= 100 {
-        img.blur(0.45)
-    } else {
-        img.clone()
-    };
+    let work_img = img.clone();
 
     let rgba = work_img.to_rgba8();
     let (w, h) = rgba.dimensions();
@@ -1228,7 +1224,7 @@ pub fn save_dynamic_image_as_webp_with_options(
             webp::Encoder::from_rgb(rgb.as_raw(), w, h).encode_lossless()
         }
     } else {
-        let q = if deep { quality.min(80) } else { quality };
+        let q = if deep { quality.min(92) } else { quality };
         let q_f32 = q.clamp(1, 100) as f32;
         if has_alpha {
             webp::Encoder::from_rgba(rgba.as_raw(), w, h).encode(q_f32)
@@ -6036,6 +6032,13 @@ pub fn handle_seed_images_endpoint(query: &HashMap<String, String>, body_obj: &M
                     record_count: 0,
                 };
                 let sub_cfg = sub_map.get(&sub_type).unwrap_or(&fallback_sub);
+                if sub_cfg.has_images && selected_images.is_empty() {
+                    errors.push(format!(
+                        "Type '{}' ({}) có cấu hình hình ảnh (photo) nhưng chưa chọn hình nào.",
+                        sub_cfg.title, sub_type
+                    ));
+                    continue;
+                }
                 let is_static_target = base_table == "static" || sub_cfg.is_static_photo;
                 let count_for_sub = if is_static_target {
                     1
@@ -7306,6 +7309,9 @@ fn update_php_config_file(path: &Path, db_name: &str, site_path: &str) -> bool {
     let re_pass_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"](?:password|pass|db_pass)['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
     let re_url_var = Regex::new(r#"(?i)(\$[a-zA-Z_][a-zA-Z0-9_]*(?:\s*\[\s*['"][^'"]*['"]\s*\])*\s*\[\s*['"]url['"]\s*\]\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
     let re_cfg_folder = Regex::new(r#"(?i)(\$config_folder\s*=\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_cfg_url_srv = Regex::new(r#"(?i)(\$config_url\s*=\s*\$_SERVER\s*\[\s*['"](?:SERVER_NAME|HTTP_HOST)['"]\s*\]\s*\.\s*['"])[^'"]*(['"]\s*;)"#).unwrap();
+    let re_cfg_url_http = Regex::new(r#"(?i)(\$config_url\s*=\s*['"]https?://)[^'"]*(['"]\s*;)"#).unwrap();
+    let re_cfg_url_plain = Regex::new(r#"(?i)(\$config_url\s*=\s*['"])[^'"$][^'"]*(['"]\s*;)"#).unwrap();
 
     let re_def_name = Regex::new(r#"(?i)(define\s*\(\s*['"](?:DB_NAME|DB_DATABASE)['"]\s*,\s*['"])[^'"]*(['"]\s*\))"#).unwrap();
     let re_def_host = Regex::new(r#"(?i)(define\s*\(\s*['"]DB_HOST['"]\s*,\s*['"])[^'"]*(['"]\s*\))"#).unwrap();
@@ -7330,6 +7336,12 @@ fn update_php_config_file(path: &Path, db_name: &str, site_path: &str) -> bool {
     res = re_pass_var.replace_all(&res, |caps: &regex::Captures| format!("{}{}", &caps[1], &caps[2])).to_string();
     res = re_url_var.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], site_path, &caps[2])).to_string();
     res = re_cfg_folder.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], folder_val, &caps[2])).to_string();
+    res = re_cfg_url_srv.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], folder_val, &caps[2])).to_string();
+    if re_cfg_url_http.is_match(&res) {
+        res = re_cfg_url_http.replace_all(&res, |caps: &regex::Captures| format!("{}localhost{}{}", &caps[1], folder_val, &caps[2])).to_string();
+    } else {
+        res = re_cfg_url_plain.replace_all(&res, |caps: &regex::Captures| format!("{}localhost{}{}", &caps[1], folder_val, &caps[2])).to_string();
+    }
 
     res = re_def_name.replace_all(&res, |caps: &regex::Captures| format!("{}{}{}", &caps[1], db_name, &caps[2])).to_string();
     res = re_def_host.replace_all(&res, |caps: &regex::Captures| format!("{}localhost{}", &caps[1], &caps[2])).to_string();
@@ -8394,13 +8406,19 @@ pub fn handle_capture_screenshot(project_name: &str, category: &str) -> Value {
 
     let mut captured_ok = false;
 
-    // 1. Determine website URL
-    let target_url = if !proj.rel_path.is_empty() {
-        format!("http://localhost/{}/", proj.rel_path.trim_matches('/'))
-    } else if !category.is_empty() {
-        format!("http://localhost/{}/{}/", category, project_name)
+    // 1. Determine website URL (respect configured web_port)
+    let web_port = crate::config::load_app_settings().web_port;
+    let host_part = if web_port == 80 || web_port == 0 {
+        "http://localhost".to_string()
     } else {
-        format!("http://localhost/{}/", project_name)
+        format!("http://localhost:{}", web_port)
+    };
+    let target_url = if !proj.rel_path.is_empty() {
+        format!("{}/{}/", host_part, proj.rel_path.trim_matches('/'))
+    } else if !category.is_empty() {
+        format!("{}/{}/{}/", host_part, category, project_name)
+    } else {
+        format!("{}/{}/", host_part, project_name)
     };
 
     // 2. Verify website is online and not returning HTTP/PHP/DB error before capturing
@@ -8880,10 +8898,14 @@ fn resolve_fm_target(
     let demo_server_id = demo_dep
         .and_then(|d| d.get("demo_server_id"))
         .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| proj_cfg.get("demo_server_id").and_then(|v| v.as_str()))
         .unwrap_or("");
     let custom_domain = demo_dep
         .and_then(|d| d.get("custom_domain"))
         .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| proj_cfg.get("custom_domain").and_then(|v| v.as_str()))
         .unwrap_or("");
     let srv = resolve_demo_server_cfg(&proj_cfg, demo_server_id, custom_domain)?;
 
@@ -8892,6 +8914,14 @@ fn resolve_fm_target(
         .and_then(|v| v.as_str())
         .map(|s| s.trim().trim_matches('/').to_string())
         .filter(|s| !s.is_empty())
+        .or_else(|| {
+            proj_cfg
+                .get("matched_folder")
+                .or_else(|| proj_cfg.get("demo_path"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().trim_matches('/').to_string())
+                .filter(|s| !s.is_empty())
+        })
         .unwrap_or_else(|| proj.rel_path.replace('\\', "/"));
 
     let base_root = join_remote_path(&srv.ftp_root, &demo_sub);
@@ -12839,23 +12869,12 @@ pub fn handle_deploy_demo_or_prod(
         let _ = fs::remove_dir_all(&tmp_dir);
 
         match bridge_res {
-            Ok(v) if v.get("status").and_then(|s| s.as_str()) == Some("success") => {
-                if let Some(logs) = v.get("logs").and_then(|l| l.as_array()) {
-                    for l in logs {
-                        if let Some(ls) = l.as_str() {
-                            write_job_log(
-                                job_id,
-                                json!({ "status": "info", "step": 3, "progress": 94, "log": format!("✈️ [Bridge] {}", ls) }),
-                            );
-                        }
-                    }
-                }
-            }
-            Ok(v) => {
+            Ok(v) if v.get("status").and_then(|s| s.as_str()) != Some("success") => {
                 let err_msg = v.get("message").and_then(|s| s.as_str()).unwrap_or("Bridge báo lỗi");
                 write_job_log(job_id, json!({ "status": "error", "step": 3, "message": err_msg }));
                 return json!({ "status": "error", "message": err_msg });
             }
+            Ok(_) => {}
             Err(e) => {
                 write_job_log(job_id, json!({ "status": "error", "step": 3, "message": e }));
                 return json!({ "status": "error", "message": e });
@@ -15099,8 +15118,11 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
                     obj.remove("demo_db_user");
                     obj.remove("demo_db_pass");
                     obj.insert("has_demo".to_string(), Value::Bool(false));
+                    if let Some(dep) = obj.get_mut("deployed").and_then(|v| v.as_object_mut()) {
+                        dep.remove("demo");
+                    }
                 } else {
-                    for key in ["demo_server_id", "matched_folder", "url", "custom_domain", "db_name", "db_user", "db_pass"] {
+                    for key in ["demo_server_id", "matched_folder", "demo_url", "url", "custom_domain", "db_name", "db_user", "db_pass"] {
                         let v = get_param(key);
                         if !v.is_empty() {
                             let cfg_key = match key {
@@ -15114,6 +15136,26 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
                         }
                     }
                     obj.insert("has_demo".to_string(), Value::Bool(true));
+
+                    let srv_id = obj.get("demo_server_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let mf = obj.get("matched_folder").and_then(|v| v.as_str()).unwrap_or("").trim_matches('/').to_string();
+                    let d_url = obj.get("demo_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let c_dom = obj.get("custom_domain").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let db_n = obj.get("demo_db_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let db_u = obj.get("demo_db_user").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let db_p = obj.get("demo_db_pass").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let dep_entry = obj.entry("deployed").or_insert_with(|| json!({}));
+                    if let Some(dep_obj) = dep_entry.as_object_mut() {
+                        dep_obj.insert("demo".to_string(), json!({
+                            "demo_server_id": srv_id,
+                            "demo_path": mf,
+                            "url": d_url,
+                            "custom_domain": c_dom,
+                            "db_name": db_n,
+                            "db_user": db_u,
+                            "db_pass": db_p,
+                        }));
+                    }
                 }
             }
             save_project_config_entry(&project, &category, cfg);

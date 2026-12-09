@@ -3,8 +3,9 @@ import { Theme } from "theme.slint";
 import {
     ProBackupItemRow, ProCategoryRow, ProFmTreeRow, ProFontItemRow, ProFontVariantChip, ProHistoryItemRow,
     ProHostFileRow, ProImageItemRow, ProMediaGroupRow, ProProjectRow,
-    ProSchemaItemRow, ProSeedSubTypeRow, ProSyncDiffLine, ProSyncItemRow
+    ProSchemaFieldRow, ProSchemaPresetChoiceRow, ProSchemaTypeTabRow, ProSeedSubTypeRow, ProSyncDiffLine, ProSyncItemRow
 } from "types.slint";
+import { SchemaBuilderTab } from "schema_builder_tab.slint";
 import { Btn, Card, CustomInput, CustomSearchBox, CustomSelect, CustomTextArea, IconBtn, Pill, SegBar, SegBtn, SvgIcon, SwitchSmall, Tag, Tile } from "widgets.slint";
 
 component SubTabNavBtn inherits Rectangle {
@@ -285,7 +286,8 @@ component ProProjectCard inherits Card {
                 }
             }
 
-            if pta.has-hover: IconBtn {
+            IconBtn {
+                visible: pta.has-hover || self.is-hovered;
                 x: parent.width - self.width - 6px;
                 y: 6px;
                 size: 26px;
@@ -346,7 +348,8 @@ component ProProjectCard inherits Card {
                 size: 22px;
                 icon-size: 12px;
                 variant: "ghost";
-                icon: @image-url("icons/pipette.svg");
+                tooltip: "Mở link Design";
+                icon: @image-url("icons/image.svg");
                 clicked => { root.open-web(proj.design-url); }
             }
         }
@@ -537,11 +540,29 @@ export component ProTab inherits VerticalLayout {
     in-out property <string> cfg-notes: "";
 
     // Sub-tab 2: Schema Builder
-    in-out property <string> schema-module: "type-photo";
-    in property <[ProSchemaItemRow]> schema-items: [];
+    in-out property <bool> schema-global-lang: false;
+    in property <[string]> schema-file-labels: [];
+    in-out property <string> schema-current-file-label: "type-products.php";
+    in property <bool> schema-is-saving: false;
+    in property <string> schema-status-text: "";
+    in property <[string]> schema-create-preset-labels: [];
+    in property <[string]> schema-create-preset-keys: [];
+    in-out property <int> schema-create-preset-index: 0;
+    in-out property <string> schema-create-preset-label: "-- Trống (Mặc định) --";
+    in-out property <string> schema-create-type-key: "";
+    in-out property <string> schema-create-type-title: "";
+    in property <[ProSchemaTypeTabRow]> schema-type-tabs: [];
+    in-out property <string> schema-active-module: "";
+    in property <string> schema-skeleton-label: "";
+    in property <string> schema-skeleton-confirm-msg: "";
+    in property <[ProSchemaFieldRow]> schema-form-rows: [];
+    in-out property <string> schema-right-tab: "preview";
     in-out property <string> schema-editor-json: "";
-    in-out property <string> schema-new-key: "";
-    in property <[string]> schema-preset-names: [];
+    in property <[ProSchemaPresetChoiceRow]> schema-apply-preset-choices: [];
+    in-out property <string> schema-modal: "";
+    in-out property <string> schema-modal-target: "";
+    in-out property <string> schema-modal-input-1: "";
+    in-out property <string> schema-modal-input-2: "";
 
     // Sub-tab 3: Fonts
     in-out property <string> font-source-mode: "local";
@@ -656,10 +677,34 @@ export component ProTab inherits VerticalLayout {
     callback cleanup-tools();
     callback download-package();
 
-    callback schema-select-module(string);
-    callback schema-add-subtype(string);
-    callback schema-apply-preset(string);
+    callback schema-init();
+    callback schema-toggle-global-lang(bool);
+    callback schema-select-file(string);
     callback schema-save();
+    callback schema-select-type(string);
+    callback schema-create-type(string, string, string);
+    callback schema-delete-type(string);
+    callback schema-apply-preset-to-type(string, string);
+    callback schema-init-skeleton();
+    callback schema-update-bool(string, bool);
+    callback schema-update-text(string, string);
+    callback schema-delete-option(string);
+    callback schema-add-custom-option(string, string);
+    callback schema-add-website-amp(string);
+    callback schema-add-website-route(string);
+    callback schema-update-status-entry(string, string, string, string);
+    callback schema-add-status-entry(string, string, string);
+    callback schema-update-image-dims(string, string, string, string, string);
+    callback schema-override-thumb(string, string);
+    callback schema-auto-size-image(string);
+    callback schema-add-image(string, string, string);
+    callback schema-add-album(string, string, string);
+    callback schema-add-category-level(string, string);
+    callback schema-add-options2(string, string, string, string, bool);
+    callback schema-toggle-options2-lang(string, string, bool);
+    callback schema-move-module(string, string);
+    callback schema-reorder-module(string, int);
+    pure callback schema-slugify-name(string) -> string;
 
     callback font-mode-changed(string);
     callback font-search(string);
@@ -1070,7 +1115,8 @@ export component ProTab inherits VerticalLayout {
                                             size: 24px;
                                             icon-size: 12px;
                                             variant: "ghost";
-                                            icon: @image-url("icons/pipette.svg");
+                                            tooltip: "Mở link Design";
+                                            icon: @image-url("icons/image.svg");
                                             clicked => { root.open-url(proj.design-url); }
                                         }
                                     }
@@ -1619,13 +1665,19 @@ export component ProTab inherits VerticalLayout {
                             spacing: 6px;
                             if root.detail-has-demo: HorizontalLayout {
                                 spacing: 10px;
-                                Tag { label: "DEMO"; tone: "success"; }
-                                Text { text: root.detail-demo-url; font-family: "Cascadia Code"; font-size: 12px; color: Theme.primary-text; vertical-alignment: center; overflow: elide; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Tag { label: "DEMO"; tone: "success"; }
+                                }
+                                Text { horizontal-stretch: 1; text: root.detail-demo-url; font-family: "Cascadia Code"; font-size: 12px; color: Theme.primary-text; vertical-alignment: center; overflow: elide; }
                             }
                             if root.cfg-prod-web-domain != "": HorizontalLayout {
                                 spacing: 10px;
-                                Tag { label: "PROD"; tone: "primary"; }
-                                Text { text: root.cfg-prod-web-domain + " (" + root.cfg-prod-ftp-host + ")"; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Tag { label: "PROD"; tone: "primary"; }
+                                }
+                                Text { horizontal-stretch: 1; text: root.cfg-prod-web-domain + " (" + root.cfg-prod-ftp-host + ")"; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
                             }
                         }
                     }
@@ -1680,65 +1732,60 @@ export component ProTab inherits VerticalLayout {
             }
         }
 
-        // SUB-TAB 2: SCHEMA BUILDER
-        if active-sub-tab == "schema": VerticalLayout {
-            vertical-stretch: 1; spacing: 10px;
-            HorizontalLayout {
-                alignment: space-between;
-                HorizontalLayout {
-                    spacing: 6px;
-                    Btn { label: "Photo"; small: true; variant: "ghost"; active: schema-module == "type-photo"; clicked => { root.schema-select-module("type-photo"); } }
-                    Btn { label: "Static"; small: true; variant: "ghost"; active: schema-module == "type-static"; clicked => { root.schema-select-module("type-static"); } }
-                    Btn { label: "News"; small: true; variant: "ghost"; active: schema-module == "type-news"; clicked => { root.schema-select-module("type-news"); } }
-                    Btn { label: "Products"; small: true; variant: "ghost"; active: schema-module == "type-products"; clicked => { root.schema-select-module("type-products"); } }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    CustomSelect { width: 165px; small: true; model: root.schema-preset-names; placeholder: "Preset mẫu..."; selected(v) => { root.schema-apply-preset(v); } }
-                    CustomInput { width: 145px; small: true; text <=> root.schema-new-key; placeholder: "sub-type mới..."; }
-                    Btn { has-icon: true; icon: @image-url("icons/plus.svg"); label: "Thêm"; small: true; variant: "ghost"; clicked => { root.schema-add-subtype(root.schema-new-key); } }
-                    Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu Schema"; small: true; variant: "primary"; clicked => { root.schema-save(); } }
-                }
-            }
-            HorizontalLayout {
-                vertical-stretch: 1; spacing: 10px;
-                Card {
-                    width: 280px;
-                    clip: true;
-                    ScrollView {
-                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
-                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
-                        width: 100%; height: 100%;
-                        VerticalLayout {
-                            alignment: start;
-                            for st in root.schema-items: Rectangle {
-                                height: 48px;
-                                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
-                                HorizontalLayout {
-                                    padding-left: 10px; padding-right: 10px; alignment: space-between;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        Text { text: st.sub-key + " (" + st.sub-title + ")"; font-size: 12px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
-                                        Text { text: st.table-name + " · " + st.ratio-str; font-size: 11px; color: Theme.text-muted; overflow: elide; }
-                                    }
-                                    VerticalLayout { alignment: center; Tag { label: st.kind-str; tone: "primary"; } }
-                                }
-                            }
-                        }
-                    }
-                }
-                Card {
-                    horizontal-stretch: 1;
-                    clip: true;
-                    CustomTextArea {
-                        width: 100%; height: 100%;
-                        mono: true;
-                        border-width: 0px;
-                        text <=> root.schema-editor-json;
-                        font-size: 12px;
-                    }
-                }
-            }
+        // SUB-TAB 2: VISUAL SCHEMA BUILDER (100% parity with #d_tab-schema)
+        if active-sub-tab == "schema": SchemaBuilderTab {
+            vertical-stretch: 1;
+            project-name: root.detail-name;
+            global-lang <=> root.schema-global-lang;
+            file-labels: root.schema-file-labels;
+            current-file-label <=> root.schema-current-file-label;
+            is-saving: root.schema-is-saving;
+            status-text: root.schema-status-text;
+            create-preset-labels: root.schema-create-preset-labels;
+            create-preset-keys: root.schema-create-preset-keys;
+            create-preset-index <=> root.schema-create-preset-index;
+            create-preset-label <=> root.schema-create-preset-label;
+            create-type-key <=> root.schema-create-type-key;
+            create-type-title <=> root.schema-create-type-title;
+            type-tabs: root.schema-type-tabs;
+            active-module <=> root.schema-active-module;
+            skeleton-label: root.schema-skeleton-label;
+            skeleton-confirm-msg: root.schema-skeleton-confirm-msg;
+            form-rows: root.schema-form-rows;
+            right-tab <=> root.schema-right-tab;
+            live-json: root.schema-editor-json;
+            apply-preset-choices: root.schema-apply-preset-choices;
+            sb-modal <=> root.schema-modal;
+            modal-target-path <=> root.schema-modal-target;
+            modal-input-1 <=> root.schema-modal-input-1;
+            modal-input-2 <=> root.schema-modal-input-2;
+            toggle-global-lang(v) => { root.schema-toggle-global-lang(v); }
+            select-file(f) => { root.schema-select-file(f); }
+            save-schema => { root.schema-save(); }
+            select-type(k) => { root.schema-select-type(k); }
+            create-type(p, k, t) => { root.schema-create-type(p, k, t); }
+            delete-type(k) => { root.schema-delete-type(k); }
+            apply-preset-to-type(m, p) => { root.schema-apply-preset-to-type(m, p); }
+            init-skeleton => { root.schema-init-skeleton(); }
+            update-bool(p, v) => { root.schema-update-bool(p, v); }
+            update-text(p, v) => { root.schema-update-text(p, v); }
+            delete-option(p) => { root.schema-delete-option(p); }
+            add-custom-option(m, k) => { root.schema-add-custom-option(m, k); }
+            add-website-amp(p) => { root.schema-add-website-amp(p); }
+            add-website-route(p) => { root.schema-add-website-route(p); }
+            update-status-entry(p, ok, nk, nv) => { root.schema-update-status-entry(p, ok, nk, nv); }
+            add-status-entry(p, k, v) => { root.schema-add-status-entry(p, k, v); }
+            update-image-dims(p, w, rw, rh, sc) => { root.schema-update-image-dims(p, w, rw, rh, sc); }
+            override-thumb(p, t) => { root.schema-override-thumb(p, t); }
+            auto-size-image(p) => { root.schema-auto-size-image(p); }
+            add-image(p, n, k) => { root.schema-add-image(p, n, k); }
+            add-album(p, n, k) => { root.schema-add-album(p, n, k); }
+            add-category-level(m, l) => { root.schema-add-category-level(m, l); }
+            add-options2(p, k, t, ty, l) => { root.schema-add-options2(p, k, t, ty, l); }
+            toggle-options2-lang(p, k, l) => { root.schema-toggle-options2-lang(p, k, l); }
+            move-module(m, d) => { root.schema-move-module(m, d); }
+            reorder-module(m, idx) => { root.schema-reorder-module(m, idx); }
+            slugify-name(s) => { return root.schema-slugify-name(s); }
         }
 
         // SUB-TAB 3: FONTS (matching #d_tab-fonts in ui/pro/index.html)
@@ -3157,7 +3204,7 @@ export component ProTab inherits VerticalLayout {
                                         Text { horizontal-stretch: 1; text: "Tên File / Thư mục"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                         Text { width: 90px; text: "Kích thước"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                         Text { width: 135px; text: "Ngày sửa"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                        Text { width: 76px; text: "Thao tác"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        Text { width: 90px; text: "Thao tác"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                                     }
                                 }
                                 ScrollView {
@@ -3205,7 +3252,7 @@ export component ProTab inherits VerticalLayout {
                                                 Text { width: 90px; text: entry.is-dir ? "—" : entry.size-str; font-family: "Cascadia Code"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
                                                 Text { width: 135px; text: entry.modified; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
                                                 HorizontalLayout {
-                                                    width: 76px; spacing: 4px; alignment: end;
+                                                    width: 90px; spacing: 4px; alignment: end;
                                                     if !entry.is-dir: VerticalLayout { alignment: center; IconBtn { size: 26px; tooltip: "Mở trong IDE"; icon: @image-url("icons/code.svg"); clicked => { root.fm-open-vscode(entry.entry-path); } } }
                                                     if !entry.is-dir: VerticalLayout { alignment: center; IconBtn { size: 26px; tooltip: "Sửa nhanh"; icon: @image-url("icons/edit.svg"); clicked => { root.fm-open-file(entry.entry-path); } } }
                                                     VerticalLayout { alignment: center; IconBtn { size: 26px; tooltip: "Xóa"; variant: "danger"; icon: @image-url("icons/trash.svg"); clicked => { root.fm-delete-file(entry.entry-path); } } }
@@ -3214,29 +3261,6 @@ export component ProTab inherits VerticalLayout {
                                         }
                                     }
                                 }
-                            }
-                        }
-
-                        // Optional Quick Code Editor drawer (only shown when user clicks Edit icon)
-                        if root.fm-editor-path != "": Rectangle {
-                            height: 210px;
-                            border-radius: 10px;
-                            border-width: 1px;
-                            border-color: Theme.border;
-                            background: Theme.surface-2;
-                            clip: true;
-                            VerticalLayout {
-                                padding: 10px; spacing: 8px;
-                                HorizontalLayout {
-                                    alignment: space-between;
-                                    Text { text: root.fm-editor-path; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        Btn { has-icon: true; icon: @image-url("icons/save.svg"); label: "Lưu lên Host"; small: true; variant: "primary"; clicked => { root.fm-save-file(); } }
-                                        IconBtn { size: 26px; icon: @image-url("icons/x.svg"); clicked => { root.fm-editor-path = ""; root.fm-editor-content = ""; } }
-                                    }
-                                }
-                                CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.fm-editor-content; font-size: 12px; }
                             }
                         }
                     }
@@ -3476,7 +3500,10 @@ export component ProTab inherits VerticalLayout {
 
                         if !root.sync-is-scanning && root.sync-scanned && root.sync-diff-entries.length == 0: VerticalLayout {
                             alignment: center; spacing: 8px;
-                            SvgIcon { source: @image-url("icons/checkCircle.svg"); size: 32px; icon-color: Theme.primary; }
+                            HorizontalLayout {
+                                alignment: center;
+                                SvgIcon { source: @image-url("icons/checkCircle.svg"); size: 32px; icon-color: Theme.primary; }
+                            }
                             Text {
                                 text: root.sync-total-count == 0 ? "Tất cả file đã đồng bộ hoàn hảo!" : "Không có file nào khớp bộ lọc hiện tại";
                                 font-size: 14px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center;
@@ -3644,9 +3671,10 @@ export component ProTab inherits VerticalLayout {
                                     HorizontalLayout {
                                         padding-left: 12px; padding-right: 12px; alignment: space-between;
                                         VerticalLayout {
+                                            horizontal-stretch: 1;
                                             alignment: center; spacing: 2px;
-                                            Text { text: bk.backup-id + " · " + bk.source-kind; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; }
-                                            Text { text: bk.created-at + " · " + bk.files-count-str; font-size: 11px; color: Theme.text-muted; }
+                                            Text { text: (bk.note != "" ? bk.note : bk.backup-id) + " · " + bk.source-kind; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                            Text { text: bk.backup-id + (bk.created-at != "" ? " · " + bk.created-at : "") + (bk.files-count-str != "" ? " · " + bk.files-count-str : ""); font-size: 11px; color: Theme.text-muted; overflow: elide; }
                                         }
                                         HorizontalLayout {
                                             spacing: 6px;

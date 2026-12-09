@@ -1,0 +1,232 @@
+import { Theme } from "theme.slint";
+import { SvgIcon } from "widgets.slint";
+
+component TrayActionRow inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <string> tone: "default"; // "default" | "success" | "danger"
+    callback clicked();
+
+    height: 34px;
+    background:
+        ta.has-hover ? (
+            tone == "danger" ? Theme.danger-soft :
+            tone == "success" ? Theme.success-soft :
+            Theme.surface-2
+        ) : transparent;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: root.icon;
+                size: 14px;
+                icon-color:
+                    root.tone == "danger" ? Theme.danger-text :
+                    root.tone == "success" ? Theme.success-text :
+                    Theme.text-secondary;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            font-size: 12.5px;
+            font-weight: 500;
+            color:
+                root.tone == "danger" ? Theme.danger-text :
+                root.tone == "success" ? Theme.success-text :
+                Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TraySvcRow inherits Rectangle {
+    in property <string> name;
+    in property <bool> running: false;
+    callback toggle();
+
+    height: 34px;
+    background: row-ta.has-hover ? Theme.surface-2 : transparent;
+
+    row-ta := TouchArea {}
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        alignment: space-between;
+        HorizontalLayout {
+            spacing: 9px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: root.running ? Theme.success : Theme.text-muted;
+                    drop-shadow-blur: root.running ? 6px : 0px;
+                    drop-shadow-color: root.running ? Theme.success : transparent;
+                }
+            }
+            Text {
+                text: root.name;
+                font-size: 12.5px;
+                font-weight: 500;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 22px;
+                min-width: 44px;
+                border-radius: 6px;
+                border-width: root.running ? 0px : 1px;
+                border-color: Theme.border;
+                background: root.running ? Theme.success-soft : (btn-ta.has-hover ? Theme.surface-3 : transparent);
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    Text {
+                        text: root.running ? "Chạy" : "Bật";
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: root.running ? Theme.success-text : Theme.text-muted;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+                btn-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.toggle(); }
+                }
+            }
+        }
+    }
+}
+
+export component TrayPopup inherits Window {
+    in property <string> web-label: "Apache";
+    in property <string> php-label: "PHP FastCGI";
+    in property <bool> web-running: false;
+    in property <bool> php-running: false;
+    in property <bool> mysql-running: false;
+
+    callback toggle-service(string);
+    callback start-all();
+    callback stop-all();
+    callback open-dashboard();
+    callback open-pma();
+    callback open-localhost();
+    callback quit-app();
+    callback hide-popup();
+
+    title: "RBWStudio Tray";
+    width: 270px;
+    height: 416px;
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.surface;
+        clip: true;
+
+        VerticalLayout {
+            padding-top: 2px;
+            padding-bottom: 6px;
+            spacing: 0px;
+
+            // Header
+            Rectangle {
+                height: 54px;
+                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    alignment: space-between;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            alignment: center;
+                            Image {
+                                source: @image-url("../icons/icon.png");
+                                width: 28px;
+                                height: 28px;
+                                image-fit: contain;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 1px;
+                            Text { text: "RBWStudio"; font-size: 13.5px; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: "Local Development Server"; font-size: 11px; color: Theme.text-muted; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 24px;
+                            height: 24px;
+                            border-radius: 6px;
+                            background: close-ta.has-hover ? Theme.surface-3 : transparent;
+                            SvgIcon { source: @image-url("icons/x.svg"); size: 12px; icon-color: Theme.text-muted; }
+                            close-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.hide-popup(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Section title
+            Rectangle {
+                height: 28px;
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-top: 8px;
+                    Text {
+                        text: "DỊCH VỤ HỆ THỐNG";
+                        font-size: 10px;
+                        font-weight: 700;
+                        letter-spacing: 0.5px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            TraySvcRow { name: root.web-label; running: root.web-running; toggle => { root.toggle-service("web"); } }
+            TraySvcRow { name: root.php-label; running: root.php-running; toggle => { root.toggle-service("php"); } }
+            TraySvcRow { name: "MySQL / MariaDB"; running: root.mysql-running; toggle => { root.toggle-service("mysql"); } }
+
+            Rectangle { height: 1px; background: Theme.border; }
+
+            TrayActionRow { label: "Bật tất cả dịch vụ"; icon: @image-url("icons/play.svg"); tone: "success"; clicked => { root.start-all(); } }
+            TrayActionRow { label: "Dừng tất cả"; icon: @image-url("icons/square.svg"); tone: "danger"; clicked => { root.stop-all(); } }
+
+            Rectangle { height: 1px; background: Theme.border; }
+
+            TrayActionRow { label: "Mở giao diện chính"; icon: @image-url("icons/dashboard.svg"); clicked => { root.open-dashboard(); } }
+            TrayActionRow { label: "Mở phpMyAdmin"; icon: @image-url("icons/database.svg"); clicked => { root.open-pma(); } }
+            TrayActionRow { label: "Mở Localhost"; icon: @image-url("icons/globe.svg"); clicked => { root.open-localhost(); } }
+            TrayActionRow { label: "Thoát ứng dụng"; icon: @image-url("icons/power.svg"); tone: "danger"; clicked => { root.quit-app(); } }
+        }
+    }
+}

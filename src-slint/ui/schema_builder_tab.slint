@@ -1,0 +1,2188 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import {
+    ProSchemaFieldRow, ProSchemaPresetChoiceRow, ProSchemaTypeTabRow
+} from "types.slint";
+import {
+    Btn, Card, CustomInput, CustomSelect, CustomTextArea, IconBtn, SvgIcon, SwitchSmall
+} from "widgets.slint";
+
+component SbPrimCell inherits Rectangle {
+    in property <string> kind: "toggle"; // "toggle" | "input"
+    in property <string> path: "";
+    in property <string> field-key: "";
+    in property <string> label: "";
+    in property <bool> bool-val: false;
+    in property <string> str-val: "";
+    in property <bool> can-delete: true;
+    callback update-bool(string, bool);
+    callback update-text(string, string);
+    callback request-delete(string);
+
+    property <string> draft: root.str-val;
+    property <bool> has-icon: root.field-key == "slug" || root.field-key == "copy" || root.field-key == "view" || root.field-key == "comment" || root.field-key == "tags";
+
+    horizontal-stretch: 1;
+    min-width: 0px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: (root.kind == "toggle" && root.bool-val) ? Theme.primary : Theme.border;
+    background: (root.kind == "toggle" && root.bool-val) ? Theme.primary-soft : Theme.surface;
+    height: root.kind == "toggle" ? 38px : 72px;
+
+    if root.kind == "toggle": HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        if root.has-icon: VerticalLayout {
+            alignment: center;
+            SvgIcon {
+                source: root.field-key == "slug" ? @image-url("icons/link.svg") :
+                        root.field-key == "copy" ? @image-url("icons/clipboard.svg") :
+                        root.field-key == "view" ? @image-url("icons/eye.svg") :
+                        root.field-key == "comment" ? @image-url("icons/mail.svg") :
+                        @image-url("icons/star.svg");
+                size: 13px;
+                icon-color: Theme.text-secondary;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            font-size: 11px;
+            font-weight: 700;
+            color: root.bool-val ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.can-delete: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 5px;
+                background: del-t-ta.has-hover ? Theme.danger-soft : transparent;
+                Text {
+                    text: "×";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: del-t-ta.has-hover ? Theme.danger-text : Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                del-t-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.request-delete(root.path); }
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            SwitchSmall {
+                checked: root.bool-val;
+                toggled(v) => { root.update-bool(root.path, v); }
+            }
+        }
+    }
+
+    if root.kind == "input": VerticalLayout {
+        padding: 8px;
+        spacing: 5px;
+        HorizontalLayout {
+            height: 20px;
+            spacing: 6px;
+            Text {
+                horizontal-stretch: 1;
+                text: root.label;
+                font-size: 10.5px;
+                font-weight: 700;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.can-delete: Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 5px;
+                background: del-i-ta.has-hover ? Theme.danger-soft : transparent;
+                Text {
+                    text: "×";
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: del-i-ta.has-hover ? Theme.danger-text : Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                del-i-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.request-delete(root.path); }
+                }
+            }
+        }
+        CustomInput {
+            small: true;
+            text <=> draft;
+            edited(v) => { root.update-text(root.path, v); }
+        }
+    }
+}
+
+export component SchemaBuilderTab inherits Rectangle {
+    // Top bar & global state
+    in property <string> project-name: "";
+    in-out property <bool> global-lang: false;
+    in property <[string]> file-labels: [];
+    in-out property <string> current-file-label: "type-products.php";
+    in property <bool> is-saving: false;
+    in property <string> status-text: "";
+
+    // Create Type toolbar
+    in property <[string]> create-preset-labels: [];
+    in property <[string]> create-preset-keys: [];
+    in-out property <int> create-preset-index: 0;
+    in-out property <string> create-preset-label: "-- Trống (Mặc định) --";
+    in-out property <string> create-type-key: "";
+    in-out property <string> create-type-title: "";
+
+    // Type switcher & skeleton
+    in property <[ProSchemaTypeTabRow]> type-tabs: [];
+    in-out property <string> active-module: "";
+    in property <string> skeleton-label: "";
+    in property <string> skeleton-confirm-msg: "";
+
+    // Left form & Right preview/structure
+    in property <[ProSchemaFieldRow]> form-rows: [];
+    in-out property <string> right-tab: "preview"; // "preview" | "structure"
+    in property <string> live-json: "{}";
+    in property <[ProSchemaPresetChoiceRow]> apply-preset-choices: [];
+
+    // Internal UI/Modal state
+    in-out property <string> sb-modal: ""; // "" | "add-opt" | "add-album" | "add-image" | "apply-preset" | "edit-thumb" | "confirm"
+    in-out property <string> modal-target-path: "";
+    in-out property <string> modal-target-key: "";
+    in-out property <string> modal-input-1: "";
+    in-out property <string> modal-input-2: "";
+    in-out property <bool> modal-key-dirty: false;
+    in-out property <string> confirm-kind: ""; // "delete-type" | "delete-opt" | "init-skeleton"
+    in-out property <string> confirm-message: "";
+
+    // Options2 type picker modal
+    in-out property <string> opt2-pending-type: "text";
+
+    // Drag & drop state for Type Structure reordering
+    property <int> drag-mod-idx: -1;
+    property <string> drag-mod-key: "";
+    property <int> drag-target-idx: -1;
+
+    // Callbacks
+    callback toggle-global-lang(bool);
+    callback select-file(string);
+    callback save-schema();
+    callback select-type(string);
+    callback create-type(string, string, string); // preset-key, raw-key, raw-title
+    callback delete-type(string);
+    callback apply-preset-to-type(string, string); // mod-key, preset-key
+    callback init-skeleton();
+    callback update-bool(string, bool);
+    callback update-text(string, string);
+    callback delete-option(string);
+    callback add-custom-option(string, string); // mod-key, opt-key
+    callback add-website-amp(string);
+    callback add-website-route(string);
+    callback update-status-entry(string, string, string, string); // status-path, old-key, new-key, new-val
+    callback add-status-entry(string, string, string); // status-path, key, val
+    callback update-image-dims(string, string, string, string, string); // path, w, rw, rh, scale
+    callback override-thumb(string, string); // path, thumb-str
+    callback auto-size-image(string); // path
+    callback add-image(string, string, string); // images-path, name, key
+    callback add-album(string, string, string); // gallery-path, name, key
+    callback add-category-level(string, string); // mod-key, level
+    callback add-options2(string, string, string, string, bool); // opts-path, key, title, typ, lang
+    callback toggle-options2-lang(string, string, bool); // opts-path, key, lang
+    callback move-module(string, string); // mod-key, "up" | "down"
+    callback reorder-module(string, int); // mod-key, target-idx
+    pure callback slugify-name(string) -> string;
+
+    background: Theme.surface;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        // 1. TOP HEADER BAR
+        HorizontalLayout {
+            height: 48px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 4px;
+                        height: 22px;
+                        border-radius: 2px;
+                        background: Theme.primary-grad;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: "VISUAL SCHEMA BUILDER";
+                        font-size: 13.5px;
+                        font-weight: 800;
+                        letter-spacing: 0.4px;
+                        color: Theme.text-primary;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.project-name != ""
+                            ? ("Dự án: " + root.project-name)
+                            : "Tùy biến trực quan cấu hình Type, Module và Form nhập liệu";
+                        font-size: 11.5px;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // Global Multi-Language Toggle
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Rectangle {
+                    height: 34px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.surface-2;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text {
+                            text: "ĐA NGÔN NGỮ";
+                            font-size: 10.5px;
+                            font-weight: 700;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            SwitchSmall {
+                                checked <=> root.global-lang;
+                                toggled(v) => { root.toggle-global-lang(v); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // File Select Dropdown
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                CustomSelect {
+                    width: 190px;
+                    model: root.file-labels;
+                    current-value <=> root.current-file-label;
+                    placeholder: "Chọn file schema...";
+                    selected(lbl) => { root.select-file(lbl); }
+                }
+            }
+
+            // Save Button (Top)
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                Btn {
+                    has-icon: true;
+                    icon: @image-url("icons/save.svg");
+                    label: root.is-saving ? "Đang lưu..." : "Lưu cấu hình";
+                    variant: "primary";
+                    is-enabled: !root.is-saving;
+                    clicked => { root.save-schema(); }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.border; }
+
+        // 2. MAIN 65% / 35% SPLIT CONTENT
+        split-row := HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 14px;
+
+            // LEFT PANEL: FORM BUILDER (65%)
+            Rectangle {
+                width: (split-row.width - 14px) * 0.65;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.bg;
+                clip: true;
+
+                lform-scroll := ScrollView {
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    width: 100%;
+                    height: 100%;
+
+                    VerticalLayout {
+                        width: lform-scroll.visible-width;
+                        padding: 14px;
+                        spacing: 12px;
+                        alignment: start;
+
+                        // Create New Type / Module Toolbar
+                        Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border-strong;
+                            background: Theme.surface;
+
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    Text {
+                                        text: "Thêm Type / Module mới";
+                                        font-size: 12.5px;
+                                        font-weight: 700;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: "Chọn khuôn mẫu có sẵn hoặc tạo mới từ đầu";
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    VerticalLayout {
+                                        horizontal-stretch: 14;
+                                        min-width: 0px;
+                                        spacing: 4px;
+                                        Text { text: "Khuôn mẫu (Preset)"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; }
+                                        CustomSelect {
+                                            small: true;
+                                            model: root.create-preset-labels;
+                                            current-index <=> root.create-preset-index;
+                                            current-value <=> root.create-preset-label;
+                                            placeholder: "-- Trống (Mặc định) --";
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 10;
+                                        min-width: 0px;
+                                        spacing: 4px;
+                                        Text { text: "Mã Type (Key)"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; }
+                                        CustomInput {
+                                            small: true;
+                                            mono: true;
+                                            text <=> root.create-type-key;
+                                            placeholder: "vd: tin-tuc, san-pham";
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 10;
+                                        min-width: 0px;
+                                        spacing: 4px;
+                                        Text { text: "Tiêu đề hiển thị"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; }
+                                        CustomInput {
+                                            small: true;
+                                            text <=> root.create-type-title;
+                                            placeholder: "vd: Tin tức, Sản phẩm";
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: end;
+                                        Btn {
+                                            small: true;
+                                            has-icon: true;
+                                            icon: @image-url("icons/plus.svg");
+                                            label: "Tạo Type";
+                                            variant: "primary";
+                                            clicked => {
+                                                root.create-type(
+                                                    (root.create-preset-index >= 0 && root.create-preset-index < root.create-preset-keys.length)
+                                                        ? root.create-preset-keys[root.create-preset-index] : "",
+                                                    root.create-type-key,
+                                                    root.create-type-title
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quick Type Switcher Bar
+                        if root.type-tabs.length > 0: Rectangle {
+                            border-radius: 9px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface;
+                            VerticalLayout {
+                                padding: 10px;
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    Text {
+                                        text: "Đã có " + root.type-tabs.length + " Type:";
+                                        font-size: 11.5px;
+                                        font-weight: 700;
+                                        color: Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                    if root.type-tabs.length > 1: Btn {
+                                        small: true;
+                                        label: "Xem tất cả (" + root.type-tabs.length + ")";
+                                        variant: root.active-module == "__ALL__" ? "primary" : "ghost";
+                                        clicked => { root.select-type("__ALL__"); }
+                                    }
+                                }
+                                ScrollView {
+                                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                                    height: 32px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        alignment: start;
+                                        for t in root.type-tabs: Btn {
+                                            small: true;
+                                            label: t.type-key + " (" + t.title + ")";
+                                            variant: t.is-active ? "primary" : "default";
+                                            clicked => { root.select-type(t.type-key); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Empty Blank State & Skeleton Initializer
+                        if root.type-tabs.length == 0: Rectangle {
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.surface;
+                            VerticalLayout {
+                                padding: 28px;
+                                spacing: 12px;
+                                alignment: center;
+                                Text {
+                                    text: "File cấu hình đang trống. Vui lòng Thêm mới một type để bắt đầu.";
+                                    font-size: 12.5px;
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                                if root.skeleton-label != "": HorizontalLayout {
+                                    alignment: center;
+                                    Btn {
+                                        has-icon: true;
+                                        icon: @image-url("icons/sparkles.svg");
+                                        label: root.skeleton-label;
+                                        variant: "primary";
+                                        clicked => {
+                                            root.confirm-kind = "init-skeleton";
+                                            root.confirm-message = root.skeleton-confirm-msg;
+                                            root.sb-modal = "confirm";
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Visual Form Rows
+                        for row in root.form-rows: VerticalLayout {
+                            spacing: 0px;
+
+                            // MODULE HEADER
+                            if row.row-kind == "module-header": Rectangle {
+                                border-radius: 12px;
+                                border-width: 1px;
+                                border-color: Theme.border-strong;
+                                background: Theme.surface;
+                                VerticalLayout {
+                                    padding: 14px;
+                                    spacing: 10px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 36px;
+                                                height: 36px;
+                                                border-radius: 9px;
+                                                background: Theme.primary-soft;
+                                                border-width: 1px;
+                                                border-color: Theme.border;
+                                                SvgIcon { source: @image-url("icons/package.svg"); size: 17px; icon-color: Theme.primary-text; }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            horizontal-stretch: 1;
+                                            spacing: 3px;
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                alignment: start;
+                                                Text {
+                                                    text: "Type:";
+                                                    font-size: 13.5px;
+                                                    font-weight: 800;
+                                                    color: Theme.text-primary;
+                                                    vertical-alignment: center;
+                                                }
+                                                Rectangle {
+                                                    height: 22px;
+                                                    border-radius: 5px;
+                                                    background: Theme.primary-soft;
+                                                    HorizontalLayout {
+                                                        padding-left: 8px;
+                                                        padding-right: 8px;
+                                                        Text {
+                                                            text: row.field-key;
+                                                            font-size: 11.5px;
+                                                            font-weight: 700;
+                                                            font-family: "Cascadia Code";
+                                                            color: Theme.primary-text;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                }
+                                                Text {
+                                                    text: "— " + row.label;
+                                                    font-size: 13.5px;
+                                                    font-weight: 700;
+                                                    color: Theme.text-secondary;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            Text {
+                                                text: row.sub-label;
+                                                font-size: 11px;
+                                                color: Theme.text-muted;
+                                            }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        alignment: start;
+                                        Btn {
+                                            small: true;
+                                            has-icon: true;
+                                            icon: @image-url("icons/zap.svg");
+                                            label: "Áp dụng Presets";
+                                            clicked => {
+                                                root.modal-target-key = row.field-key;
+                                                root.sb-modal = "apply-preset";
+                                            }
+                                        }
+                                        Btn {
+                                            small: true;
+                                            has-icon: true;
+                                            icon: @image-url("icons/trash.svg");
+                                            label: "Xóa Type";
+                                            variant: "danger-ghost";
+                                            clicked => {
+                                                root.modal-target-key = row.field-key;
+                                                root.confirm-kind = "delete-type";
+                                                root.confirm-message = "Bạn có chắc chắn muốn xóa toàn bộ Type '" + row.field-key + "'?";
+                                                root.sb-modal = "confirm";
+                                            }
+                                        }
+                                    }
+                                    Rectangle { height: 1px; background: Theme.border; }
+                                }
+                            }
+
+                            // GROUP HEADER
+                            if row.row-kind == "group-header": Rectangle {
+                                height: 42px;
+                                VerticalLayout {
+                                    padding-top: 10px;
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        padding-left: 4px;
+                                        padding-right: 4px;
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            SvgIcon {
+                                                source: row.field-key == "logic" ? @image-url("icons/settings.svg") :
+                                                        row.field-key == "standard" ? @image-url("icons/fileText.svg") :
+                                                        row.field-key == "images" ? @image-url("icons/image.svg") :
+                                                        row.field-key == "categories" ? @image-url("icons/layers.svg") :
+                                                        @image-url("icons/sliders.svg");
+                                                size: 13px;
+                                                icon-color: Theme.success-text;
+                                            }
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.label;
+                                            font-size: 11.5px;
+                                            font-weight: 800;
+                                            letter-spacing: 0.4px;
+                                            color: Theme.success-text;
+                                            vertical-alignment: center;
+                                        }
+                                        if row.has-extra-btn: VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                has-icon: true;
+                                                icon: @image-url("icons/plus.svg");
+                                                label: "Thêm trường";
+                                                variant: "ghost";
+                                                clicked => {
+                                                    root.modal-target-key = row.path;
+                                                    root.modal-input-1 = "";
+                                                    root.sb-modal = "add-opt";
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Rectangle { height: 1px; background: Theme.border-strong; }
+                                }
+                            }
+
+                            // 2-COLUMN PRIMITIVE FIELD PAIR
+                            if row.row-kind == "field-pair": HorizontalLayout {
+                                padding-left: row.indent-level * 10px;
+                                spacing: 10px;
+                                SbPrimCell {
+                                    kind: row.sub-label;
+                                    path: row.path;
+                                    field-key: row.field-key;
+                                    label: row.label;
+                                    bool-val: row.bool-val;
+                                    str-val: row.str-val;
+                                    can-delete: row.can-delete;
+                                    update-bool(p, v) => { root.update-bool(p, v); }
+                                    update-text(p, v) => { root.update-text(p, v); }
+                                    request-delete(p) => {
+                                        root.modal-target-path = p;
+                                        root.confirm-kind = "delete-opt";
+                                        root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                        root.sb-modal = "confirm";
+                                    }
+                                }
+                                if row.has-right: SbPrimCell {
+                                    kind: row.right-kind;
+                                    path: row.right-path;
+                                    field-key: row.right-field-key;
+                                    label: row.right-label;
+                                    bool-val: row.right-bool-val;
+                                    str-val: row.right-str-val;
+                                    can-delete: row.right-can-delete;
+                                    update-bool(p, v) => { root.update-bool(p, v); }
+                                    update-text(p, v) => { root.update-text(p, v); }
+                                    request-delete(p) => {
+                                        root.modal-target-path = p;
+                                        root.confirm-kind = "delete-opt";
+                                        root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                        root.sb-modal = "confirm";
+                                    }
+                                }
+                                if !row.has-right: Rectangle { horizontal-stretch: 1; }
+                            }
+
+                            // NESTED SECTION HEADER (e.g. website, route, slugs)
+                            if row.row-kind == "nested-header": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 36px;
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: Theme.border-strong;
+                                    background: Theme.surface;
+                                    Rectangle {
+                                        x: 0px;
+                                        y: 0px;
+                                        width: 3px;
+                                        height: parent.height;
+                                        border-radius: 2px;
+                                        background: #10B981;
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 8px;
+                                        spacing: 6px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.label;
+                                            font-size: 11.5px;
+                                            font-weight: 800;
+                                            color: Theme.success-text;
+                                            vertical-alignment: center;
+                                        }
+                                        if row.can-add-amp: VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "+ AMP";
+                                                variant: "ghost";
+                                                clicked => { root.add-website-amp(row.path); }
+                                            }
+                                        }
+                                        if row.can-add-route: VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "+ Route";
+                                                variant: "ghost";
+                                                clicked => { root.add-website-route(row.path); }
+                                            }
+                                        }
+                                        if row.can-delete: VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // STATUS HEADER
+                            if row.row-kind == "status-header": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 36px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.border-strong;
+                                    background: Theme.surface-2;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 8px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: row.label;
+                                            font-size: 11.5px;
+                                            font-weight: 800;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.sub-label;
+                                            font-size: 10.5px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // STATUS ROW
+                            if row.row-kind == "status-row": HorizontalLayout {
+                                padding-left: (row.indent-level - 1) * 10px;
+                                Rectangle {
+                                    height: 36px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface;
+                                    property <string> draft-k: row.field-key;
+                                    property <string> draft-v: row.str-val;
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 6px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            CustomInput {
+                                                small: true;
+                                                mono: true;
+                                                text <=> draft-k;
+                                                accepted(nk) => { root.update-status-entry(row.path, row.field-key, nk, draft-v); }
+                                            }
+                                        }
+                                        Text { text: "->"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            CustomInput {
+                                                small: true;
+                                                text <=> draft-v;
+                                                edited(nv) => { root.update-status-entry(row.path, row.field-key, draft-k, nv); }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path + "." + row.field-key;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // STATUS ADD ROW
+                            if row.row-kind == "status-add": HorizontalLayout {
+                                padding-left: (row.indent-level - 1) * 10px;
+                                Rectangle {
+                                    height: 38px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface-2;
+                                    property <string> new-k: "";
+                                    property <string> new-v: "";
+                                    property <bool> val-touched: false;
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 6px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            CustomInput {
+                                                small: true;
+                                                mono: true;
+                                                text <=> new-k;
+                                                placeholder: "Key (vd: is_featured)";
+                                                edited(k) => {
+                                                    if (!val-touched) {
+                                                        new-v = k == "is_show" ? "hienthi" :
+                                                                k == "is_featured" ? "noibat" :
+                                                                k == "hienthi" ? "hienthi" :
+                                                                k == "noibat" ? "noibat" :
+                                                                k == "moi" ? "moi" :
+                                                                k == "banchay" ? "banchay" : k;
+                                                    }
+                                                }
+                                                accepted => {
+                                                    root.add-status-entry(row.path, new-k, new-v);
+                                                    new-k = ""; new-v = ""; val-touched = false;
+                                                }
+                                            }
+                                        }
+                                        Text { text: "->"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            CustomInput {
+                                                small: true;
+                                                text <=> new-v;
+                                                placeholder: "Value (vd: noibat)";
+                                                edited => { val-touched = true; }
+                                                accepted => {
+                                                    root.add-status-entry(row.path, new-k, new-v);
+                                                    new-k = ""; new-v = ""; val-touched = false;
+                                                }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "+ Add";
+                                                variant: "primary";
+                                                clicked => {
+                                                    root.add-status-entry(row.path, new-k, new-v);
+                                                    new-k = ""; new-v = ""; val-touched = false;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // IMAGES MANAGER HEADER
+                            if row.row-kind == "images-header": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 36px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.border-strong;
+                                    background: Theme.surface-2;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 8px;
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            SvgIcon { source: @image-url("icons/image.svg"); size: 13px; icon-color: Theme.primary-text; }
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.label;
+                                            font-size: 11.5px;
+                                            font-weight: 800;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                has-icon: true;
+                                                icon: @image-url("icons/plus.svg");
+                                                label: "Add Image";
+                                                variant: "ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.modal-input-1 = "";
+                                                    root.modal-input-2 = "";
+                                                    root.modal-key-dirty = false;
+                                                    root.sb-modal = "add-image";
+                                                }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // IMAGE EDITOR
+                            if row.row-kind == "image-editor": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface;
+                                    property <string> draft-w: row.img-w;
+                                    property <string> draft-rw: row.img-rw;
+                                    property <string> draft-rh: row.img-rh;
+                                    property <string> draft-scale: row.img-scale;
+
+                                    VerticalLayout {
+                                        padding: 10px;
+                                        spacing: 8px;
+
+                                        if !row.hide-title: HorizontalLayout {
+                                            spacing: 6px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                SvgIcon { source: @image-url("icons/image.svg"); size: 13px; icon-color: Theme.primary-text; }
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: row.label;
+                                                font-size: 11.5px;
+                                                font-weight: 700;
+                                                color: Theme.text-primary;
+                                                vertical-alignment: center;
+                                            }
+                                            if row.can-delete: Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+
+                                        // Gallery Sync Banner
+                                        if row.is-gallery: Rectangle {
+                                            border-radius: 8px;
+                                            border-width: 1px;
+                                            border-color: Theme.success-border;
+                                            background: Theme.success-soft;
+                                            HorizontalLayout {
+                                                padding: 8px;
+                                                spacing: 8px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
+                                                    spacing: 1px;
+                                                    Text {
+                                                        text: "ĐỒNG BỘ KÍCH THƯỚC";
+                                                        font-size: 10px;
+                                                        font-weight: 800;
+                                                        color: Theme.success-text;
+                                                    }
+                                                    Text {
+                                                        text: "Tự động lấy thông số từ ảnh chính";
+                                                        font-size: 10px;
+                                                        color: Theme.success-text;
+                                                    }
+                                                }
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    SwitchSmall {
+                                                        checked: row.bool-val;
+                                                        toggled(v) => { root.update-bool(row.path + ".sync_with_main", v); }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if row.is-gallery && row.bool-val: Rectangle {
+                                            height: 28px;
+                                            border-radius: 6px;
+                                            background: Theme.success-soft;
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                spacing: 6px;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    SvgIcon { source: @image-url("icons/sparkles.svg"); size: 12px; icon-color: Theme.success-text; }
+                                                }
+                                                Text {
+                                                    text: "Đang đồng bộ thông số từ ảnh chính...";
+                                                    font-size: 11px;
+                                                    color: Theme.success-text;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+
+                                        if !(row.is-gallery && row.bool-val): VerticalLayout {
+                                            spacing: 8px;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1.2;
+                                                    spacing: 3px;
+                                                    Text { text: "WIDTH (DEFAULT 800)"; font-size: 9.5px; font-weight: 700; color: Theme.text-muted; }
+                                                    CustomInput {
+                                                        small: true;
+                                                        mono: true;
+                                                        text <=> draft-w;
+                                                        edited(v) => { root.update-image-dims(row.path, v, draft-rw, draft-rh, draft-scale); }
+                                                    }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1.5;
+                                                    spacing: 3px;
+                                                    Text { text: "RATIO (W:H)"; font-size: 9.5px; font-weight: 700; color: Theme.text-muted; }
+                                                    HorizontalLayout {
+                                                        spacing: 4px;
+                                                        CustomInput {
+                                                            horizontal-stretch: 1;
+                                                            small: true;
+                                                            mono: true;
+                                                            text <=> draft-rw;
+                                                            edited(v) => { root.update-image-dims(row.path, draft-w, v, draft-rh, draft-scale); }
+                                                        }
+                                                        Text { text: ":"; color: Theme.text-muted; vertical-alignment: center; }
+                                                        CustomInput {
+                                                            horizontal-stretch: 1;
+                                                            small: true;
+                                                            mono: true;
+                                                            text <=> draft-rh;
+                                                            edited(v) => { root.update-image-dims(row.path, draft-w, draft-rw, v, draft-scale); }
+                                                        }
+                                                    }
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 0.8;
+                                                    spacing: 3px;
+                                                    Text { text: "SCALE"; font-size: 9.5px; font-weight: 700; color: Theme.text-muted; }
+                                                    CustomInput {
+                                                        small: true;
+                                                        mono: true;
+                                                        text <=> draft-scale;
+                                                        edited(v) => { root.update-image-dims(row.path, draft-w, draft-rw, draft-rh, v); }
+                                                    }
+                                                }
+                                            }
+
+                                            HorizontalLayout {
+                                                alignment: space-between;
+                                                spacing: 8px;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    Btn {
+                                                        small: true;
+                                                        has-icon: true;
+                                                        icon: @image-url("icons/zap.svg");
+                                                        label: "Tự động lấy size theo type";
+                                                        variant: "success";
+                                                        clicked => { root.auto-size-image(row.path); }
+                                                    }
+                                                }
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    Text {
+                                                        text: "Result: " + row.img-w + " × " + row.img-h + " | Thumb:";
+                                                        font-size: 11px;
+                                                        color: Theme.text-muted;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Rectangle {
+                                                            height: 24px;
+                                                            border-radius: 5px;
+                                                            border-width: 1px;
+                                                            border-color: thumb-ta.has-hover ? Theme.primary : Theme.border-strong;
+                                                            background: thumb-ta.has-hover ? Theme.primary-soft : Theme.surface-2;
+                                                            HorizontalLayout {
+                                                                padding-left: 7px;
+                                                                padding-right: 7px;
+                                                                Text {
+                                                                    text: row.img-thumb;
+                                                                    font-size: 11px;
+                                                                    font-weight: 700;
+                                                                    font-family: "Cascadia Code";
+                                                                    color: Theme.primary-text;
+                                                                    vertical-alignment: center;
+                                                                }
+                                                            }
+                                                            thumb-ta := TouchArea {
+                                                                mouse-cursor: pointer;
+                                                                clicked => {
+                                                                    root.modal-target-path = row.path;
+                                                                    root.modal-input-1 = row.img-thumb;
+                                                                    root.sb-modal = "edit-thumb";
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // GALLERY MANAGER HEADER
+                            if row.row-kind == "gallery-header": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 36px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.border-strong;
+                                    background: Theme.surface-2;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 8px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.label;
+                                            font-size: 11.5px;
+                                            font-weight: 800;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // GALLERY ALBUM HEADER
+                            if row.row-kind == "gallery-album-header": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 32px;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface-2;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 8px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.label;
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            color: Theme.primary-text;
+                                            vertical-alignment: center;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa trường này?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // GALLERY ADD ALBUM BUTTON
+                            if row.row-kind == "gallery-add": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                padding-top: 2px;
+                                alignment: start;
+                                Btn {
+                                    small: true;
+                                    has-icon: true;
+                                    icon: @image-url("icons/plus.svg");
+                                    label: "Thêm Album mới";
+                                    variant: "ghost";
+                                    clicked => {
+                                        root.modal-target-path = row.path;
+                                        root.modal-input-1 = "";
+                                        root.modal-input-2 = "";
+                                        root.modal-key-dirty = false;
+                                        root.sb-modal = "add-album";
+                                    }
+                                }
+                            }
+
+                            // CATEGORIES MANAGER HEADER
+                            if row.row-kind == "categories-header": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 34px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.border-strong;
+                                    background: Theme.surface-2;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            width: 20px;
+                                            SvgIcon { source: @image-url("icons/layers.svg"); size: 13px; icon-color: Theme.primary-text; }
+                                        }
+                                        Text {
+                                            text: row.label;
+                                            font-size: 11.5px;
+                                            font-weight: 800;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // CATEGORY LEVEL HEADER
+                            if row.row-kind == "category-level-header": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 34px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: row.field-key == "brand" ? #ec4899 : #8b5cf6;
+                                    background: Theme.surface-2;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 8px;
+                                        spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 8px; height: 8px; border-radius: 4px;
+                                                background: row.field-key == "brand" ? #ec4899 :
+                                                            row.field-key == "sub" ? #5b21b6 :
+                                                            row.field-key == "item" ? #6d28d9 :
+                                                            row.field-key == "cat" ? #7c3aed : #8b5cf6;
+                                            }
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.label;
+                                            font-size: 11.5px;
+                                            font-weight: 700;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa phân cấp '" + row.field-key + "'?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // CATEGORIES ADD LEVEL BAR
+                            if row.row-kind == "categories-add": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                padding-top: 4px;
+                                spacing: 6px;
+                                alignment: start;
+                                if row.can-add-list: Btn { small: true; label: "+ LIST"; variant: "ghost"; clicked => { root.add-category-level(row.path, "list"); } }
+                                if row.can-add-cat: Btn { small: true; label: "+ CAT"; variant: "ghost"; clicked => { root.add-category-level(row.path, "cat"); } }
+                                if row.can-add-item: Btn { small: true; label: "+ ITEM"; variant: "ghost"; clicked => { root.add-category-level(row.path, "item"); } }
+                                if row.can-add-sub: Btn { small: true; label: "+ SUB"; variant: "ghost"; clicked => { root.add-category-level(row.path, "sub"); } }
+                                if row.can-add-brand: Btn { small: true; label: "+ BRAND"; variant: "ghost"; clicked => { root.add-category-level(row.path, "brand"); } }
+                            }
+
+                            // OPTIONS2 HEADER
+                            if row.row-kind == "options2-header": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 36px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.border-strong;
+                                    background: Theme.surface-2;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 8px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.label;
+                                            font-size: 11.5px;
+                                            font-weight: 800;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "×";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa Options2?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // OPTIONS2 ROW
+                            if row.row-kind == "options2-row": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 36px;
+                                    border-radius: 6px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 8px;
+                                        spacing: 8px;
+                                        Text {
+                                            width: 110px;
+                                            text: row.field-key;
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            font-family: "Cascadia Code";
+                                            color: Theme.primary-text;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: row.str-val;
+                                            font-size: 11.5px;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        Rectangle {
+                                            width: 76px;
+                                            height: 22px;
+                                            border-radius: 5px;
+                                            background: Theme.surface-3;
+                                            Text {
+                                                text: row.sub-label;
+                                                font-size: 10.5px;
+                                                font-weight: 700;
+                                                color: Theme.text-secondary;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            Text { text: "Lang"; font-size: 10px; color: Theme.text-muted; vertical-alignment: center; }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                SwitchSmall {
+                                                    checked: row.bool-val;
+                                                    toggled(v) => { root.toggle-options2-lang(row.path, row.field-key, v); }
+                                                }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "Xóa";
+                                                variant: "danger-ghost";
+                                                clicked => {
+                                                    root.modal-target-path = row.path + "." + row.field-key;
+                                                    root.confirm-kind = "delete-opt";
+                                                    root.confirm-message = "Bạn có chắc chắn muốn xóa trường '" + row.field-key + "'?";
+                                                    root.sb-modal = "confirm";
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // OPTIONS2 ADD ROW
+                            if row.row-kind == "options2-add": HorizontalLayout {
+                                padding-left: row.indent-level * 14px;
+                                Rectangle {
+                                    height: 40px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    background: Theme.surface-2;
+                                    property <string> o-key: "";
+                                    property <string> o-title: "";
+                                    property <bool> o-lang: false;
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 6px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            width: 95px;
+                                            CustomInput { small: true; mono: true; text <=> o-key; placeholder: "key"; }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            horizontal-stretch: 1;
+                                            CustomInput { small: true; text <=> o-title; placeholder: "Title"; }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                height: 30px;
+                                                border-radius: 7px;
+                                                border-width: 1px;
+                                                border-color: opt-type-ta.has-hover ? Theme.primary : Theme.border-strong;
+                                                background: opt-type-ta.has-hover ? Theme.surface-3 : Theme.surface;
+                                                HorizontalLayout {
+                                                    padding-left: 9px;
+                                                    padding-right: 7px;
+                                                    spacing: 5px;
+                                                    Text {
+                                                        text: root.opt2-pending-type;
+                                                        font-size: 11.5px;
+                                                        font-weight: 600;
+                                                        color: Theme.text-primary;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        SvgIcon { source: @image-url("icons/chevron-down.svg"); size: 12px; icon-color: Theme.text-muted; }
+                                                    }
+                                                }
+                                                opt-type-ta := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.sb-modal = "pick-opt2-type"; }
+                                                }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: 4px;
+                                            Text { text: "Lang"; font-size: 10px; color: Theme.text-muted; vertical-alignment: center; }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                SwitchSmall { checked <=> o-lang; }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Btn {
+                                                small: true;
+                                                label: "+";
+                                                variant: "primary";
+                                                clicked => {
+                                                    root.add-options2(row.path, o-key, o-title, root.opt2-pending-type, o-lang);
+                                                    o-key = ""; o-title = ""; o-lang = false;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { height: 4px; }
+                        }
+                    }
+                }
+            }
+
+            // RIGHT PANEL: JSON PREVIEW & TYPE STRUCTURE (35%)
+            Rectangle {
+                width: (split-row.width - 14px) * 0.35;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.surface;
+                clip: true;
+
+                VerticalLayout {
+                    spacing: 0px;
+
+                    // Right Tab Bar
+                    Rectangle {
+                        height: 40px;
+                        background: Theme.surface-2;
+                        HorizontalLayout {
+                            spacing: 0px;
+                            alignment: start;
+
+                            Rectangle {
+                                width: 155px;
+                                background: root.right-tab == "preview" ? Theme.surface : transparent;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        SvgIcon {
+                                            source: @image-url("icons/fileText.svg");
+                                            size: 13px;
+                                            icon-color: root.right-tab == "preview" ? Theme.primary-text : Theme.text-muted;
+                                        }
+                                    }
+                                    Text {
+                                        text: "DỮ LIỆU JSON";
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: root.right-tab == "preview" ? Theme.primary-text : Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.right-tab == "preview": Rectangle { y: parent.height - 2px; width: 100%; height: 2px; background: Theme.primary; }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.right-tab = "preview"; }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 155px;
+                                background: root.right-tab == "structure" ? Theme.surface : transparent;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        SvgIcon {
+                                            source: @image-url("icons/layers.svg");
+                                            size: 13px;
+                                            icon-color: root.right-tab == "structure" ? Theme.primary-text : Theme.text-muted;
+                                        }
+                                    }
+                                    Text {
+                                        text: "CẤU TRÚC TYPE";
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        color: root.right-tab == "structure" ? Theme.primary-text : Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.right-tab == "structure": Rectangle { y: parent.height - 2px; width: 100%; height: 2px; background: Theme.primary; }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.right-tab = "structure"; }
+                                }
+                            }
+                        }
+                        Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
+                    }
+
+                    // Tab 1: Live JSON Preview (read-only green monospace)
+                    if root.right-tab == "preview": Rectangle {
+                        vertical-stretch: 1;
+                        background: Theme.console-bg;
+                        ScrollView {
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            width: 100%;
+                            height: 100%;
+                            VerticalLayout {
+                                padding: 14px;
+                                alignment: start;
+                                Text {
+                                    text: root.live-json;
+                                    font-family: "Cascadia Code";
+                                    font-size: 12px;
+                                    color: #10B981;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    // Tab 2: Type Structure & Reordering
+                    if root.right-tab == "structure": ScrollView {
+                        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+
+                            Text {
+                                text: "Kéo thả hoặc sử dụng mũi tên để sắp xếp thứ tự xuất hiện của các Type trong file.";
+                                font-size: 11.5px;
+                                color: Theme.text-muted;
+                                wrap: word-wrap;
+                            }
+
+                            for t[idx] in root.type-tabs: Rectangle {
+                                height: 46px;
+                                border-radius: 8px;
+                                border-width: root.drag-mod-idx == idx ? 1.5px : 1px;
+                                border-color: root.drag-mod-idx == idx ? Theme.primary :
+                                              (root.drag-mod-idx >= 0 && root.drag-target-idx == idx && root.drag-mod-idx != idx) ? Theme.primary :
+                                              Theme.border;
+                                background: root.drag-mod-idx == idx ? Theme.primary-soft :
+                                            (drag-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
+
+                                // Full-row drag area (behind ↑/↓ buttons so buttons still receive clicks)
+                                drag-ta := TouchArea {
+                                    mouse-cursor: root.drag-mod-idx == idx ? grabbing : grab;
+                                    moved => {
+                                        if (self.pressed) {
+                                            if (root.drag-mod-idx != idx && Math.abs(self.mouse-y - self.pressed-y) > 4px) {
+                                                root.drag-mod-idx = idx;
+                                                root.drag-mod-key = t.type-key;
+                                            }
+                                            if (root.drag-mod-idx == idx) {
+                                                root.drag-target-idx = Math.clamp(
+                                                    Math.round((idx * 56px + self.mouse-y - self.pressed-y) / 56px),
+                                                    0,
+                                                    root.type-tabs.length - 1
+                                                );
+                                            }
+                                        }
+                                    }
+                                    pointer-event(ev) => {
+                                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                            root.drag-mod-idx = idx;
+                                            root.drag-mod-key = t.type-key;
+                                            root.drag-target-idx = idx;
+                                        }
+                                        if (ev.kind == PointerEventKind.up && root.drag-mod-idx == idx) {
+                                            if (root.drag-target-idx >= 0 && root.drag-target-idx != idx) {
+                                                root.reorder-module(root.drag-mod-key, root.drag-target-idx);
+                                            }
+                                            root.drag-mod-idx = -1;
+                                            root.drag-mod-key = "";
+                                            root.drag-target-idx = -1;
+                                        }
+                                        if (ev.kind == PointerEventKind.cancel && root.drag-mod-idx == idx) {
+                                            root.drag-mod-idx = -1;
+                                            root.drag-mod-key = "";
+                                            root.drag-target-idx = -1;
+                                        }
+                                    }
+                                }
+
+                                // Drop position indicator bar (top or bottom edge)
+                                if root.drag-mod-idx >= 0 && root.drag-target-idx == idx && root.drag-mod-idx != idx: Rectangle {
+                                    x: 6px;
+                                    y: root.drag-target-idx < root.drag-mod-idx ? 0px : parent.height - 2px;
+                                    width: parent.width - 12px;
+                                    height: 2px;
+                                    border-radius: 1px;
+                                    background: Theme.primary;
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    spacing: 10px;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 22px;
+                                            height: 30px;
+                                            border-radius: 5px;
+                                            background: drag-ta.has-hover || root.drag-mod-idx == idx ? Theme.primary-soft : transparent;
+                                            Text {
+                                                text: "⋮⋮";
+                                                font-size: 13px;
+                                                font-weight: 700;
+                                                color: (drag-ta.has-hover || root.drag-mod-idx == idx) ? Theme.primary-text : Theme.text-muted;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        width: 28px;
+                                        text: "#" + t.index-num;
+                                        font-size: 11.5px;
+                                        font-weight: 700;
+                                        font-family: "Cascadia Code";
+                                        color: Theme.text-muted;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        text: t.type-key;
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        font-family: "Cascadia Code";
+                                        color: Theme.primary-text;
+                                        vertical-alignment: center;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: "(" + t.title + ")";
+                                        font-size: 11.5px;
+                                        color: Theme.text-secondary;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Btn {
+                                            small: true;
+                                            label: "↑";
+                                            is-enabled: t.index-num > 1;
+                                            clicked => { root.move-module(t.type-key, "up"); }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Btn {
+                                            small: true;
+                                            label: "↓";
+                                            is-enabled: t.index-num < root.type-tabs.length;
+                                            clicked => { root.move-module(t.type-key, "down"); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.border; }
+
+        // 3. BOTTOM FOOTER BAR
+        HorizontalLayout {
+            height: 36px;
+            alignment: space-between;
+            Text {
+                text: root.status-text;
+                font-size: 12px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+            Btn {
+                has-icon: true;
+                icon: @image-url("icons/save.svg");
+                label: root.is-saving ? "Đang lưu..." : "Lưu cấu hình";
+                variant: "primary";
+                is-enabled: !root.is-saving;
+                clicked => { root.save-schema(); }
+            }
+        }
+    }
+
+    // 4. INLINE MODAL OVERLAYS
+    if root.sb-modal != "": Rectangle {
+        width: 100%;
+        height: 100%;
+        background: Theme.backdrop;
+        TouchArea { clicked => { root.sb-modal = ""; } }
+
+        // Add Custom Option Modal
+        if root.sb-modal == "add-opt": Rectangle {
+            width: 400px;
+            height: 200px;
+            border-radius: 12px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            TouchArea {}
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                Text { text: "Thêm Option Mới"; font-size: 14px; font-weight: 800; color: Theme.text-primary; }
+                Text { text: "Nhập tên key mới cho cấu hình của bạn."; font-size: 12px; color: Theme.text-muted; }
+                CustomInput {
+                    mono: true;
+                    text <=> root.modal-input-1;
+                    placeholder: "ví dụ: is_hot, title_sub...";
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Btn { label: "Hủy"; clicked => { root.sb-modal = ""; } }
+                    Btn {
+                        label: "Thêm ngay";
+                        variant: "primary";
+                        clicked => {
+                            root.add-custom-option(root.modal-target-key, root.modal-input-1);
+                            root.sb-modal = "";
+                        }
+                    }
+                }
+            }
+        }
+
+        // Add Album Modal
+        if root.sb-modal == "add-album": Rectangle {
+            width: 420px;
+            height: 265px;
+            border-radius: 12px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            TouchArea {}
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text { text: "Thêm Album Gallery Mới"; font-size: 14px; font-weight: 800; color: Theme.text-primary; }
+                Text { text: "TÊN ALBUM (HIỂN THỊ)"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; }
+                CustomInput {
+                    text <=> root.modal-input-1;
+                    placeholder: "Ví dụ: Hình ảnh sản phẩm";
+                    edited(v) => {
+                        if (!root.modal-key-dirty) {
+                            root.modal-input-2 = root.slugify-name(v);
+                        }
+                    }
+                }
+                Text { text: "KEY / TYPE (SLUG)"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; }
+                CustomInput {
+                    mono: true;
+                    text <=> root.modal-input-2;
+                    placeholder: "ví dụ: san-pham";
+                    edited => { root.modal-key-dirty = true; }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Btn { label: "Hủy"; clicked => { root.sb-modal = ""; } }
+                    Btn {
+                        label: "Thêm ngay";
+                        variant: "primary";
+                        clicked => {
+                            root.add-album(root.modal-target-path, root.modal-input-1, root.modal-input-2);
+                            root.sb-modal = "";
+                        }
+                    }
+                }
+            }
+        }
+
+        // Add Image Modal
+        if root.sb-modal == "add-image": Rectangle {
+            width: 420px;
+            height: 265px;
+            border-radius: 12px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            TouchArea {}
+            VerticalLayout {
+                padding: 18px;
+                spacing: 10px;
+                Text { text: "Thêm Loại Ảnh Mới"; font-size: 14px; font-weight: 800; color: Theme.text-primary; }
+                Text { text: "TÊN ẢNH (HIỂN THỊ)"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; }
+                CustomInput {
+                    text <=> root.modal-input-1;
+                    placeholder: "Ví dụ: Ảnh nền, Icon...";
+                    edited(v) => {
+                        if (!root.modal-key-dirty) {
+                            root.modal-input-2 = root.slugify-name(v);
+                        }
+                    }
+                }
+                Text { text: "KEY / TYPE (TÊN BIẾN)"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; }
+                CustomInput {
+                    mono: true;
+                    text <=> root.modal-input-2;
+                    placeholder: "ví dụ: background, icon";
+                    edited => { root.modal-key-dirty = true; }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Btn { label: "Hủy"; clicked => { root.sb-modal = ""; } }
+                    Btn {
+                        label: "Thêm ngay";
+                        variant: "primary";
+                        clicked => {
+                            root.add-image(root.modal-target-path, root.modal-input-1, root.modal-input-2);
+                            root.sb-modal = "";
+                        }
+                    }
+                }
+            }
+        }
+
+        // Edit Thumb Modal
+        if root.sb-modal == "edit-thumb": Rectangle {
+            width: 400px;
+            height: 195px;
+            border-radius: 12px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            TouchArea {}
+            VerticalLayout {
+                padding: 18px;
+                spacing: 12px;
+                Text { text: "Tùy chỉnh kích thước Thumb"; font-size: 14px; font-weight: 800; color: Theme.text-primary; }
+                Text { text: "Nhập kích thước Thumb (W x H x Scale, ví dụ: 500x510x1):"; font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
+                CustomInput {
+                    mono: true;
+                    text <=> root.modal-input-1;
+                    placeholder: "500x500x1";
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Btn { label: "Hủy"; clicked => { root.sb-modal = ""; } }
+                    Btn {
+                        label: "Cập nhật";
+                        variant: "primary";
+                        clicked => {
+                            root.override-thumb(root.modal-target-path, root.modal-input-1);
+                            root.sb-modal = "";
+                        }
+                    }
+                }
+            }
+        }
+
+        // Apply Preset Picker Modal
+        if root.sb-modal == "apply-preset": Rectangle {
+            width: 440px;
+            height: 440px;
+            border-radius: 12px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            TouchArea {}
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text { text: "Áp dụng Preset cho Type: " + root.modal-target-key; font-size: 13.5px; font-weight: 800; color: Theme.text-primary; vertical-alignment: center; }
+                    Btn { small: true; label: "Đóng"; clicked => { root.sb-modal = ""; } }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    VerticalLayout {
+                        spacing: 4px;
+                        alignment: start;
+                        for ch in root.apply-preset-choices: VerticalLayout {
+                            if ch.is-header: Text {
+                                text: ch.display-label;
+                                font-size: 10.5px;
+                                font-weight: 800;
+                                color: Theme.primary-text;
+                            }
+                            if !ch.is-header: Rectangle {
+                                height: 32px;
+                                border-radius: 6px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: pr-ta.has-hover ? Theme.primary-soft : Theme.surface-2;
+                                HorizontalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    Text {
+                                        text: ch.display-label;
+                                        font-size: 12px;
+                                        color: Theme.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                pr-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.apply-preset-to-type(root.modal-target-key, ch.value-key);
+                                        root.sb-modal = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Options2 Field Type Picker Modal
+        if root.sb-modal == "pick-opt2-type": Rectangle {
+            width: 340px;
+            height: 390px;
+            border-radius: 12px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            TouchArea {}
+            VerticalLayout {
+                padding: 16px;
+                spacing: 8px;
+                HorizontalLayout {
+                    alignment: space-between;
+                    Text { text: "Chọn kiểu dữ liệu Options2"; font-size: 13px; font-weight: 800; color: Theme.text-primary; vertical-alignment: center; }
+                    Btn { small: true; label: "Đóng"; clicked => { root.sb-modal = ""; } }
+                }
+                for opt in [
+                    { k: "mp4", lbl: "Video (MP4)" },
+                    { k: "file", lbl: "File (PDF/DOC)" },
+                    { k: "code", lbl: "Code" },
+                    { k: "text", lbl: "Text" },
+                    { k: "number", lbl: "Number" },
+                    { k: "color", lbl: "Color" },
+                    { k: "date", lbl: "Date" },
+                    { k: "time", lbl: "Time" },
+                    { k: "datetime", lbl: "Date Time" },
+                    { k: "localdatetime", lbl: "Local Date Time" },
+                ]: Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: root.opt2-pending-type == opt.k ? Theme.primary-soft : (ot-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
+                    border-width: 1px;
+                    border-color: root.opt2-pending-type == opt.k ? Theme.primary : Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text { horizontal-stretch: 1; text: opt.lbl; font-size: 12px; color: Theme.text-primary; vertical-alignment: center; }
+                        Text { text: opt.k; font-size: 11px; font-family: "Cascadia Code"; color: Theme.text-muted; vertical-alignment: center; }
+                    }
+                    ot-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.opt2-pending-type = opt.k;
+                            root.sb-modal = "";
+                        }
+                    }
+                }
+            }
+        }
+
+        // Confirm Modal
+        if root.sb-modal == "confirm": Rectangle {
+            width: 400px;
+            height: 175px;
+            border-radius: 12px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            TouchArea {}
+            VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                Text { text: "Xác nhận"; font-size: 14px; font-weight: 800; color: Theme.text-primary; }
+                Text { text: root.confirm-message; font-size: 12px; color: Theme.text-secondary; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Btn { label: "Hủy"; clicked => { root.sb-modal = ""; } }
+                    Btn {
+                        label: "Xác nhận";
+                        variant: root.confirm-kind == "init-skeleton" ? "primary" : "danger";
+                        clicked => {
+                            if (root.confirm-kind == "delete-type") {
+                                root.delete-type(root.modal-target-key);
+                            } else if (root.confirm-kind == "delete-opt") {
+                                root.delete-option(root.modal-target-path);
+                            } else if (root.confirm-kind == "init-skeleton") {
+                                root.init-skeleton();
+                            }
+                            root.sb-modal = "";
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

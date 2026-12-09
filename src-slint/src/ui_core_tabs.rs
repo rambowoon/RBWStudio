@@ -135,7 +135,6 @@ pub fn load_settings_into_ui(win: &MainWindow, state: &SharedState) {
     win.set_cfg_minimize_to_tray(settings.minimize_to_tray);
     win.set_cfg_auto_optimize_php(settings.auto_optimize_php);
     win.set_cfg_admin_vhost_mode(settings.admin_vhost_mode);
-    win.set_cfg_low_spec_mode(settings.low_spec_mode);
 
     let cp_st = color_picker::get_status();
     let cp_text = if !cp_st.supported {
@@ -221,7 +220,9 @@ fn push_demo_servers_to_ui(win: &MainWindow, servers: &[Value], select_idx: i32)
             root_path: SharedString::from(g("ftp_root")),
         });
     }
+    let overflow: Vec<String> = names.iter().skip(6).cloned().collect();
     win.set_cfg_demo_servers(ModelRc::new(VecModel::from(rows.clone())));
+    win.set_cfg_demo_overflow_labels(vec_str_model(overflow));
     win.set_pro_cfg_demo_server_names(vec_str_model(names));
     win.set_cfg_active_server_index(select_idx);
     if select_idx >= 0 {
@@ -255,52 +256,158 @@ pub fn parse_quick_server_text(raw: &str) -> Value {
     let mut da_port = String::new();
     let mut ftp_root = String::new();
     let mut da_url = String::new();
+    let mut da_user = String::new();
+    let mut da_pass = String::new();
 
     let re_ip = Regex::new(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b").unwrap();
     let re_url = Regex::new(r"https?://[^\s]+").unwrap();
+    let re_url_port = Regex::new(r":(\d{2,5})(?:/|$)").unwrap();
+    let clean_pass = |raw_p: &str| -> String {
+        let s = raw_p.trim();
+        let lower = s.to_lowercase();
+        if let Some(pos) = lower.find(" - ngày hết hạn").or_else(|| lower.find(" - ngay het han")) {
+            s[..pos].trim().to_string()
+        } else {
+            s.to_string()
+        }
+    };
+    let extract_da_url = |u: &str| -> (String, String) {
+        let trimmed_u = u.trim_end_matches('/');
+        let port = re_url_port
+            .captures(trimmed_u)
+            .map(|c| c[1].to_string())
+            .unwrap_or_default();
+        let base = if let Some(idx) = trimmed_u.find("/CMD_LOGIN") {
+            trimmed_u[..idx].to_string()
+        } else {
+            trimmed_u.to_string()
+        };
+        (base, port)
+    };
 
-    for line in trimmed.lines() {
-        let l = line.trim();
-        if l.is_empty() {
+    let lines: Vec<&str> = trimmed.lines().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let mut in_ftp_section = false;
+    let mut in_panel_section = false;
+    let mut i = 0usize;
+
+    while i < lines.len() {
+        let l = lines[i];
+        let lower = l.to_lowercase();
+
+        if lower.contains("thông tin tài khoản ftp") || lower.contains("thong tin tai khoan ftp") || lower == "ftp" || lower.contains("thông tin ftp") {
+            in_ftp_section = true;
+            in_panel_section = false;
+            i += 1;
             continue;
         }
-        let lower = l.to_lowercase();
+        if lower.contains("control panel") || lower.contains("directadmin") || lower.contains("link đăng nhập") {
+            in_panel_section = true;
+            in_ftp_section = false;
+        }
+
         if let Some(m) = re_url.find(l) {
-            let u = m.as_str().trim_end_matches('/');
-            if u.contains(":2222") || u.contains(":1111") || lower.contains("panel") || lower.contains("directadmin") {
-                da_url = u.to_string();
-                if let Some((_, p)) = u.rsplit_once(':') {
-                    if p.chars().all(|c| c.is_ascii_digit()) {
-                        da_port = p.to_string();
+            let u = m.as_str();
+            if u.contains(":2222") || u.contains(":1111") || lower.contains("panel") || lower.contains("directadmin") || in_panel_section {
+                let (base, p) = extract_da_url(u);
+                da_url = base;
+                if !p.is_empty() {
+                    da_port = p;
+                }
+            }
+        }
+
+        // Determine inline value (`Key: Val`, `Key\tVal`, `Key=Val`), or next-line value when line is just a label
+        let inline_pair = l
+            .split_once('\t')
+            .or_else(|| if re_url.is_match(l) { None } else { l.split_once(':') })
+            .or_else(|| l.split_once('='));
+
+        let (label_lower, val, consumed_next) = if let Some((k, v)) = inline_pair {
+            let vt = v.trim();
+            if vt.is_empty() && i + 1 < lines.len() {
+                (k.trim().to_lowercase(), lines[i + 1].to_string(), true)
+            } else {
+                (k.trim().to_lowercase(), vt.to_string(), false)
+            }
+        } else {
+            let is_pure_label = matches!(
+                lower.as_str(),
+                "domain" | "tên miền" | "ten mien" | "control panel" | "link đăng nhập" | "link dang nhap"
+                    | "host name" | "hostname" | "host" | "ip" | "ip server" | "server"
+                    | "username" | "user" | "user server" | "tài khoản" | "tài khoản ftp" | "tai khoan ftp"
+                    | "password" | "pass" | "password server" | "password ftp" | "mật khẩu" | "mật khẩu ftp"
+                    | "ftp root" | "root" | "port"
+            );
+            if is_pure_label && i + 1 < lines.len() {
+                (lower.clone(), lines[i + 1].to_string(), true)
+            } else {
+                (lower.clone(), String::new(), false)
+            }
+        };
+
+        if consumed_next {
+            if label_lower.contains("control panel") || label_lower.contains("directadmin") || label_lower.contains("link đăng nhập") {
+                if let Some(m) = re_url.find(&val) {
+                    let (base, p) = extract_da_url(m.as_str());
+                    da_url = base;
+                    if !p.is_empty() {
+                        da_port = p;
                     }
                 }
             }
         }
-        let val = l
-            .split_once('\t')
-            .or_else(|| l.split_once(':'))
-            .or_else(|| l.split_once('='))
-            .map(|(_, v)| v.trim().to_string())
-            .unwrap_or_default();
 
-        if lower.contains("domain") || lower.contains("tên miền") {
+        if (label_lower.contains("domain") || label_lower.contains("tên miền")) && !label_lower.contains("hosting cho tên miền") {
             let d = if !val.is_empty() { val.clone() } else { l.split_whitespace().last().unwrap_or("").to_string() };
             let clean = d.trim_start_matches("http://").trim_start_matches("https://").trim_start_matches("ftp.").trim_matches('/').to_string();
             if !clean.is_empty() {
                 web_domain = clean;
             }
-        } else if (lower.contains("host") || lower.contains("server") || lower.contains("ip")) && !val.is_empty() {
+        } else if (label_lower.contains("host") || label_lower == "server" || label_lower == "ip" || label_lower == "ip server") && !val.is_empty() {
             if let Some(c) = re_ip.captures(&val) {
                 ftp_host = c[1].to_string();
-            } else if ftp_host.is_empty() {
+            } else if ftp_host.is_empty() || in_ftp_section {
                 ftp_host = val.split_whitespace().next().unwrap_or("").to_string();
             }
-        } else if (lower.contains("user") || lower.contains("tài khoản")) && !val.is_empty() {
-            ftp_user = val;
-        } else if (lower.contains("pass") || lower.contains("mật khẩu")) && !val.is_empty() {
-            ftp_pass = val;
-        } else if lower.contains("root") && !val.is_empty() {
+        } else if (label_lower.contains("user") || label_lower.contains("tài khoản")) && !val.is_empty() {
+            let is_ftp_lbl = label_lower.contains("ftp") || in_ftp_section || val.contains('@');
+            let is_srv_lbl = label_lower.contains("server") || (in_panel_section && !is_ftp_lbl);
+            if is_ftp_lbl {
+                ftp_user = val;
+            } else if is_srv_lbl {
+                da_user = val.clone();
+                if ftp_user.is_empty() {
+                    ftp_user = val;
+                }
+            } else {
+                ftp_user = val;
+            }
+        } else if (label_lower.contains("pass") || label_lower.contains("mật khẩu")) && !val.is_empty() {
+            let cp = clean_pass(&val);
+            let is_ftp_lbl = label_lower.contains("ftp") || in_ftp_section;
+            let is_srv_lbl = label_lower.contains("server") || (in_panel_section && !is_ftp_lbl);
+            if is_ftp_lbl {
+                ftp_pass = cp;
+            } else if is_srv_lbl {
+                da_pass = cp.clone();
+                if ftp_pass.is_empty() {
+                    ftp_pass = cp;
+                }
+            } else {
+                ftp_pass = cp;
+            }
+        } else if label_lower.contains("root") && !val.is_empty() {
             ftp_root = val;
+        }
+
+        i += if consumed_next { 2 } else { 1 };
+    }
+    if web_domain.is_empty() && ftp_user.contains('@') {
+        if let Some((_, dom)) = ftp_user.split_once('@') {
+            let dom_clean = dom.trim();
+            if !dom_clean.is_empty() && dom_clean.contains('.') {
+                web_domain = dom_clean.to_string();
+            }
         }
     }
     if name.is_empty() {
@@ -314,6 +421,8 @@ pub fn parse_quick_server_text(raw: &str) -> Value {
         "ftp_pass": ftp_pass,
         "da_port": da_port,
         "da_url": da_url,
+        "da_user": da_user,
+        "da_pass": da_pass,
         "ftp_root": ftp_root
     })
 }
@@ -897,20 +1006,56 @@ pub fn wire_core_callbacks(
                 if let Ok(updated) = mail::mark_email_read(&id_s) {
                     { st_bg.lock().unwrap().emails = updated.clone(); }
                     let found = updated.iter().find(|e| e.id == id_s).cloned();
+                    let w_ui = w_bg.clone();
                     let _ = w_bg.upgrade_in_event_loop(move |win| {
                         push_emails_to_ui(&win, &updated);
                         if let Some(m) = found {
+                            let render_id = m.id.clone();
                             win.set_mail_selected_id(SharedString::from(m.id));
                             win.set_mail_preview_subject(SharedString::from(m.subject));
                             win.set_mail_preview_meta(SharedString::from(format!("Từ: {}  →  Tới: {}  ({})\n(Bấm 'Mở trên trình duyệt' để xem định dạng HTML đầy đủ)", m.sender, m.recipients, m.received_at)));
-                            let body = if !m.text_body.trim().is_empty() {
+                            let (re_html, re_text) = if !m.raw_data.trim().is_empty() {
+                                mail::extract_bodies_from_raw(&m.raw_data)
+                            } else {
+                                (String::new(), String::new())
+                            };
+                            let html_for_render = if !re_html.trim().is_empty() {
+                                re_html.clone()
+                            } else if !m.html_body.trim().is_empty() {
+                                m.html_body.clone()
+                            } else {
+                                String::new()
+                            };
+                            let raw_preview = if !re_text.trim().is_empty() {
+                                re_text
+                            } else if !m.text_body.trim().is_empty() {
                                 m.text_body
+                            } else if !re_html.trim().is_empty() {
+                                re_html
                             } else if !m.html_body.trim().is_empty() {
                                 m.html_body
                             } else {
                                 m.raw_data
                             };
+                            let body = mail::html_to_readable_text(&raw_preview);
+                            win.set_mail_has_preview_image(false);
                             win.set_mail_preview_body(SharedString::from(body));
+
+                            if !html_for_render.is_empty() {
+                                let w_img = w_ui.clone();
+                                std::thread::spawn(move || {
+                                    if let Some(png_path) = mail::render_email_html_to_png(&render_id, &html_for_render) {
+                                        let _ = w_img.upgrade_in_event_loop(move |win| {
+                                            if win.get_mail_selected_id().as_str() == render_id {
+                                                if let Ok(img) = slint::Image::load_from_path(&png_path) {
+                                                    win.set_mail_preview_image(img);
+                                                    win.set_mail_has_preview_image(true);
+                                                }
+                                            }
+                                        });
+                                    }
+                                });
+                            }
                         }
                     });
                 }
@@ -924,7 +1069,21 @@ pub fn wire_core_callbacks(
             let found = st.lock().unwrap().emails.iter().find(|e| e.id == id_s).cloned();
             if let Some(m) = found {
                 let tmp = std::env::temp_dir().join(format!("rbw_mail_{}.html", m.id));
-                let body = if !m.html_body.is_empty() { m.html_body } else { format!("<pre>{}</pre>", m.text_body) };
+                let re_html = if !m.raw_data.trim().is_empty() {
+                    mail::extract_bodies_from_raw(&m.raw_data).0
+                } else {
+                    String::new()
+                };
+                let body = if !re_html.trim().is_empty() {
+                    re_html
+                } else if !m.html_body.is_empty() {
+                    mail::ensure_html_document(&m.html_body)
+                } else {
+                    format!(
+                        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><pre style=\"font-family:Segoe UI,sans-serif;white-space:pre-wrap;\">{}</pre></body></html>",
+                        m.text_body.replace('<', "&lt;").replace('>', "&gt;")
+                    )
+                };
                 let _ = fs::write(&tmp, body);
                 let _ = sites::open_url_in_browser(&tmp.to_string_lossy());
             }
@@ -943,6 +1102,7 @@ pub fn wire_core_callbacks(
                     let _ = w_bg.upgrade_in_event_loop(move |win| {
                         push_emails_to_ui(&win, &list);
                         win.set_mail_selected_id(SharedString::from(""));
+                        win.set_mail_has_preview_image(false);
                         win.set_mail_preview_subject(SharedString::from("Chưa chọn email"));
                         win.set_mail_preview_meta(SharedString::from(""));
                         win.set_mail_preview_body(SharedString::from(""));
@@ -963,6 +1123,7 @@ pub fn wire_core_callbacks(
                     let _ = w_bg.upgrade_in_event_loop(move |win| {
                         push_emails_to_ui(&win, &list);
                         win.set_mail_selected_id(SharedString::from(""));
+                        win.set_mail_has_preview_image(false);
                         win.set_mail_preview_subject(SharedString::from("Chưa chọn email"));
                         win.set_mail_preview_meta(SharedString::from(""));
                         win.set_mail_preview_body(SharedString::from(""));
@@ -1068,6 +1229,38 @@ pub fn wire_core_callbacks(
                 drop(guard);
                 push_demo_servers_to_ui(&win, &list, idx);
             }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_settings_set_default_demo_server(move |idx| {
+            let mut guard = st.lock().unwrap();
+            if idx <= 0 || (idx as usize) >= guard.demo_servers.len() {
+                return;
+            }
+            let item = guard.demo_servers.remove(idx as usize);
+            guard.demo_servers.insert(0, item);
+            let list = guard.demo_servers.clone();
+            let mut pro_settings = guard.demo_servers_raw_settings.as_object().cloned().unwrap_or_default();
+            pro_settings.insert("demo_list".to_string(), Value::Array(list.clone()));
+            pro_settings.insert("demo_servers".to_string(), Value::Array(list.clone()));
+            guard.demo_servers_raw_settings = Value::Object(pro_settings.clone());
+            drop(guard);
+            if let Some(win) = w.upgrade() {
+                push_demo_servers_to_ui(&win, &list, 0);
+            }
+            let w_bg = w.clone();
+            std::thread::spawn(move || {
+                let _ = crate::rbw_pro_backend::dispatch(crate::rbw_pro_backend::ProDispatchRequest {
+                    endpoint: "api.php".to_string(),
+                    method: "POST".to_string(),
+                    query: HashMap::from([("action".to_string(), "saveSettings".to_string())]),
+                    body_type: "json".to_string(),
+                    body: Some(Value::Object(pro_settings)),
+                });
+                show_toast(&w_bg, "Đã đặt Server Demo làm mặc định!", "success");
+            });
         });
     }
     {
@@ -1287,7 +1480,7 @@ pub fn wire_core_callbacks(
                 settings.minimize_to_tray = win.get_cfg_minimize_to_tray();
                 settings.auto_optimize_php = win.get_cfg_auto_optimize_php();
                 settings.admin_vhost_mode = win.get_cfg_admin_vhost_mode();
-                settings.low_spec_mode = win.get_cfg_low_spec_mode();
+                settings.low_spec_mode = false;
 
                 let mut demo_cfg = config::load_demo_config();
                 demo_cfg.db_naming_mode = win.get_cfg_db_naming_mode();

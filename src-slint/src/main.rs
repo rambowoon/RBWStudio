@@ -12,6 +12,7 @@ mod ftp_explorer;
 mod mail;
 mod pro_tools;
 mod rbw_pro_backend;
+mod schema_builder;
 mod services;
 mod sites;
 mod tray_and_bridge;
@@ -28,6 +29,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 fn main() -> Result<(), slint::PlatformError> {
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        std::env::set_var("SLINT_BACKEND", "winit-skia");
+    }
     // 1. Clean up stale update artifacts from previous auto-updates
     if let Ok(exe_path) = std::env::current_exe() {
         let old_exe = exe_path.with_extension("exe.old");
@@ -292,17 +296,9 @@ fn main() -> Result<(), slint::PlatformError> {
             if is_pro != prev_pro {
                 if let Some(m) = w_tab.upgrade() {
                     if !m.window().is_maximized() {
-                        let sf = m.window().scale_factor();
                         let (tw, th) = if is_pro { (1440.0_f32, 920.0_f32) } else { (1080.0_f32, 680.0_f32) };
                         m.window().set_size(slint::LogicalSize::new(tw, th));
-                        let pos = m.window().position();
-                        let max_y = if is_pro { (80.0 * sf).round() as i32 } else { pos.y };
-                        if pos.y > max_y || pos.x > (240.0 * sf).round() as i32 {
-                            m.window().set_position(slint::PhysicalPosition::new(
-                                pos.x.min((220.0 * sf).round() as i32).max(20),
-                                pos.y.min(max_y).max(20),
-                            ));
-                        }
+                        center_window_on_screen(&m, tw, th);
                     }
                 }
             }
@@ -381,6 +377,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let w_poll = weak.clone();
         let st_poll = Arc::clone(&state);
         let vf_poll = Arc::clone(&visible_flag);
+        let ah_poll = app_handle.clone();
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(3));
             if !vf_poll.load(Ordering::Relaxed) {
@@ -393,17 +390,260 @@ fn main() -> Result<(), slint::PlatformError> {
             {
                 st_poll.lock().unwrap().emails = emails_vec.clone();
             }
+            let st_attach = Arc::clone(&st_poll);
+            let ah_attach = ah_poll.clone();
             let _ = w_poll.upgrade_in_event_loop(move |win| {
                 ui_core_tabs::push_service_status(&win, &status, &cfg);
                 win.set_unread_mail_count(unread);
+                #[cfg(target_os = "windows")]
+                win_drop::try_attach_os_file_drop(win.as_weak(), Arc::clone(&st_attach), ah_attach.clone());
             });
         });
     }
 
     if !is_autostart {
         win.show()?;
+        center_window_on_screen(&win, 1080.0, 680.0);
+        #[cfg(target_os = "windows")]
+        win_drop::try_attach_os_file_drop(weak.clone(), Arc::clone(&state), app_handle.clone());
     }
 
     slint::run_event_loop_until_quit()?;
     Ok(())
+}
+
+fn center_window_on_screen(win: &MainWindow, logical_w: f32, logical_h: f32) {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct RECT {
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+        }
+        extern "system" {
+            fn SystemParametersInfoW(uiAction: u32, uiParam: u32, pvParam: *mut RECT, fWinIni: u32) -> i32;
+        }
+        const SPI_GETWORKAREA: u32 = 0x0030;
+        let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let ok = unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut rc, 0) };
+        if ok != 0 && rc.right > rc.left && rc.bottom > rc.top {
+            let sf = win.window().scale_factor().max(1.0);
+            let pw = (logical_w * sf).round() as i32;
+            let ph = (logical_h * sf).round() as i32;
+            let work_w = rc.right - rc.left;
+            let work_h = rc.bottom - rc.top;
+            let x = rc.left + ((work_w - pw) / 2).max(0);
+            let y = rc.top + ((work_h - ph) / 2).max(0);
+            win.window().set_position(slint::PhysicalPosition::new(x, y));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (win, logical_w, logical_h);
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod win_drop {
+    use super::*;
+    use std::sync::atomic::AtomicIsize;
+
+    const WM_DROPFILES: u32 = 0x0233;
+    const WM_COPYGLOBALDATA: u32 = 0x0049;
+    const MSGFLT_ALLOW: u32 = 1;
+
+    #[repr(C)]
+    struct POINT {
+        x: i32,
+        y: i32,
+    }
+
+    #[repr(C)]
+    struct RECT {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    type SubclassProc = unsafe extern "system" fn(
+        hwnd: isize,
+        u_msg: u32,
+        w_param: usize,
+        l_param: isize,
+        u_id_subclass: usize,
+        dw_ref_data: usize,
+    ) -> isize;
+    type EnumWindowsProc = unsafe extern "system" fn(hwnd: isize, l_param: isize) -> i32;
+
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn SetWindowSubclass(
+            hwnd: isize,
+            pfn_subclass: SubclassProc,
+            u_id_subclass: usize,
+            dw_ref_data: usize,
+        ) -> i32;
+        fn DefSubclassProc(hwnd: isize, u_msg: u32, w_param: usize, l_param: isize) -> isize;
+    }
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn DragAcceptFiles(hwnd: isize, f_accept: i32);
+        fn DragQueryFileW(h_drop: isize, i_file: u32, lpsz_file: *mut u16, cch: u32) -> u32;
+        fn DragQueryPoint(h_drop: isize, ppt: *mut POINT) -> i32;
+        fn DragFinish(h_drop: isize);
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumWindows(lp_enum_func: EnumWindowsProc, l_param: isize) -> i32;
+        fn GetWindowThreadProcessId(hwnd: isize, lpdw_process_id: *mut u32) -> u32;
+        fn GetWindowTextW(hwnd: isize, lp_string: *mut u16, n_max_count: i32) -> i32;
+        fn IsWindowVisible(hwnd: isize) -> i32;
+        fn GetClientRect(hwnd: isize, lp_rect: *mut RECT) -> i32;
+        fn ChangeWindowMessageFilterEx(
+            hwnd: isize,
+            message: u32,
+            action: u32,
+            p_change_filter_struct: *mut core::ffi::c_void,
+        ) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentProcessId() -> u32;
+    }
+
+    #[link(name = "ole32")]
+    extern "system" {
+        fn RevokeDragDrop(hwnd: isize) -> i32;
+    }
+
+    struct DropCtx {
+        weak: slint::Weak<MainWindow>,
+        state: app_state::SharedState,
+        app_handle: events::AppHandle,
+    }
+
+    struct FindState {
+        pid: u32,
+        found: isize,
+    }
+
+    static HOOKED_HWND: AtomicIsize = AtomicIsize::new(0);
+
+    unsafe extern "system" fn enum_cb(hwnd: isize, l_param: isize) -> i32 {
+        let st = &mut *(l_param as *mut FindState);
+        let mut wpid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut wpid);
+        if wpid != st.pid || IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut buf = [0u16; 256];
+        let len = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if len > 0 {
+            let title = String::from_utf16_lossy(&buf[..len as usize]);
+            if title.contains("RBWStudio") {
+                st.found = hwnd;
+                return 0;
+            }
+        }
+        1
+    }
+
+    unsafe extern "system" fn drop_subclass_proc(
+        hwnd: isize,
+        u_msg: u32,
+        w_param: usize,
+        l_param: isize,
+        _u_id_subclass: usize,
+        dw_ref_data: usize,
+    ) -> isize {
+        if u_msg == WM_DROPFILES && dw_ref_data != 0 {
+            let ctx = &*(dw_ref_data as *const DropCtx);
+            let hdrop = w_param as isize;
+            let mut pt = POINT { x: 0, y: 0 };
+            DragQueryPoint(hdrop, &mut pt);
+            let count = DragQueryFileW(hdrop, 0xFFFF_FFFF, std::ptr::null_mut(), 0);
+            let mut paths = Vec::with_capacity(count as usize);
+            for i in 0..count {
+                let len = DragQueryFileW(hdrop, i, std::ptr::null_mut(), 0);
+                if len > 0 {
+                    let mut buf = vec![0u16; len as usize + 1];
+                    let copied = DragQueryFileW(hdrop, i, buf.as_mut_ptr(), len + 1);
+                    if copied > 0 {
+                        paths.push(String::from_utf16_lossy(&buf[..copied as usize]));
+                    }
+                }
+            }
+            DragFinish(hdrop);
+
+            if !paths.is_empty() {
+                let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                GetClientRect(hwnd, &mut rect);
+                let client_w = (rect.right - rect.left).max(1) as f32;
+                let drop_x = pt.x as f32;
+                let weak_ui = ctx.weak.clone();
+                let st_ui = Arc::clone(&ctx.state);
+                let ah_ui = ctx.app_handle.clone();
+                let _ = ctx.weak.upgrade_in_event_loop(move |win| {
+                    let sf = win.window().scale_factor().max(1.0);
+                    let logical_w = client_w / sf;
+                    let logical_x = drop_x / sf;
+                    let sidebar_w = 200.0_f32;
+                    let split_mid = sidebar_w + (logical_w - sidebar_w).max(0.0) * 0.5;
+                    let target_pane = if logical_x >= split_mid { "remote" } else { "local" };
+                    ui_filezilla::handle_external_os_drop(
+                        weak_ui,
+                        &st_ui,
+                        &ah_ui,
+                        target_pane,
+                        paths,
+                    );
+                });
+            }
+            return 0;
+        }
+        DefSubclassProc(hwnd, u_msg, w_param, l_param)
+    }
+
+    pub fn try_attach_os_file_drop(
+        weak: slint::Weak<MainWindow>,
+        state: app_state::SharedState,
+        app_handle: events::AppHandle,
+    ) {
+        unsafe {
+            let mut fs = FindState {
+                pid: GetCurrentProcessId(),
+                found: 0,
+            };
+            EnumWindows(enum_cb, &mut fs as *mut FindState as isize);
+            let hwnd = fs.found;
+            if hwnd == 0 {
+                return;
+            }
+            if HOOKED_HWND.load(Ordering::SeqCst) == hwnd {
+                return;
+            }
+            if HOOKED_HWND
+                .compare_exchange(0, hwnd, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return;
+            }
+            let _ = RevokeDragDrop(hwnd);
+            DragAcceptFiles(hwnd, 1);
+            ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, std::ptr::null_mut());
+            ChangeWindowMessageFilterEx(hwnd, WM_COPYGLOBALDATA, MSGFLT_ALLOW, std::ptr::null_mut());
+            let ctx = Box::into_raw(Box::new(DropCtx {
+                weak,
+                state,
+                app_handle,
+            })) as usize;
+            SetWindowSubclass(hwnd, drop_subclass_proc, 9001, ctx);
+        }
+    }
 }

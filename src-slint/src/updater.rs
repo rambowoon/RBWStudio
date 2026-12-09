@@ -83,7 +83,7 @@ pub fn check_github_update_blocking() -> ReleaseInfo {
             let tag = val
                 .get("tag_name")
                 .and_then(|v| v.as_str())
-                .unwrap_or("v2.0.1")
+                .unwrap_or("v3.0.0")
                 .trim_start_matches('v')
                 .to_string();
             let notes = val
