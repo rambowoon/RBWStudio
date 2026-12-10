@@ -259,14 +259,14 @@ export component SettingsTab inherits ScrollView {
                         padding-right: 12px;
                         alignment: space-between;
                         spacing: 12px;
-                        Text { text: "Quy tắc tạo Database DirectAdmin (áp dụng chung)"; font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Quy tắc đặt tên Database DirectAdmin (áp dụng chung)"; font-size: 12px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
                         CustomSelect {
-                            width: 240px;
+                            width: 320px;
                             small: true;
-                            model: ["Standard ({user}_{dbname})", "Direct ({dbname})"];
+                            model: ["NămTháng + Tên dự án (vd: user_612tamdang)", "Theo Mã HĐ (vd: user_223940)"];
                             current-index: root.db-naming-mode;
-                            current-value: root.db-naming-mode == 1 ? "Direct ({dbname})" : "Standard ({user}_{dbname})";
-                            selected(val) => { root.db-naming-mode = (val == "Direct ({dbname})" ? 1 : 0); }
+                            current-value: root.db-naming-mode == 1 ? "Theo Mã HĐ (vd: user_223940)" : "NămTháng + Tên dự án (vd: user_612tamdang)";
+                            selected(_) => { root.db-naming-mode = self.current-index == 1 ? 1 : 0; }
                         }
                     }
                 }

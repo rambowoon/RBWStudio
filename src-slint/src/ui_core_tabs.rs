@@ -154,6 +154,9 @@ pub fn load_settings_into_ui(win: &MainWindow, state: &SharedState) {
         body: None,
     });
     let data = pro_res.get("data").cloned().unwrap_or_else(|| json!({}));
+    if let Some(is_dark) = data.get("dark_mode").and_then(|v| v.as_bool()) {
+        crate::Theme::get(win).set_dark_mode(is_dark);
+    }
     win.set_cfg_source_path(SharedString::from(data.get("source_path").and_then(|v| v.as_str()).unwrap_or("").to_string()));
     win.set_cfg_source_db_name(SharedString::from(
         data.get("source_db")
@@ -441,7 +444,13 @@ pub fn wire_core_callbacks(
         win.on_toggle_theme(move || {
             if let Some(win) = w.upgrade() {
                 let g = crate::Theme::get(&win);
-                g.set_dark_mode(!g.get_dark_mode());
+                let next_dark = !g.get_dark_mode();
+                g.set_dark_mode(next_dark);
+                let mut settings = crate::rbw_pro_backend::get_settings_data();
+                if let Some(obj) = settings.as_object_mut() {
+                    obj.insert("dark_mode".to_string(), Value::Bool(next_dark));
+                    crate::rbw_pro_backend::save_settings_data(&settings);
+                }
             }
         });
     }
@@ -1013,7 +1022,7 @@ pub fn wire_core_callbacks(
                             let render_id = m.id.clone();
                             win.set_mail_selected_id(SharedString::from(m.id));
                             win.set_mail_preview_subject(SharedString::from(m.subject));
-                            win.set_mail_preview_meta(SharedString::from(format!("Từ: {}  →  Tới: {}  ({})\n(Bấm 'Mở trên trình duyệt' để xem định dạng HTML đầy đủ)", m.sender, m.recipients, m.received_at)));
+                            win.set_mail_preview_meta(SharedString::from(format!("Từ: {}  •  {}\nTới: {}", m.sender, m.received_at, m.recipients)));
                             let (re_html, re_text) = if !m.raw_data.trim().is_empty() {
                                 mail::extract_bodies_from_raw(&m.raw_data)
                             } else {
@@ -1492,6 +1501,7 @@ pub fn wire_core_callbacks(
 
                 pro_settings.insert("demo_list".to_string(), Value::Array(servers.clone()));
                 pro_settings.insert("demo_servers".to_string(), Value::Array(servers));
+                pro_settings.insert("db_naming_mode".to_string(), json!(demo_cfg.db_naming_mode));
                 pro_settings.insert("source_path".to_string(), Value::String(win.get_cfg_source_path().to_string()));
                 let sdb = win.get_cfg_source_db_name().to_string();
                 pro_settings.insert("source_db".to_string(), Value::String(sdb.clone()));

@@ -394,14 +394,22 @@ fn process_and_store_email(sender: &str, recipients: &str, raw_data: &str) {
 
 /// Renders an email HTML document to a PNG image via headless Edge/Chrome (if available) so Mail Sandbox displays full CSS.
 pub fn render_email_html_to_png(mail_id: &str, html: &str) -> Option<std::path::PathBuf> {
+    use std::hash::{Hash, Hasher};
     let tmp_dir = std::env::temp_dir().join("rbw_mail_preview");
     let _ = std::fs::create_dir_all(&tmp_dir);
     let safe_id: String = mail_id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
     if safe_id.is_empty() {
         return None;
     }
-    let html_path = tmp_dir.join(format!("mail_{}.html", safe_id));
-    let png_path = tmp_dir.join(format!("mail_{}.png", safe_id));
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    html.hash(&mut hasher);
+    let content_hash = hasher.finish();
+    let html_path = tmp_dir.join(format!("mail_{}_{:016x}.html", safe_id, content_hash));
+    let png_path = tmp_dir.join(format!("mail_{}_{:016x}.png", safe_id, content_hash));
+
+    if png_path.is_file() {
+        return Some(png_path);
+    }
 
     let doc = ensure_html_document(html);
     std::fs::write(&html_path, doc).ok()?;
@@ -422,7 +430,12 @@ pub fn render_email_html_to_png(mail_id: &str, html: &str) -> Option<std::path::
             .args([
                 "--headless=new",
                 "--disable-gpu",
+                "--no-sandbox",
+                "--disable-extensions",
+                "--disable-background-networking",
+                "--disable-sync",
                 "--hide-scrollbars",
+                "--virtual-time-budget=1200",
                 "--window-size=720,1080",
                 &format!("--screenshot={}", png_path.to_string_lossy()),
                 &file_url,

@@ -11662,14 +11662,34 @@ fn generate_demo_db_suffix(category: &str, project_name: &str, manual_suffix: &s
     let year_digit = year.chars().last().unwrap_or('6');
     let prefix_cat = format!("{}{}", year_digit, month);
 
-    let clean_name: String = if !manual_suffix.trim().is_empty() {
-        manual_suffix
+    if !manual_suffix.trim().is_empty() {
+        let clean: String = manual_suffix
             .trim()
             .to_lowercase()
             .chars()
             .filter(|c| c.is_ascii_alphanumeric())
-            .collect()
-    } else {
+            .collect();
+        return clean.chars().take(13).collect();
+    }
+
+    let naming_mode = get_settings_data()
+        .get("db_naming_mode")
+        .and_then(|v| v.as_i64())
+        .map(|v| v as i32)
+        .unwrap_or_else(|| config::load_demo_config().db_naming_mode);
+
+    if naming_mode == 1 {
+        let lower = project_name.to_lowercase();
+        let hd_part = lower.split('_').nth(1).unwrap_or(&lower);
+        let digits: String = hd_part.chars().filter(|c| c.is_ascii_digit()).collect();
+        let fallback_alnum: String = hd_part.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let chosen = if !digits.is_empty() { digits } else { fallback_alnum };
+        if !chosen.is_empty() {
+            return chosen.chars().take(13).collect();
+        }
+    }
+
+    let clean_name: String = {
         let first_part = project_name.to_lowercase();
         let head = first_part.split('_').next().unwrap_or(&first_part);
         let letters: String = head.chars().filter(|c| c.is_ascii_alphabetic()).collect();

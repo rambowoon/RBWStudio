@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { Btn, Card, CustomSelect, IconBtn, Pill, SectionHeader, SwitchToggle, Tile } from "widgets.slint";
+import { Btn, Card, CustomSelect, IconBtn, Pill, SectionHeader, SwitchToggle, Tile, TooltipState } from "widgets.slint";
 
 export component DashboardTab inherits ScrollView {
     vertical-scrollbar-policy: ScrollBarPolicy.always-off;
@@ -101,6 +101,7 @@ export component DashboardTab inherits ScrollView {
                             size: 32px;
                             icon-size: 15px;
                             icon: @image-url("icons/sliders.svg");
+                            tooltip: "Cấu hình " + root.web-server-type;
                             clicked => { root.edit-service-config("web"); }
                         }
                     }
@@ -161,6 +162,7 @@ export component DashboardTab inherits ScrollView {
                             size: 32px;
                             icon-size: 15px;
                             icon: @image-url("icons/sliders.svg");
+                            tooltip: "Cấu hình PHP (php.ini)";
                             clicked => { root.edit-service-config("php"); }
                         }
                     }
@@ -221,6 +223,7 @@ export component DashboardTab inherits ScrollView {
                             size: 32px;
                             icon-size: 15px;
                             icon: @image-url("icons/sliders.svg");
+                            tooltip: "Cấu hình MySQL / MariaDB (my.ini)";
                             clicked => { root.edit-service-config("mysql"); }
                         }
                     }
@@ -294,7 +297,22 @@ export component DashboardTab inherits ScrollView {
                         Text { text: "Quản trị CSDL"; font-size: 11px; color: Theme.text-muted; overflow: elide; }
                     }
                 }
-                ta3 := TouchArea { mouse-cursor: pointer; clicked => { root.open-phpmyadmin(); } }
+                ta3 := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.open-phpmyadmin(); }
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            TooltipState.text = "Mở http://localhost/phpmyadmin";
+                            TooltipState.anchor-x = parent.absolute-position.x;
+                            TooltipState.anchor-y = parent.absolute-position.y;
+                            TooltipState.anchor-w = parent.width;
+                            TooltipState.anchor-h = parent.height;
+                            TooltipState.visible = true;
+                        } else if (TooltipState.text == "Mở http://localhost/phpmyadmin") {
+                            TooltipState.visible = false;
+                        }
+                    }
+                }
             }
 
             Card {
@@ -313,7 +331,22 @@ export component DashboardTab inherits ScrollView {
                         Text { text: "Mở trình duyệt"; font-size: 11px; color: Theme.text-muted; overflow: elide; }
                     }
                 }
-                ta4 := TouchArea { mouse-cursor: pointer; clicked => { root.open-localhost(); } }
+                ta4 := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.open-localhost(); }
+                    changed has-hover => {
+                        if (self.has-hover) {
+                            TooltipState.text = "Mở http://localhost";
+                            TooltipState.anchor-x = parent.absolute-position.x;
+                            TooltipState.anchor-y = parent.absolute-position.y;
+                            TooltipState.anchor-w = parent.width;
+                            TooltipState.anchor-h = parent.height;
+                            TooltipState.visible = true;
+                        } else if (TooltipState.text == "Mở http://localhost") {
+                            TooltipState.visible = false;
+                        }
+                    }
+                }
             }
         }
 

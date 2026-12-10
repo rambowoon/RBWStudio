@@ -68,6 +68,7 @@ export component Btn inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon: false;
     in property <bool> icon-spin: false;
+    in property <string> tooltip: "";
     callback clicked();
 
     height: small ? 30px : 32px;
@@ -131,7 +132,24 @@ export component Btn inherits Rectangle {
     ta := TouchArea {
         enabled: root.is-enabled;
         mouse-cursor: root.is-enabled ? pointer : default;
-        clicked => { root.clicked(); }
+        clicked => {
+            TooltipState.visible = false;
+            root.clicked();
+        }
+        changed has-hover => {
+            if (root.tooltip != "") {
+                if (self.has-hover) {
+                    TooltipState.text = root.tooltip;
+                    TooltipState.anchor-x = root.absolute-position.x;
+                    TooltipState.anchor-y = root.absolute-position.y;
+                    TooltipState.anchor-w = root.width;
+                    TooltipState.anchor-h = root.height;
+                    TooltipState.visible = true;
+                } else if (TooltipState.text == root.tooltip) {
+                    TooltipState.visible = false;
+                }
+            }
+        }
     }
 }
 
@@ -689,6 +707,7 @@ export component SegBtn inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon: false;
     in property <bool> icon-spin: false;
+    in property <string> tooltip: "";
     callback clicked();
 
     horizontal-stretch: 1;

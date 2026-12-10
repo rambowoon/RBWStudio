@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { SiteRow } from "types.slint";
-import { Btn, Card, CustomSearchBox, CustomSelect, IconBtn, SectionHeader, SvgIcon, Tag } from "widgets.slint";
+import { Btn, Card, CustomSearchBox, CustomSelect, IconBtn, SectionHeader, SvgIcon, Tag, TooltipState } from "widgets.slint";
 
 export component SitesTab inherits VerticalLayout {
     in-out property <string> search-query: "";
@@ -43,6 +43,7 @@ export component SitesTab inherits VerticalLayout {
             size: 30px;
             icon-size: 15px;
             icon: @image-url("icons/refresh.svg");
+            tooltip: "Làm mới danh sách dự án";
             clicked => { root.refresh-sites(); }
         }
     }
@@ -176,6 +177,18 @@ export component SitesTab inherits VerticalLayout {
                             url-ta := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.open-browser(site.site-url); }
+                                changed has-hover => {
+                                    if (self.has-hover) {
+                                        TooltipState.text = "Mở trình duyệt: " + site.site-url;
+                                        TooltipState.anchor-x = self.absolute-position.x;
+                                        TooltipState.anchor-y = self.absolute-position.y;
+                                        TooltipState.anchor-w = self.width;
+                                        TooltipState.anchor-h = self.height;
+                                        TooltipState.visible = true;
+                                    } else if (TooltipState.text == ("Mở trình duyệt: " + site.site-url)) {
+                                        TooltipState.visible = false;
+                                    }
+                                }
                                 HorizontalLayout {
                                     spacing: 5px;
                                     VerticalLayout {
@@ -224,6 +237,7 @@ export component SitesTab inherits VerticalLayout {
                                     icon-size: 14px;
                                     variant: site.node-running ? "on" : "default";
                                     icon: site.node-running ? @image-url("icons/square.svg") : @image-url("icons/play.svg");
+                                    tooltip: site.node-running ? "Dừng Node.js" : "Chạy Node.js";
                                     clicked => { root.toggle-node(site.site-name); }
                                 }
                             }
@@ -233,6 +247,7 @@ export component SitesTab inherits VerticalLayout {
                                     size: 30px;
                                     icon-size: 14px;
                                     icon: @image-url("icons/sliders.svg");
+                                    tooltip: "Cấu hình Node.js";
                                     clicked => { root.open-node-modal(site); }
                                 }
                             }
@@ -245,6 +260,7 @@ export component SitesTab inherits VerticalLayout {
                                 icon-size: 14px;
                                 variant: site.ssl-enabled ? "on" : "default";
                                 icon: @image-url("icons/lock.svg");
+                                tooltip: site.ssl-enabled ? "Tắt SSL (HTTPS)" : "Bật SSL (HTTPS)";
                                 clicked => { root.toggle-ssl(site.site-name, !site.ssl-enabled); }
                             }
                         }
@@ -256,6 +272,7 @@ export component SitesTab inherits VerticalLayout {
                                 icon-size: 14px;
                                 variant: site.vhost-active ? "primary" : "default";
                                 icon: @image-url("icons/globe.svg");
+                                tooltip: "Tên miền ảo (VHost)";
                                 clicked => { root.open-vhost-modal(site); }
                             }
                         }
@@ -267,6 +284,7 @@ export component SitesTab inherits VerticalLayout {
                                 icon-size: 14px;
                                 variant: site.is-root-project ? "warn" : "default";
                                 icon: @image-url("icons/home.svg");
+                                tooltip: site.is-root-project ? "Đang là dự án mặc định (localhost)" : "Đặt làm dự án mặc định (localhost)";
                                 clicked => { root.set-root-project(site.site-name); }
                             }
                         }
@@ -277,6 +295,7 @@ export component SitesTab inherits VerticalLayout {
                                 size: 30px;
                                 icon-size: 14px;
                                 icon: @image-url("icons/code.svg");
+                                tooltip: "Mở bằng Code Editor (" + site.site-path + ")";
                                 clicked => { root.open-vscode(site.site-path); }
                             }
                         }
@@ -287,6 +306,7 @@ export component SitesTab inherits VerticalLayout {
                                 size: 30px;
                                 icon-size: 14px;
                                 icon: @image-url("icons/folder.svg");
+                                tooltip: "Mở thư mục dự án (" + site.site-path + ")";
                                 clicked => { root.open-folder(site.site-path); }
                             }
                         }
