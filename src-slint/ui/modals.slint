@@ -33,6 +33,9 @@ export component ModalsLayer inherits Rectangle {
     in property <float> step-progress: 0.0;
     in property <string> step-status-text: "";
     in property <string> step-log-text: "";
+    in property <bool> step-is-done: false;
+    in property <string> step-url: "";
+    callback step-open-url(string);
     callback step-done();
 
     // 5b. Pro Pre-Deploy Confirmation Modal
@@ -57,6 +60,10 @@ export component ModalsLayer inherits Rectangle {
     in property <string> pro-confirm-msg: "";
     in property <bool> pro-confirm-danger: false;
     callback pro-confirm-proceed();
+    in-out property <int> prod-php-slot: 1;
+    callback pro-save-prod-php(int);
+    in property <string> release-detail-title: "";
+    in property <string> release-detail-body: "";
 
     // 6. Pro New Project Modal
     in-out property <string> new-proj-name: "";
@@ -214,22 +221,23 @@ export component ModalsLayer inherits Rectangle {
         width: (active-modal == "pro-sync-diff") ? 920px :
                (active-modal == "fz-site-manager" || active-modal == "pro-fm-editor") ? 840px :
                (active-modal == "config-editor" || active-modal == "pro-hosts" || active-modal == "pro-check-status") ? 780px :
-               (active-modal == "pro-hosting-config" || active-modal == "pro-set-demo" || active-modal == "fz-diagnose") ? 630px :
+               (active-modal == "pro-step-modal" || active-modal == "pro-hosting-config" || active-modal == "pro-set-demo" || active-modal == "fz-diagnose") ? 630px :
                (active-modal == "pro-php-select" || active-modal == "pro-add-category" || active-modal == "fz-settings") ? 440px :
-               (active-modal == "fz-confirm-delete") ? 460px :
-               (active-modal == "pro-deploy-db-confirm" || active-modal == "fz-ext-save" || active-modal == "pro-confirm") ? 480px : 540px;
+               (active-modal == "fz-confirm-delete" || active-modal == "pro-confirm") ? 460px :
+               (active-modal == "pro-deploy-db-confirm" || active-modal == "fz-ext-save" || active-modal == "pro-prod-php") ? 480px : 540px;
         height: (active-modal == "pro-sync-diff") ? 620px :
                 (active-modal == "fz-site-manager" || active-modal == "pro-fm-editor") ? 600px :
-                (active-modal == "pro-pre-deploy") ? 590px :
-                (active-modal == "config-editor" || active-modal == "pro-hosts" || active-modal == "pro-step-modal" || active-modal == "pro-cache" || active-modal == "pro-check-status") ? 540px :
+                (active-modal == "pro-pre-deploy" || active-modal == "pro-step-modal") ? 590px :
+                (active-modal == "config-editor" || active-modal == "pro-hosts" || active-modal == "pro-cache" || active-modal == "pro-check-status") ? 540px :
                 (active-modal == "pro-hosting-config" || active-modal == "pro-set-demo") ? 570px :
                 (active-modal == "pro-seed-ai") ? 560px :
                 (active-modal == "pro-php-select") ? 430px :
+                (active-modal == "pro-prod-php") ? 410px :
                 (active-modal == "fz-diagnose") ? 460px :
                 (active-modal == "pro-add-category") ? 250px :
                 (active-modal == "fz-settings") ? 330px :
-                (active-modal == "pro-deploy-db-confirm") ? 310px :
-                (active-modal == "pro-confirm") ? 330px :
+                (active-modal == "pro-deploy-db-confirm") ? 360px :
+                (active-modal == "pro-confirm") ? 340px :
                 (active-modal == "fz-ext-save" || active-modal == "fz-confirm-delete") ? 340px : 400px;
         border-radius: 16px;
         background: Theme.surface;
@@ -265,6 +273,7 @@ export component ModalsLayer inherits Rectangle {
                               active-modal == "pro-change-db-type" ? "Thay đổi Type Database" :
                               active-modal == "pro-check-status" ? "Kiểm tra Trạng thái Demo / Production" :
                               active-modal == "pro-php-select" ? ("Đổi phiên bản PHP — " + root.php-select-proj) :
+                              active-modal == "pro-prod-php" ? "Đổi phiên bản PHP (Production)" :
                               active-modal == "pro-add-category" ? "Thêm danh mục tháng mới" :
                               active-modal == "fz-settings" ? "Cài đặt Host Explorer" :
                               active-modal == "pro-hosts" ? "Quản lý File Hosts Hệ thống" :
@@ -275,8 +284,9 @@ export component ModalsLayer inherits Rectangle {
                               active-modal == "fz-confirm-delete" ? root.fz-confirm-delete-title :
                               active-modal == "fz-diagnose" ? "Nhật ký & Chẩn đoán Kết nối FTP" :
                               active-modal == "pro-fm-editor" ? "Sửa nhanh tệp trên Hosting" :
+                              active-modal == "release-notes" ? root.release-detail-title :
                               "Quản lý Site Host Explorer";
-                        font-size: 14.5px;
+                        font-size: 15px;
                         font-weight: 700;
                         color: Theme.text-primary;
                         vertical-alignment: center;
@@ -315,7 +325,7 @@ export component ModalsLayer inherits Rectangle {
                     vertical-stretch: 1; padding: 18px; spacing: 10px;
                     Text { text: "Tên miền cho dự án"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                     CustomInput { text <=> root.vhost-domain; placeholder: "duan.local"; }
-                    Text { text: "Tự động trỏ 127.0.0.1 trong file hosts và cập nhật APP_URL trong .env"; font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
+                    Text { text: "Tự động trỏ 127.0.0.1 trong file hosts và cập nhật APP_URL trong .env"; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
                     Rectangle { vertical-stretch: 1; }
                 }
                 Rectangle {
@@ -426,7 +436,7 @@ export component ModalsLayer inherits Rectangle {
 
                         Text {
                             text: root.pre-deploy-desc;
-                            font-size: 12.5px;
+                            font-size: 13px;
                             font-weight: 600;
                             color: Theme.text-secondary;
                             wrap: word-wrap;
@@ -434,13 +444,13 @@ export component ModalsLayer inherits Rectangle {
 
                         VerticalLayout {
                             spacing: 4px;
-                            Text { text: "Hậu tố DB (Tùy chọn: vd 'shop', 'v2')"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                            Text { text: "Hậu tố DB (Tùy chọn: vd 'shop', 'v2')"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                             CustomInput { small: true; text <=> root.pre-deploy-db-suffix; placeholder: "Mặc định: Tên dự án"; }
                         }
 
                         VerticalLayout {
                             spacing: 4px;
-                            Text { text: "Chọn Server Demo"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                            Text { text: "Chọn Server Demo"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                             CustomSelect {
                                 small: true;
                                 model: root.pre-deploy-server-names;
@@ -505,22 +515,34 @@ export component ModalsLayer inherits Rectangle {
                 vertical-stretch: 1;
                 VerticalLayout {
                     vertical-stretch: 1;
-                    padding: 18px;
-                    spacing: 10px;
+                    padding: 20px;
+                    spacing: 12px;
+                    alignment: center;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 44px; height: 44px; border-radius: 22px;
+                            background: Theme.warn-soft;
+                            border-width: 1px; border-color: Theme.warn;
+                            SvgIcon { source: @image-url("icons/alertTriangle.svg"); size: 20px; icon-color: Theme.warn-text; }
+                        }
+                    }
                     Text {
                         text: root.deploy-db-confirm-msg;
                         font-size: 13px;
                         font-weight: 600;
                         color: Theme.text-primary;
+                        horizontal-alignment: center;
                         wrap: word-wrap;
                     }
                     Text {
                         text: "Vui lòng chọn một trong hai hành động dưới đây để tiếp tục tiến trình triển khai.";
                         font-size: 12px;
                         color: Theme.text-muted;
+                        horizontal-alignment: center;
                         wrap: word-wrap;
                     }
-                    Rectangle { vertical-stretch: 1; }
+                    Rectangle { height: 2px; }
                     Btn {
                         has-icon: true;
                         icon: @image-url("icons/trash.svg");
@@ -543,17 +565,43 @@ export component ModalsLayer inherits Rectangle {
             // Body 6c: Pro Generic Confirm Modal
             if active-modal == "pro-confirm": VerticalLayout {
                 vertical-stretch: 1;
-                ScrollView {
-                    vertical-scrollbar-policy: ScrollBarPolicy.as-needed;
-                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                VerticalLayout {
                     vertical-stretch: 1;
-                    VerticalLayout {
-                        padding: 18px;
-                        Text {
-                            text: root.pro-confirm-msg;
-                            font-size: 12.5px;
-                            color: Theme.text-primary;
-                            wrap: word-wrap;
+                    padding: 20px;
+                    spacing: 14px;
+                    alignment: center;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 46px; height: 46px; border-radius: 23px;
+                            background: root.pro-confirm-danger ? Theme.danger-soft : Theme.primary-soft;
+                            border-width: 1px;
+                            border-color: root.pro-confirm-danger ? Theme.danger : Theme.primary;
+                            SvgIcon {
+                                source: root.pro-confirm-danger ? @image-url("icons/alertTriangle.svg") : @image-url("icons/info.svg");
+                                size: 22px;
+                                icon-color: root.pro-confirm-danger ? Theme.danger-text : Theme.primary-text;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        border-radius: 10px;
+                        background: Theme.surface-2;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            Text {
+                                text: root.pro-confirm-msg;
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: Theme.text-primary;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }
@@ -575,13 +623,123 @@ export component ModalsLayer inherits Rectangle {
                 }
             }
 
+            // Body 6d: Pro Change Production PHP Modal
+            if active-modal == "pro-prod-php": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 10px;
+                    vertical-stretch: 1;
+                    Text {
+                        text: "Chọn phiên bản PHP trên DirectAdmin:";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.text-secondary;
+                    }
+                    for opt in [
+                        { slot: 1, title: "Slot 1: PHP 8.4 / PHP 8.3 (Phiên bản chính - php1)" },
+                        { slot: 2, title: "Slot 2: PHP 8.3 / PHP 8.2 (Phiên bản phụ 1 - php2)" },
+                        { slot: 3, title: "Slot 3: PHP 8.2 / PHP 8.1 (Phiên bản phụ 2 - php3)" },
+                        { slot: 4, title: "Slot 4: PHP 8.1 / PHP 8.0 (Phiên bản phụ 3 - php4)" }
+                    ]: Rectangle {
+                        height: 38px;
+                        border-radius: 8px;
+                        background: root.prod-php-slot == opt.slot ? Theme.primary-soft :
+                                    (pphp-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
+                        border-width: 1px;
+                        border-color: root.prod-php-slot == opt.slot ? Theme.primary : Theme.border;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 14px; height: 14px; border-radius: 7px;
+                                    border-width: 2px;
+                                    border-color: root.prod-php-slot == opt.slot ? Theme.primary : Theme.border-strong;
+                                    background: root.prod-php-slot == opt.slot ? Theme.primary : transparent;
+                                }
+                            }
+                            Text {
+                                text: opt.title;
+                                font-size: 12px;
+                                font-weight: root.prod-php-slot == opt.slot ? 600 : 400;
+                                color: root.prod-php-slot == opt.slot ? Theme.primary-text : Theme.text-primary;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        pphp-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.prod-php-slot = opt.slot; }
+                        }
+                    }
+                    Rectangle {
+                        border-radius: 8px;
+                        background: Theme.primary-soft;
+                        border-width: 1px;
+                        border-color: Theme.primary;
+                        HorizontalLayout {
+                            padding: 10px;
+                            spacing: 8px;
+                            Text {
+                                text: "Lưu ý: DirectAdmin sẽ ánh xạ các chỉ mục 1, 2, 3, 4 tương ứng với cấu hình PHP trên máy chủ. Thời gian áp dụng khoảng 1-2 phút.";
+                                font-size: 11px;
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end; spacing: 8px;
+                        VerticalLayout { alignment: center; Btn { label: "Hủy"; variant: "ghost"; clicked => { root.active-modal = ""; } } }
+                        VerticalLayout {
+                            alignment: center;
+                            Btn {
+                                label: "Xác nhận thay đổi";
+                                variant: "primary";
+                                clicked => { root.pro-save-prod-php(root.prod-php-slot); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Body 6e: Release Notes Detail Modal
+            if active-modal == "release-notes": VerticalLayout {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 18px;
+                    CustomTextArea {
+                        vertical-stretch: 1;
+                        read-only: true;
+                        text: root.release-detail-body;
+                        font-size: 13px;
+                    }
+                }
+                Rectangle {
+                    height: 54px; background: Theme.surface-2;
+                    Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 18px; padding-right: 18px; alignment: end;
+                        VerticalLayout { alignment: center; Btn { label: "Đóng"; variant: "primary"; clicked => { root.active-modal = ""; } } }
+                    }
+                }
+            }
+
             // Body 6: Pro Step Tracker Modal
             if active-modal == "pro-step-modal": VerticalLayout {
                 vertical-stretch: 1;
                 VerticalLayout {
-                    vertical-stretch: 1; padding: 18px; spacing: 10px;
+                    vertical-stretch: 1; padding: 20px; spacing: 14px;
                     Rectangle {
-                        height: 195px;
+                        height: 185px;
                         border-radius: 10px;
                         background: Theme.console-bg;
                         border-width: 1px;
@@ -591,9 +749,9 @@ export component ModalsLayer inherits Rectangle {
                             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                             width: 100%; height: 100%;
                             VerticalLayout {
-                                padding: 12px; spacing: 8px; alignment: start;
+                                padding: 14px; spacing: 11px; alignment: start;
                                 for st in root.step-items: HorizontalLayout {
-                                    spacing: 10px;
+                                    spacing: 11px;
                                     VerticalLayout {
                                         alignment: center;
                                         SvgIcon {
@@ -601,7 +759,7 @@ export component ModalsLayer inherits Rectangle {
                                                     st.step-state == "error" ? @image-url("icons/xCircle.svg") :
                                                     st.step-state == "running" ? @image-url("icons/clock.svg") :
                                                     @image-url("icons/circle.svg");
-                                            size: 15px;
+                                            size: 16px;
                                             icon-color: st.step-state == "done" ? Theme.success-text :
                                                         st.step-state == "error" ? Theme.danger-text :
                                                         st.step-state == "running" ? #38BDF8 :
@@ -610,23 +768,53 @@ export component ModalsLayer inherits Rectangle {
                                     }
                                     VerticalLayout {
                                         horizontal-stretch: 1;
-                                        Text { text: st.step-title; font-size: 12.5px; font-weight: 600; color: st.step-state == "done" ? Theme.success-text : (st.step-state == "error" ? Theme.danger-text : (st.step-state == "running" ? #38BDF8 : Theme.text-secondary)); }
+                                        spacing: 2px;
+                                        Text { text: st.step-title; font-size: 13px; font-weight: 600; color: st.step-state == "done" ? Theme.success-text : (st.step-state == "error" ? Theme.danger-text : (st.step-state == "running" ? #38BDF8 : Theme.text-secondary)); }
                                         Text { text: st.step-sub; font-size: 11px; color: Theme.text-muted; overflow: elide; }
                                     }
                                 }
                             }
                         }
                     }
-                    Text { text: root.step-status-text; font-size: 12px; font-weight: 600; color: #38BDF8; }
+                    Rectangle {
+                        border-radius: 9px;
+                        background: Theme.surface-2;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        HorizontalLayout {
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            Text {
+                                text: root.step-status-text;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: root.step-is-done ? (root.step-url != "" ? Theme.success-text : Theme.text-primary) : #38BDF8;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
                     ProgressBarCustom { value: root.step-progress; }
-                    CustomTextArea { vertical-stretch: 1; console-style: true; read-only: true; text: root.step-log-text; font-size: 11.5px; }
+                    CustomTextArea { vertical-stretch: 1; console-style: true; read-only: true; text: root.step-log-text; font-size: 12px; }
                 }
                 Rectangle {
-                    height: 54px; background: Theme.surface-2;
+                    height: 56px; background: Theme.surface-2;
                     Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border; }
                     HorizontalLayout {
-                        padding-left: 18px; padding-right: 18px; alignment: end;
-                        VerticalLayout { alignment: center; Btn { label: "Hoàn tất"; variant: "primary"; clicked => { root.step-done(); } } }
+                        padding-left: 20px; padding-right: 20px; alignment: end; spacing: 10px;
+                        if !root.step-is-done: VerticalLayout {
+                            alignment: center;
+                            Btn { label: "Đang xử lý..."; is-enabled: false; variant: "ghost"; }
+                        }
+                        if root.step-is-done && root.step-url != "": VerticalLayout {
+                            alignment: center;
+                            Btn { has-icon: true; icon: @image-url("icons/external.svg"); label: "Truy cập Website"; variant: "success"; clicked => { root.step-open-url(root.step-url); } }
+                        }
+                        if root.step-is-done: VerticalLayout {
+                            alignment: center;
+                            Btn { has-icon: true; icon: @image-url("icons/check.svg"); label: "Hoàn tất"; variant: "primary"; clicked => { root.step-done(); } }
+                        }
                     }
                 }
             }
@@ -673,7 +861,7 @@ export component ModalsLayer inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     Text { text: "Dự án:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { text: root.set-demo-proj-name; font-size: 12.5px; font-weight: 700; color: Theme.primary-text; vertical-alignment: center; }
+                                    Text { text: root.set-demo-proj-name; font-size: 13px; font-weight: 700; color: Theme.primary-text; vertical-alignment: center; }
                                 }
                                 VerticalLayout { alignment: center; Tag { label: root.set-demo-has-demo ? "Đã liên kết Demo" : "Chưa liên kết Demo"; tone: root.set-demo-has-demo ? "success" : "muted"; } }
                             }
@@ -722,13 +910,13 @@ export component ModalsLayer inherits Rectangle {
                                 }
                                 if root.set-demo-advanced-open: VerticalLayout {
                                     spacing: 8px;
-                                    VerticalLayout { spacing: 4px; Text { text: "Custom Domain (nếu có tên miền riêng)"; font-size: 11.5px; color: Theme.text-muted; } CustomInput { small: true; text <=> root.set-demo-domain; placeholder: "vd: demo.khachhang.com"; } }
+                                    VerticalLayout { spacing: 4px; Text { text: "Custom Domain (nếu có tên miền riêng)"; font-size: 12px; color: Theme.text-muted; } CustomInput { small: true; text <=> root.set-demo-domain; placeholder: "vd: demo.khachhang.com"; } }
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Tên Database Demo"; font-size: 11.5px; color: Theme.text-muted; } CustomInput { small: true; mono: true; text <=> root.set-demo-db-name; } }
-                                        VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Database User"; font-size: 11.5px; color: Theme.text-muted; } CustomInput { small: true; text <=> root.set-demo-db-user; } }
+                                        VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Tên Database Demo"; font-size: 12px; color: Theme.text-muted; } CustomInput { small: true; mono: true; text <=> root.set-demo-db-name; } }
+                                        VerticalLayout { min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; spacing: 4px; Text { text: "Database User"; font-size: 12px; color: Theme.text-muted; } CustomInput { small: true; text <=> root.set-demo-db-user; } }
                                     }
-                                    VerticalLayout { spacing: 4px; Text { text: "Database Password"; font-size: 11.5px; color: Theme.text-muted; } CustomInput { small: true; input-type: InputType.password; text <=> root.set-demo-db-pass; } }
+                                    VerticalLayout { spacing: 4px; Text { text: "Database Password"; font-size: 12px; color: Theme.text-muted; } CustomInput { small: true; input-type: InputType.password; text <=> root.set-demo-db-pass; } }
                                 }
                             }
                         }
@@ -773,9 +961,9 @@ export component ModalsLayer inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 6px;
                                     VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/zap.svg"); size: 13px; icon-color: Theme.primary-text; } }
-                                    Text { text: "PASTE NHANH CẤU HÌNH"; font-size: 11.5px; font-weight: 800; color: Theme.primary-text; vertical-alignment: center; }
+                                    Text { text: "PASTE NHANH CẤU HÌNH"; font-size: 12px; font-weight: 800; color: Theme.primary-text; vertical-alignment: center; }
                                 }
-                                CustomTextArea { height: 72px; mono: true; text <=> root.pro-quick-paste-text; font-size: 11.5px; }
+                                CustomTextArea { height: 72px; mono: true; text <=> root.pro-quick-paste-text; font-size: 12px; }
                                 Btn { label: "Phân tích & Đổ dữ liệu"; small: true; variant: "primary"; clicked => { root.parse-quick-hosting(); } }
                             }
                         }
@@ -834,7 +1022,7 @@ export component ModalsLayer inherits Rectangle {
                             VerticalLayout { alignment: start; padding-top: 2px; SvgIcon { source: @image-url("icons/alert.svg"); size: 15px; icon-color: Theme.warn-text; } }
                             Text {
                                 text: "Lưu ý: Hành động này sẽ UPDATE trực tiếp database của dự án (các bảng list, cat, item, sub, gallery, seo, slug). Vui lòng kiểm tra kỹ trước khi thực hiện.";
-                                font-size: 11.5px; color: Theme.warn-text; wrap: word-wrap; horizontal-stretch: 1;
+                                font-size: 12px; color: Theme.warn-text; wrap: word-wrap; horizontal-stretch: 1;
                             }
                         }
                     }
@@ -899,10 +1087,10 @@ export component ModalsLayer inherits Rectangle {
                                 Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
                                 HorizontalLayout {
                                     padding-left: 12px; padding-right: 12px; spacing: 8px;
-                                    Text { horizontal-stretch: 1; text: "DỰ ÁN"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 110px; text: "TRẠNG THÁI"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 160px; text: "SERVER"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 170px; text: "THƯ MỤC KHỚP"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { horizontal-stretch: 1; text: "DỰ ÁN"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 110px; text: "TRẠNG THÁI"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 160px; text: "SERVER"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 170px; text: "THƯ MỤC KHỚP"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
                                 }
                             }
                             ScrollView {
@@ -932,7 +1120,7 @@ export component ModalsLayer inherits Rectangle {
                                                     tone: r.status == "demo" ? "success" : "warn";
                                                 }
                                             }
-                                            Text { width: 160px; text: r.server-name != "" ? r.server-name : "—"; font-size: 11.5px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; }
+                                            Text { width: 160px; text: r.server-name != "" ? r.server-name : "—"; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; }
                                             Text { width: 170px; text: r.matched-folder != "" ? r.matched-folder : "—"; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
                                         }
                                     }
@@ -980,7 +1168,7 @@ export component ModalsLayer inherits Rectangle {
                                         Text {
                                             text: h.ip + "  →  " + h.domain + (h.comment == "" ? "" : ("  # " + h.comment));
                                             font-family: "Cascadia Code";
-                                            font-size: 11.5px; color: h.is-enabled ? Theme.text-primary : Theme.text-muted;
+                                            font-size: 12px; color: h.is-enabled ? Theme.text-primary : Theme.text-muted;
                                             horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
                                         }
                                         HorizontalLayout {
@@ -993,8 +1181,8 @@ export component ModalsLayer inherits Rectangle {
                             }
                         }
                     }
-                    Text { text: "Chỉnh sửa thô file hosts:"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
-                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.host-raw-content; font-size: 11.5px; }
+                    Text { text: "Chỉnh sửa thô file hosts:"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
+                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.host-raw-content; font-size: 12px; }
                 }
                 Rectangle {
                     height: 54px; background: Theme.surface-2;
@@ -1014,7 +1202,7 @@ export component ModalsLayer inherits Rectangle {
                     vertical-stretch: 1; padding: 18px; spacing: 10px;
                     HorizontalLayout {
                         alignment: space-between;
-                        Text { text: "Danh sách cache các dự án"; font-size: 12.5px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                        Text { text: "Danh sách cache các dự án"; font-size: 13px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
                         Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét lại"; small: true; variant: "ghost"; clicked => { root.cache-scan(); } }
                     }
                     Rectangle {
@@ -1032,7 +1220,7 @@ export component ModalsLayer inherits Rectangle {
                                         padding-left: 10px; padding-right: 10px; alignment: space-between;
                                         VerticalLayout {
                                             alignment: center;
-                                            Text { text: c.site-name; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; }
+                                            Text { text: c.site-name; font-size: 13px; font-weight: 700; color: Theme.text-primary; }
                                             Text { text: c.cache-size-str + " · " + c.files-count + " files"; font-size: 11px; color: Theme.text-muted; }
                                         }
                                         VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Dọn ngay"; small: true; variant: "danger-ghost"; clicked => { root.cache-clean(c.site-name); } } }
@@ -1074,7 +1262,7 @@ export component ModalsLayer inherits Rectangle {
                                         height: 22px; border-radius: 5px; background: Theme.primary-soft;
                                         HorizontalLayout {
                                             padding-left: 8px; padding-right: 8px;
-                                            Text { text: "Hỗ trợ Ctrl + V"; font-size: 10.5px; font-weight: 700; color: Theme.primary; vertical-alignment: center; }
+                                            Text { text: "Hỗ trợ Ctrl + V"; font-size: 11px; font-weight: 700; color: Theme.primary; vertical-alignment: center; }
                                         }
                                     }
                                     Btn { label: "Dán ảnh"; small: true; variant: "ghost"; clicked => { root.seed-ai-paste(); } }
@@ -1085,7 +1273,7 @@ export component ModalsLayer inherits Rectangle {
                             Rectangle {
                                 height: 170px;
                                 border-radius: 10px;
-                                border-width: 1.5px;
+                                border-width: 2px;
                                 border-color: (root.seed-ai-has-preview || root.seed-ai-image-path != "") ? Theme.primary : Theme.border-strong;
                                 background: seeddz.has-hover ? Theme.surface-2 : Theme.surface;
                                 clip: true;
@@ -1098,7 +1286,7 @@ export component ModalsLayer inherits Rectangle {
                                         alignment: center;
                                         SvgIcon { source: @image-url("icons/image.svg"); size: 32px; icon-color: Theme.primary; }
                                     }
-                                    Text { text: "Bấm để chọn ảnh thiết kế (PNG/JPG/WEBP)"; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
+                                    Text { text: "Bấm để chọn ảnh thiết kế (PNG/JPG/WEBP)"; font-size: 13px; font-weight: 600; color: Theme.text-primary; horizontal-alignment: center; }
                                     Text { text: "Hoặc bấm \"Dán ảnh\" sau khi copy ảnh chụp màn hình Figma"; font-size: 11px; color: Theme.text-muted; horizontal-alignment: center; wrap: word-wrap; }
                                 }
 
@@ -1125,7 +1313,7 @@ export component ModalsLayer inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: root.seed-ai-filename != "" ? root.seed-ai-filename : root.seed-ai-image-path;
-                                            font-size: 11.5px; font-weight: 600; color: Theme.text-primary;
+                                            font-size: 12px; font-weight: 600; color: Theme.text-primary;
                                             overflow: elide; vertical-alignment: center;
                                         }
                                         Btn { has-icon: true; icon: @image-url("icons/x.svg"); label: "Xóa"; small: true; variant: "danger-ghost"; clicked => { root.seed-ai-clear(); } }
@@ -1204,20 +1392,33 @@ export component ModalsLayer inherits Rectangle {
                                     for row in root.fz-sm-rows: Rectangle {
                                         height: row.is-section ? 26px : 32px;
                                         border-radius: 7px;
-                                        background: row.is-section ? transparent :
+                                        background: row.is-section ? (
+                                                        (row.item-key == "sec:custom" && row.is-selected) ? Theme.primary-soft :
+                                                        (row.item-key == "sec:custom" && sm-row-ta.has-hover) ? Theme.surface-3 :
+                                                        transparent
+                                                    ) :
                                                     row.is-selected ? Theme.primary-soft :
                                                     (sm-row-ta.has-hover ? Theme.surface-3 : transparent);
 
                                         HorizontalLayout {
-                                            padding-left: row.is-section ? 4px : (8px + row.depth * 14px);
+                                            padding-left: row.is-section ? 6px : (8px + row.depth * 14px);
                                             padding-right: 8px;
                                             spacing: 7px;
 
+                                            if row.is-section && row.item-key == "sec:custom": VerticalLayout {
+                                                alignment: center;
+                                                SvgIcon {
+                                                    source: @image-url("icons/folder.svg");
+                                                    size: 13px;
+                                                    icon-color: row.is-selected ? Theme.primary-text : Theme.text-muted;
+                                                }
+                                            }
+
                                             if row.is-section: Text {
                                                 text: row.label;
-                                                font-size: 10.5px;
+                                                font-size: 11px;
                                                 font-weight: 700;
-                                                color: Theme.text-muted;
+                                                color: (row.item-key == "sec:custom" && row.is-selected) ? Theme.primary-text : Theme.text-muted;
                                                 vertical-alignment: center;
                                                 overflow: elide;
                                             }
@@ -1258,10 +1459,10 @@ export component ModalsLayer inherits Rectangle {
                                         }
 
                                         sm-row-ta := TouchArea {
-                                            enabled: !row.is-section;
-                                            mouse-cursor: row.is-section ? default : pointer;
+                                            enabled: !row.is-section || row.item-key == "sec:custom";
+                                            mouse-cursor: (!row.is-section || row.item-key == "sec:custom") ? pointer : default;
                                             clicked => {
-                                                if (!row.is-section) {
+                                                if (!row.is-section || row.item-key == "sec:custom") {
                                                     root.fz-sm-select(row.item-key);
                                                 }
                                             }
@@ -1281,7 +1482,7 @@ export component ModalsLayer inherits Rectangle {
                                         small: true;
                                         has-icon: true;
                                         icon: @image-url("icons/folderPlus.svg");
-                                        label: "+ Thư mục";
+                                        label: "Thư mục";
                                         clicked => { root.fz-sm-add-folder(); }
                                     }
                                     Btn {
@@ -1289,7 +1490,7 @@ export component ModalsLayer inherits Rectangle {
                                         small: true;
                                         has-icon: true;
                                         icon: @image-url("icons/plus.svg");
-                                        label: "+ Thêm Host";
+                                        label: "Thêm Host";
                                         variant: "primary";
                                         clicked => { root.fz-sm-add-site(); }
                                     }
@@ -1334,7 +1535,7 @@ export component ModalsLayer inherits Rectangle {
                                 alignment: center;
                                 Text {
                                     text: "Chọn một máy chủ ở danh sách bên trái";
-                                    font-size: 13.5px;
+                                    font-size: 14px;
                                     font-weight: 700;
                                     color: Theme.text-primary;
                                     horizontal-alignment: center;
@@ -1360,7 +1561,7 @@ export component ModalsLayer inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: "Tài khoản Server Demo đồng bộ từ Cài đặt chung (chỉ đọc). Nhấn 'Nhân bản' để tạo bản sao tùy chỉnh.";
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             color: Theme.primary-text;
                                             wrap: word-wrap;
                                             vertical-alignment: center;
@@ -1378,19 +1579,19 @@ export component ModalsLayer inherits Rectangle {
                                 }
                                 VerticalLayout {
                                     spacing: 4px;
-                                    Text { text: "Tên hiển thị"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                    Text { text: "Tên hiển thị"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                     CustomInput { small: true; read-only: true; text <=> root.fz-sm-name; }
                                 }
                                 HorizontalLayout {
                                     spacing: 10px;
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Host / IP"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Host / IP"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; read-only: true; mono: true; text <=> root.fz-sm-host; }
                                     }
                                     VerticalLayout {
                                         width: 80px; spacing: 4px;
-                                        Text { text: "Port"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Port"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; read-only: true; mono: true; text <=> root.fz-sm-port; }
                                     }
                                 }
@@ -1398,12 +1599,12 @@ export component ModalsLayer inherits Rectangle {
                                     spacing: 10px;
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Username"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Username"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; read-only: true; mono: true; text <=> root.fz-sm-user; }
                                     }
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Web Domain"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Web Domain"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; read-only: true; mono: true; text <=> root.fz-sm-domain; }
                                     }
                                 }
@@ -1411,12 +1612,12 @@ export component ModalsLayer inherits Rectangle {
                                     spacing: 10px;
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Remote Root"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Remote Root"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; read-only: true; mono: true; text <=> root.fz-sm-root; }
                                     }
                                     VerticalLayout {
                                         width: 90px; spacing: 4px;
-                                        Text { text: "DA Port"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "DA Port"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; read-only: true; mono: true; text <=> root.fz-sm-da-port; }
                                     }
                                 }
@@ -1427,12 +1628,12 @@ export component ModalsLayer inherits Rectangle {
                                 Text { text: "Thông tin Thư mục"; font-size: 13px; font-weight: 700; color: Theme.text-primary; }
                                 VerticalLayout {
                                     spacing: 4px;
-                                    Text { text: "Tên thư mục"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                    Text { text: "Tên thư mục"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                     CustomInput { text <=> root.fz-sm-name; placeholder: "VD: Khách hàng 2026"; }
                                 }
                                 Text {
                                     text: "Nhấn \"+ Thêm Host\" khi đang chọn thư mục này để tạo máy chủ mới bên trong nó, hoặc \"Lưu danh sách\" để cập nhật tên.";
-                                    font-size: 11.5px;
+                                    font-size: 12px;
                                     color: Theme.text-muted;
                                     wrap: word-wrap;
                                 }
@@ -1452,7 +1653,7 @@ export component ModalsLayer inherits Rectangle {
                                         spacing: 6px;
                                         HorizontalLayout {
                                             alignment: space-between;
-                                            Text { text: "⚡ Dán nhanh thông tin Hosting (IP, User, Pass, Domain...)"; font-size: 11.5px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                            Text { text: "⚡ Dán nhanh thông tin Hosting (IP, User, Pass, Domain...)"; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
                                             Btn {
                                                 small: true;
                                                 has-icon: true;
@@ -1473,7 +1674,7 @@ export component ModalsLayer inherits Rectangle {
 
                                 VerticalLayout {
                                     spacing: 4px;
-                                    Text { text: "Tên gợi nhớ"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                    Text { text: "Tên gợi nhớ"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                     CustomInput { small: true; text <=> root.fz-sm-name; placeholder: "VD: Khách hàng ABC"; }
                                 }
 
@@ -1481,17 +1682,17 @@ export component ModalsLayer inherits Rectangle {
                                     spacing: 10px;
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Host / IP"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Host / IP"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; mono: true; text <=> root.fz-sm-host; placeholder: "ftp.domain.com hoặc IP"; }
                                     }
                                     VerticalLayout {
                                         width: 72px; spacing: 4px;
-                                        Text { text: "Port"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Port"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; mono: true; text <=> root.fz-sm-port; }
                                     }
                                     VerticalLayout {
                                         width: 108px; spacing: 4px;
-                                        Text { text: "Bảo mật TLS"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Bảo mật TLS"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomSelect {
                                             small: true;
                                             model: ["auto", "explicit", "none"];
@@ -1504,12 +1705,12 @@ export component ModalsLayer inherits Rectangle {
                                     spacing: 10px;
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Username"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Username"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; mono: true; text <=> root.fz-sm-user; placeholder: "ftp user"; }
                                     }
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Password"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Password"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; input-type: InputType.password; text <=> root.fz-sm-pass; placeholder: "••••••"; }
                                     }
                                 }
@@ -1518,17 +1719,17 @@ export component ModalsLayer inherits Rectangle {
                                     spacing: 10px;
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Remote Root"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Remote Root"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; mono: true; text <=> root.fz-sm-root; placeholder: "/public_html hoặc /domains/tenmien/public_html"; }
                                     }
                                     VerticalLayout {
                                         horizontal-stretch: 1; spacing: 4px;
-                                        Text { text: "Web Domain"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "Web Domain"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; mono: true; text <=> root.fz-sm-domain; placeholder: "domain.com"; }
                                     }
                                     VerticalLayout {
                                         width: 78px; spacing: 4px;
-                                        Text { text: "DA Port"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; }
+                                        Text { text: "DA Port"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; }
                                         CustomInput { small: true; mono: true; text <=> root.fz-sm-da-port; }
                                     }
                                 }
@@ -1567,7 +1768,7 @@ export component ModalsLayer inherits Rectangle {
                     spacing: 10px;
                     Text {
                         text: "Tệp \"" + root.fz-ext-save-filename + "\" vừa có sự thay đổi khi chỉnh sửa bằng ứng dụng ngoài. Bạn có muốn lưu (tải đè) lên Máy chủ không?";
-                        font-size: 12.5px;
+                        font-size: 13px;
                         color: Theme.text-primary;
                         wrap: word-wrap;
                     }
@@ -1633,7 +1834,7 @@ export component ModalsLayer inherits Rectangle {
                         alignment: start;
                         if root.sync-diff-lines.length == 0: Rectangle {
                             height: 120px;
-                            Text { text: "Không có nội dung hoặc 2 file giống hệt nhau."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: "Không có nội dung hoặc 2 file giống hệt nhau."; font-size: 13px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                         }
                         for ln in root.sync-diff-lines: HorizontalLayout {
                             width: 100%;
@@ -1645,7 +1846,7 @@ export component ModalsLayer inherits Rectangle {
                                 background: ln.left-kind == "del" ? #EF444424 : (ln.left-kind == "empty" ? Theme.surface-2 : transparent);
                                 HorizontalLayout {
                                     padding-left: 8px; padding-right: 8px; spacing: 6px;
-                                    Text { width: 32px; text: ln.left-num; font-family: "Cascadia Code"; font-size: 10.5px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    Text { width: 32px; text: ln.left-num; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                                     Text { width: 12px; text: ln.left-kind == "del" ? "-" : " "; font-family: "Cascadia Code"; font-size: 11px; font-weight: 700; color: #F87171; vertical-alignment: center; }
                                     Text { horizontal-stretch: 1; text: ln.left-text; font-family: "Cascadia Code"; font-size: 11px; color: ln.left-kind == "del" ? #FCA5A5 : Theme.text-primary; vertical-alignment: center; overflow: elide; }
                                 }
@@ -1658,7 +1859,7 @@ export component ModalsLayer inherits Rectangle {
                                 background: ln.right-kind == "add" ? #10B98124 : (ln.right-kind == "empty" ? Theme.surface-2 : transparent);
                                 HorizontalLayout {
                                     padding-left: 8px; padding-right: 8px; spacing: 6px;
-                                    Text { width: 32px; text: ln.right-num; font-family: "Cascadia Code"; font-size: 10.5px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    Text { width: 32px; text: ln.right-num; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                                     Text { width: 12px; text: ln.right-kind == "add" ? "+" : " "; font-family: "Cascadia Code"; font-size: 11px; font-weight: 700; color: #34D399; vertical-alignment: center; }
                                     Text { horizontal-stretch: 1; text: ln.right-text; font-family: "Cascadia Code"; font-size: 11px; color: ln.right-kind == "add" ? #6EE7B7 : Theme.text-primary; vertical-alignment: center; overflow: elide; }
                                 }
@@ -1783,7 +1984,7 @@ export component ModalsLayer inherits Rectangle {
                     spacing: 10px;
                     Text {
                         text: root.fz-confirm-delete-msg;
-                        font-size: 12.5px;
+                        font-size: 13px;
                         color: Theme.text-primary;
                         wrap: word-wrap;
                     }
@@ -1804,7 +2005,7 @@ export component ModalsLayer inherits Rectangle {
                                 alignment: start;
                                 for item-lbl in root.fz-confirm-delete-items: Text {
                                     text: item-lbl;
-                                    font-size: 11.5px;
+                                    font-size: 12px;
                                     font-family: "Cascadia Code";
                                     color: Theme.text-secondary;
                                     overflow: elide;
@@ -1850,7 +2051,7 @@ export component ModalsLayer inherits Rectangle {
                             padding-left: 12px; padding-right: 12px;
                             Text {
                                 text: root.fz-diagnose-summary;
-                                font-size: 12.5px;
+                                font-size: 13px;
                                 font-weight: 700;
                                 color: Theme.text-primary;
                                 vertical-alignment: center;
@@ -1863,7 +2064,7 @@ export component ModalsLayer inherits Rectangle {
                         read-only: true;
                         mono: true;
                         text: root.fz-diagnose-log;
-                        font-size: 11.5px;
+                        font-size: 12px;
                     }
                 }
                 Rectangle {
@@ -1882,8 +2083,8 @@ export component ModalsLayer inherits Rectangle {
                 VerticalLayout {
                     vertical-stretch: 1;
                     padding: 18px; spacing: 8px;
-                    Text { text: root.fm-editor-path; font-family: "Cascadia Code"; font-size: 11.5px; color: Theme.text-muted; overflow: elide; }
-                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.fm-editor-content; font-size: 12.5px; }
+                    Text { text: root.fm-editor-path; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-muted; overflow: elide; }
+                    CustomTextArea { vertical-stretch: 1; mono: true; text <=> root.fm-editor-content; font-size: 13px; }
                 }
                 Rectangle {
                     height: 54px; background: Theme.surface-2;

@@ -22,7 +22,7 @@ component MiniChip inherits Rectangle {
         alignment: center;
         Text {
             text: root.label;
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 600;
             color: active ? Theme.primary-text : Theme.text-secondary;
             vertical-alignment: center;
@@ -115,7 +115,7 @@ component CtxMenuItem inherits Rectangle {
         padding-right: 10px;
         Text {
             text: root.label;
-            font-size: 11.5px;
+            font-size: 12px;
             font-weight: 500;
             color: danger ? Theme.danger-text : (ta.has-hover && is-enabled ? Theme.primary-text : Theme.text-primary);
             vertical-alignment: center;
@@ -564,7 +564,7 @@ export component FilezillaTab inherits Rectangle {
                 Text {
                     horizontal-stretch: 1;
                     text: "Sửa nhanh: " + root.text-editor-title;
-                    font-size: 12.5px;
+                    font-size: 13px;
                     font-weight: 700;
                     color: Theme.text-primary;
                     vertical-alignment: center;
@@ -594,7 +594,7 @@ export component FilezillaTab inherits Rectangle {
             min-width: 240px;
             border-radius: 10px;
             background: Theme.surface;
-            border-width: (root.fz-dragging && root.fz-hover-pane == "local" && (root.fz-drag-pane == "remote" || root.fz-hover-dir != "")) ? 1.5px : 1px;
+            border-width: (root.fz-dragging && root.fz-hover-pane == "local" && (root.fz-drag-pane == "remote" || root.fz-hover-dir != "")) ? 2px : 1px;
             border-color: (root.fz-dragging && root.fz-hover-pane == "local" && (root.fz-drag-pane == "remote" || root.fz-hover-dir != "")) ? Theme.primary : Theme.border;
             clip: true;
 
@@ -934,7 +934,7 @@ export component FilezillaTab inherits Rectangle {
                         Text {
                             horizontal-stretch: 1;
                             text: "Thư mục cha";
-                            font-size: 11.5px;
+                            font-size: 12px;
                             color: Theme.text-muted;
                             vertical-alignment: center;
                         }
@@ -1173,7 +1173,7 @@ export component FilezillaTab inherits Rectangle {
             min-width: 240px;
             border-radius: 10px;
             background: Theme.surface;
-            border-width: (root.fz-dragging && root.fz-hover-pane == "remote" && (root.fz-drag-pane == "local" || root.fz-hover-dir != "")) ? 1.5px : 1px;
+            border-width: (root.fz-dragging && root.fz-hover-pane == "remote" && (root.fz-drag-pane == "local" || root.fz-hover-dir != "")) ? 2px : 1px;
             border-color: (root.fz-dragging && root.fz-hover-pane == "remote" && (root.fz-drag-pane == "local" || root.fz-hover-dir != "")) ? Theme.primary : Theme.border;
             clip: true;
 
@@ -1518,7 +1518,7 @@ export component FilezillaTab inherits Rectangle {
                         Text {
                             horizontal-stretch: 1;
                             text: "Thư mục cha";
-                            font-size: 11.5px;
+                            font-size: 12px;
                             color: Theme.text-muted;
                             vertical-alignment: center;
                         }
@@ -1903,12 +1903,12 @@ export component FilezillaTab inherits Rectangle {
                         padding-left: 12px;
                         padding-right: 12px;
                         spacing: 8px;
-                        Text { width: 96px; text: "Hướng"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { width: 170px; text: "Tên tệp"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { horizontal-stretch: 1; text: "Đích đến"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { width: 72px; text: root.queue-active-tab == "history" ? "Giờ" : "Size"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
-                        Text { width: 220px; text: "Trạng thái"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                        Text { width: 96px; text: "Thao tác"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 96px; text: "Hướng"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { width: 170px; text: "Tên tệp"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { horizontal-stretch: 1; text: "Đích đến"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { width: 72px; text: root.queue-active-tab == "history" ? "Giờ" : "Size"; font-size: 11px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 220px; text: "Trạng thái"; font-size: 11px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { width: 96px; text: "Thao tác"; font-size: 11px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                     }
                     Rectangle { y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border; }
                 }
@@ -1926,7 +1926,7 @@ export component FilezillaTab inherits Rectangle {
                               root.queue-active-tab == "failed" ? "Không có tiến trình lỗi" :
                               root.queue-active-tab == "history" ? "Chưa có lịch sử di chuyển / thao tác tệp nào" :
                               "Không có tiến trình nào đang chạy";
-                        font-size: 11.5px;
+                        font-size: 12px;
                         color: Theme.text-muted;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -1959,7 +1959,7 @@ export component FilezillaTab inherits Rectangle {
                                 Text {
                                     width: 170px;
                                     text: h.item-name;
-                                    font-size: 11.5px;
+                                    font-size: 12px;
                                     color: Theme.text-primary;
                                     vertical-alignment: center;
                                     overflow: elide;
@@ -2011,7 +2011,7 @@ export component FilezillaTab inherits Rectangle {
                                             }
                                             Text {
                                                 text: "Hoàn tác";
-                                                font-size: 10.5px;
+                                                font-size: 11px;
                                                 font-weight: 600;
                                                 color: Theme.primary-text;
                                                 vertical-alignment: center;
@@ -2090,7 +2090,7 @@ export component FilezillaTab inherits Rectangle {
                                     Text {
                                         width: 170px;
                                         text: q.file-name;
-                                        font-size: 11.5px;
+                                        font-size: 12px;
                                         color: Theme.text-primary;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -2137,7 +2137,7 @@ export component FilezillaTab inherits Rectangle {
                                             background: can-ta.has-hover ? Theme.danger-soft : Theme.surface;
                                             Text {
                                                 text: "Hủy";
-                                                font-size: 10.5px;
+                                                font-size: 11px;
                                                 font-weight: 600;
                                                 color: Theme.danger-text;
                                                 horizontal-alignment: center;
@@ -2159,7 +2159,7 @@ export component FilezillaTab inherits Rectangle {
                                             background: ret-ta.has-hover ? Theme.surface-3 : Theme.surface;
                                             Text {
                                                 text: "Thử lại";
-                                                font-size: 10.5px;
+                                                font-size: 11px;
                                                 font-weight: 600;
                                                 color: Theme.primary-text;
                                                 horizontal-alignment: center;
@@ -2181,7 +2181,7 @@ export component FilezillaTab inherits Rectangle {
                                             background: opn-ta.has-hover ? Theme.surface-3 : Theme.surface;
                                             Text {
                                                 text: "Mở";
-                                                font-size: 10.5px;
+                                                font-size: 11px;
                                                 font-weight: 600;
                                                 color: Theme.primary-text;
                                                 horizontal-alignment: center;

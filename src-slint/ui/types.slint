@@ -122,6 +122,7 @@ export struct ProProjectRow {
     category: string,
     proj-path: string,
     php-version: string,
+    php-tone: string,
     has-demo: bool,
     demo-url: string,
     has-prod: bool,
@@ -335,4 +336,16 @@ export struct ProHistoryItemRow {
     action-str: string,
     message-str: string,
     time-str: string,
+}
+
+export struct ReleaseVersionRow {
+    version: string,
+    edition-label: string,
+    published-at: string,
+    release-notes: string,
+    download-url: string,
+    asset-download-url: string,
+    is-current: bool,
+    is-newer: bool,
+    is-latest: bool,
 }

@@ -13,6 +13,25 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+fn php_version_tone(ver: &str) -> &'static str {
+    let v = ver.trim().to_lowercase();
+    if v.contains("8.5") {
+        "sky"
+    } else if v.contains("8.4") {
+        "indigo"
+    } else if v.contains("8.3") {
+        "green"
+    } else if v.contains("8.2") {
+        "violet"
+    } else if v.contains("8.1") || v.contains("8.0") {
+        "amber"
+    } else if v.contains("7.") || v.contains("5.") {
+        "rose"
+    } else {
+        "sky"
+    }
+}
+
 fn call_api(action: &str, mut query: HashMap<String, String>, body: Option<Value>) -> Value {
     query.insert("action".to_string(), action.to_string());
     rbw_pro_backend::dispatch(rbw_pro_backend::ProDispatchRequest {
@@ -65,7 +84,8 @@ fn push_projects_to_ui(win: &MainWindow, projects: &[Value], filter: &str) {
             || !demo_url.is_empty();
         let has_prod = p.get("has_prod").and_then(|v| v.as_bool()).unwrap_or(false)
             || cfg_obj.and_then(|c| c.get("has_prod")).and_then(|v| v.as_bool()).unwrap_or(false)
-            || cfg_obj.and_then(|c| c.get("deployed")).and_then(|d| d.get("production")).and_then(|pr| pr.as_object()).map(|m| !m.is_empty()).unwrap_or(false);
+            || cfg_obj.and_then(|c| c.get("deployed")).and_then(|d| d.get("production")).and_then(|pr| pr.as_object()).map(|m| !m.is_empty()).unwrap_or(false)
+            || !cfg_obj.and_then(|c| c.get("prod")).and_then(|pr| pr.get("ftp_host")).and_then(|v| v.as_str()).unwrap_or("").trim().is_empty();
         let lock_demo = p.get("lock_demo").and_then(|v| v.as_bool()).unwrap_or(false)
             || cfg_obj.and_then(|c| c.get("lock_demo")).and_then(|v| v.as_bool()).unwrap_or(false);
         let lock_prod = p.get("lock_production").and_then(|v| v.as_bool()).unwrap_or(false)
@@ -79,7 +99,7 @@ fn push_projects_to_ui(win: &MainWindow, projects: &[Value], filter: &str) {
         let deadline = ni.and_then(|n| n.get("deadline").or_else(|| n.get("completed_at"))).and_then(|v| v.as_str()).unwrap_or("").to_string();
         let is_done = ni.and_then(|n| n.get("is_done")).and_then(|v| v.as_bool()).unwrap_or(false);
         let days_left = if is_done {
-            "Hoàn thành".to_string()
+            "Hoàn thành, chờ duyệt".to_string()
         } else {
             let rem = format_remaining_countdown(&deadline, chrono::Local::now().timestamp());
             if rem.is_empty() {
@@ -112,27 +132,30 @@ fn push_projects_to_ui(win: &MainWindow, projects: &[Value], filter: &str) {
             (false, Image::default())
         };
 
+        let php_ver_str = {
+            let raw = p
+                .get("php_display")
+                .or_else(|| p.get("php_short"))
+                .or_else(|| p.get("php"))
+                .or_else(|| p.get("php_version"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if raw.is_empty() {
+                "PHP".to_string()
+            } else if raw.to_uppercase().starts_with("PHP") {
+                raw.to_string()
+            } else {
+                format!("PHP {}", raw)
+            }
+        };
+        let php_tone_str = php_version_tone(&php_ver_str);
         rows.push(ProProjectRow {
             proj_name: SharedString::from(name),
             category: SharedString::from(cat),
             proj_path: SharedString::from(p.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string()),
-            php_version: SharedString::from({
-                let raw = p
-                    .get("php_display")
-                    .or_else(|| p.get("php_short"))
-                    .or_else(|| p.get("php"))
-                    .or_else(|| p.get("php_version"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .trim();
-                if raw.is_empty() {
-                    "PHP".to_string()
-                } else if raw.to_uppercase().starts_with("PHP") {
-                    raw.to_string()
-                } else {
-                    format!("PHP {}", raw)
-                }
-            }),
+            php_version: SharedString::from(php_ver_str),
+            php_tone: SharedString::from(php_tone_str),
             has_demo,
             demo_url: SharedString::from(demo_url),
             has_prod,
@@ -1192,6 +1215,8 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
             if let Some(win) = w.upgrade() {
                 win.set_modal_step_title(SharedString::from("Tiến trình chụp ảnh hàng loạt"));
                 win.set_modal_step_status_text(SharedString::from("Đang nạp danh sách dự án..."));
+                win.set_modal_step_is_done(false);
+                win.set_modal_step_url(SharedString::from(""));
                 win.set_modal_step_progress(0.0);
                 win.set_modal_step_log_text(SharedString::from(""));
                 win.set_modal_step_items(ModelRc::new(VecModel::from(Vec::<ProStepItemRow>::new())));
@@ -1261,6 +1286,7 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                 let _ = w_bg.upgrade_in_event_loop(move |win| {
                     win.set_modal_step_status_text(SharedString::from(final_msg));
                     win.set_modal_step_progress(1.0);
+                    win.set_modal_step_is_done(true);
                     win.invoke_pro_select_category(SharedString::from(cat_refresh));
                 });
             });
@@ -1316,6 +1342,8 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
             if let Some(win) = w.upgrade() {
                 win.set_modal_step_title(SharedString::from(format!("Chụp ảnh xem trước — {}", n)));
                 win.set_modal_step_status_text(SharedString::from("Đang kiểm tra kết nối Website..."));
+                win.set_modal_step_is_done(false);
+                win.set_modal_step_url(SharedString::from(""));
                 win.set_modal_step_progress(0.2);
                 win.set_modal_step_log_text(SharedString::from(format!("Bắt đầu chụp ảnh cho dự án {}...", n)));
                 let init_steps = vec![
@@ -1424,6 +1452,10 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                     win.set_modal_step_status_text(SharedString::from(msg));
                     win.set_modal_step_log_text(SharedString::from(log_line));
                     win.set_modal_step_progress(1.0);
+                    win.set_modal_step_is_done(true);
+                    if ok && !target_url.is_empty() {
+                        win.set_modal_step_url(SharedString::from(target_url));
+                    }
                     if ok {
                         let active_cat = win.get_pro_active_category().to_string();
                         win.invoke_pro_select_category(SharedString::from(if active_cat.is_empty() { c } else { active_cat }));
@@ -1461,6 +1493,85 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                 });
                 show_toast(&w_bg, if locked { "Đã khóa Demo!" } else { "Đã mở khóa Demo!" }, "success");
                 init_pro_dashboard(&w_bg, &st_bg);
+            });
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_toggle_lock_prod(move |name, cat| {
+            let n = name.to_string();
+            let c = cat.to_string();
+            let w_bg = w.clone();
+            let st_bg = Arc::clone(&st);
+            std::thread::spawn(move || {
+                let res = call_api(
+                    "toggleLock",
+                    HashMap::from([
+                        ("name".to_string(), n.clone()),
+                        ("category".to_string(), c.clone()),
+                        ("type".to_string(), "production".to_string()),
+                    ]),
+                    None,
+                );
+                let locked = res.get("locked").and_then(|v| v.as_bool()).unwrap_or(false);
+                {
+                    let mut g = st_bg.lock().unwrap();
+                    if g.pro_active_project == n && g.pro_active_category == c {
+                        if let Some(obj) = g.pro_active_config.as_object_mut() {
+                            obj.insert("lock_production".to_string(), Value::Bool(locked));
+                        } else {
+                            g.pro_active_config = json!({ "lock_production": locked });
+                        }
+                    }
+                }
+                let n_ui = n.clone();
+                let _ = w_bg.upgrade_in_event_loop(move |win| {
+                    if win.get_pro_in_detail() && win.get_pro_detail_name().as_str() == n_ui {
+                        win.set_pro_detail_lock_prod(locked);
+                    }
+                });
+                show_toast(&w_bg, if locked { "Đã khóa Production!" } else { "Đã mở khóa Production!" }, "success");
+                init_pro_dashboard(&w_bg, &st_bg);
+            });
+        });
+    }
+    {
+        let w = weak.clone();
+        win.on_pro_open_prod_php_modal(move || {
+            if let Some(win) = w.upgrade() {
+                win.set_modal_prod_php_slot(1);
+                win.set_active_modal(SharedString::from("pro-prod-php"));
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_save_prod_php(move |slot| {
+            let (proj, cat) = {
+                let g = st.lock().unwrap();
+                (g.pro_active_project.clone(), g.pro_active_category.clone())
+            };
+            if proj.is_empty() { return; }
+            if let Some(win) = w.upgrade() {
+                win.set_active_modal(SharedString::from(""));
+            }
+            let w_bg = w.clone();
+            std::thread::spawn(move || {
+                show_toast(&w_bg, "Đang gửi yêu cầu đổi PHP tới DirectAdmin...", "info");
+                let res = call_api(
+                    "changePhpVersion",
+                    HashMap::from([
+                        ("name".to_string(), proj),
+                        ("category".to_string(), cat),
+                        ("php_version_index".to_string(), slot.to_string()),
+                    ]),
+                    None,
+                );
+                let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
+                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Không thể đổi phiên bản PHP Production");
+                show_toast(&w_bg, msg, if ok { "success" } else { "error" });
             });
         });
     }
@@ -1518,6 +1629,14 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                 }
                 let has_prod = cfg.get("deployed").and_then(|d| d.get("production")).and_then(|pr| pr.as_object()).map(|m| !m.is_empty()).unwrap_or(false)
                     || cfg.get("has_prod").and_then(|v| v.as_bool()).unwrap_or(false);
+                let prod_configured = has_prod
+                    || !cfg
+                        .get("prod")
+                        .and_then(|p| p.get("ftp_host"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .is_empty();
                 let has_demo = !demo_url.is_empty()
                     || cfg.get("deployed").and_then(|d| d.get("demo")).and_then(|dm| dm.as_object()).map(|m| !m.is_empty()).unwrap_or(false)
                     || cfg.get("has_demo").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -1562,9 +1681,11 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                     }
                 }
                 let lock_demo = cfg.get("lock_demo").and_then(|v| v.as_bool()).unwrap_or(false);
+                let lock_prod = cfg.get("lock_production").and_then(|v| v.as_bool()).unwrap_or(false);
                 let sz = matched_proj.as_ref().and_then(|p| p.get("size_formatted")).and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let ni = matched_proj.as_ref().and_then(|p| p.get("nasani_info")).cloned();
 
+                let php_tone = php_version_tone(&cur_php);
                 let _ = w_bg.upgrade_in_event_loop(move |win| {
                     win.set_pro_in_detail(true);
                     win.set_pro_active_sub_tab(SharedString::from("config"));
@@ -1572,9 +1693,22 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                     win.set_pro_detail_category(SharedString::from(c.clone()));
                     win.set_pro_available_phps(vec_str_model(vers));
                     win.set_pro_detail_php(SharedString::from(cur_php));
+                    win.set_pro_detail_php_tone(SharedString::from(php_tone));
                     win.set_pro_detail_has_demo(has_demo);
-                    win.set_pro_detail_has_prod(has_prod);
+                    win.set_pro_detail_has_prod(prod_configured);
                     win.set_pro_detail_lock_demo(lock_demo);
+                    win.set_pro_detail_lock_prod(lock_prod);
+                    win.set_pro_fm_env(SharedString::from(if prod_configured { "prod" } else { "demo" }));
+                    win.set_pro_fm_current_path(SharedString::from("/"));
+                    win.set_pro_fm_crumbs(vec_str_model(Vec::new()));
+                    win.set_pro_fm_editor_path(SharedString::from(""));
+                    win.set_pro_fm_editor_content(SharedString::from(""));
+                    win.set_pro_fm_entries(ModelRc::new(VecModel::from(Vec::<ProHostFileRow>::new())));
+                    win.set_pro_fm_selected_count(0);
+                    win.set_pro_sync_env(SharedString::from(if prod_configured { "prod" } else { "demo" }));
+                    win.set_pro_sync_scanned(false);
+                    win.set_pro_sync_diff_entries(ModelRc::new(VecModel::from(Vec::<ProSyncItemRow>::new())));
+                    win.set_pro_sync_selected_count(0);
                     win.set_pro_detail_demo_url(SharedString::from(demo_url));
                     win.set_pro_detail_local_url(SharedString::from(format!("http://localhost/{}/{}", c.trim_matches('/'), n)));
                     win.set_pro_detail_size(SharedString::from(sz));
@@ -1588,6 +1722,13 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                         win.set_pro_detail_design_url(SharedString::from(gs("design_url")));
                         let dl = ninfo.get("days_left").and_then(|v| v.as_i64()).map(|d| format!("({} ngày)", d)).unwrap_or_default();
                         win.set_pro_detail_days_left(SharedString::from(dl));
+                    } else {
+                        win.set_pro_detail_contract_code(SharedString::from(""));
+                        win.set_pro_detail_contract_name(SharedString::from(""));
+                        win.set_pro_detail_deadline(SharedString::from(""));
+                        win.set_pro_detail_hours(SharedString::from(""));
+                        win.set_pro_detail_design_url(SharedString::from(""));
+                        win.set_pro_detail_days_left(SharedString::from(""));
                     }
 
                     let gs_cfg = |k: &str| cfg.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -1605,6 +1746,14 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                         win.set_pro_cfg_prod_web_domain(SharedString::from(gp("web_domain")));
                         win.set_pro_cfg_prod_da_user(SharedString::from(gp("da_user")));
                         win.set_pro_cfg_prod_da_port(SharedString::from(gp("da_port")));
+                    } else {
+                        win.set_pro_cfg_prod_ftp_host(SharedString::from(""));
+                        win.set_pro_cfg_prod_ftp_user(SharedString::from(""));
+                        win.set_pro_cfg_prod_ftp_pass(SharedString::from(""));
+                        win.set_pro_cfg_prod_ftp_root(SharedString::from(""));
+                        win.set_pro_cfg_prod_web_domain(SharedString::from(""));
+                        win.set_pro_cfg_prod_da_user(SharedString::from(""));
+                        win.set_pro_cfg_prod_da_port(SharedString::from(""));
                     }
                     let hist_rows: Vec<ProHistoryItemRow> = cfg
                         .get("history")
@@ -1840,6 +1989,22 @@ fn build_deploy_demo_step_rows(active_step: i64, final_ok: Option<bool>) -> Vec<
     )
 }
 
+fn extract_url_from_step_res(res: &Value, msg: &str) -> String {
+    if let Some(u) = res.get("url").or_else(|| res.get("demo_url")).and_then(|v| v.as_str()) {
+        let t = u.trim();
+        if t.starts_with("http://") || t.starts_with("https://") {
+            return t.to_string();
+        }
+    }
+    for tok in msg.split_whitespace() {
+        let clean = tok.trim_end_matches(|c: char| matches!(c, ',' | '.' | ')' | ']' | '"' | '\''));
+        if clean.starts_with("https://") || clean.starts_with("http://") {
+            return clean.to_string();
+        }
+    }
+    String::new()
+}
+
 fn run_step_job_flow(
     w: Weak<MainWindow>,
     st: SharedState,
@@ -1870,6 +2035,8 @@ fn run_step_job_flow(
         win.set_modal_step_title(SharedString::from(modal_title));
         win.set_modal_step_progress(15.0);
         win.set_modal_step_status_text(SharedString::from(init_status_clone));
+        win.set_modal_step_is_done(false);
+        win.set_modal_step_url(SharedString::from(""));
         win.set_modal_step_log_text(SharedString::from(init_log));
         win.set_modal_step_items(ModelRc::new(VecModel::from(init_rows)));
         win.set_active_modal(SharedString::from("pro-step-modal"));
@@ -1974,11 +2141,14 @@ fn run_step_job_flow(
         let st_done = Arc::clone(&st);
         let cat_done = cat.clone();
         let proj_done = proj.clone();
+        let step_url = if ok { extract_url_from_step_res(&res, &msg) } else { String::new() };
         let _ = w_done.upgrade_in_event_loop(move |win| {
             win.set_modal_step_progress(if ok { 100.0 } else { 90.0 });
             win.set_modal_step_status_text(SharedString::from(msg));
             win.set_modal_step_log_text(SharedString::from(final_log));
             win.set_modal_step_items(ModelRc::new(VecModel::from(final_rows)));
+            win.set_modal_step_is_done(true);
+            win.set_modal_step_url(SharedString::from(step_url));
             if !proj_done.is_empty() && win.get_pro_in_detail() && win.get_pro_detail_name().as_str() == proj_done {
                 win.invoke_pro_open_detail(SharedString::from(proj_done), SharedString::from(cat_done));
             }
@@ -2019,6 +2189,8 @@ fn run_deploy_demo_flow(
         win.set_modal_step_title(SharedString::from(proj_title));
         win.set_modal_step_progress(10.0);
         win.set_modal_step_status_text(SharedString::from("Đang chuẩn bị..."));
+        win.set_modal_step_is_done(false);
+        win.set_modal_step_url(SharedString::from(""));
         win.set_modal_step_log_text(SharedString::from("Bắt đầu tiến trình Deploy Demo...\n"));
         win.set_modal_step_items(ModelRc::new(VecModel::from(build_deploy_demo_step_rows(1, None))));
         win.set_active_modal(SharedString::from("pro-step-modal"));
@@ -2135,6 +2307,7 @@ fn run_deploy_demo_flow(
         let st_done = Arc::clone(&st);
         let cat_done = cat.clone();
         let proj_done = proj.clone();
+        let step_url = if ok { extract_url_from_step_res(&res, &msg) } else { String::new() };
         let _ = w_done.upgrade_in_event_loop(move |win| {
             win.set_modal_step_progress(if ok { 100.0 } else { 90.0 });
             win.set_modal_step_status_text(SharedString::from(msg.clone()));
@@ -2143,6 +2316,8 @@ fn run_deploy_demo_flow(
                 final_step,
                 Some(ok),
             ))));
+            win.set_modal_step_is_done(true);
+            win.set_modal_step_url(SharedString::from(step_url));
             if !proj_done.is_empty() && win.get_pro_in_detail() && win.get_pro_detail_name().as_str() == proj_done {
                 win.invoke_pro_open_detail(SharedString::from(proj_done), SharedString::from(cat_done.clone()));
             }
@@ -2477,6 +2652,24 @@ fn run_deploy_demo_flow(
                         vec![
                             (1, "1. Kết nối tới Server Demo".to_string(), "Xác thực Bridge Tool hiện có".to_string()),
                             (2, "2. Xóa tệp Bridge & dọn dẹp".to_string(), "Xóa file tạm trên Hosting Demo".to_string()),
+                        ],
+                        body,
+                    );
+                }
+                "cleanup_prod" => {
+                    let mut body = Map::new();
+                    body.insert("type".to_string(), json!("prod"));
+                    run_step_job_flow(
+                        w.clone(),
+                        Arc::clone(&st),
+                        proj.clone(),
+                        cat,
+                        "cleanupTools".to_string(),
+                        format!("Dọn dẹp Production — {}", proj),
+                        "Gửi lệnh tự hủy tới Bridge (production)...".to_string(),
+                        vec![
+                            (1, "1. Kết nối tới Server Production".to_string(), "Xác thực Bridge Tool hiện có".to_string()),
+                            (2, "2. Xóa tệp Bridge & dọn dẹp".to_string(), "Xóa file tạm trên Hosting Production".to_string()),
                         ],
                         body,
                     );
@@ -2843,6 +3036,24 @@ fn run_deploy_demo_flow(
                 )));
                 win.set_modal_pro_confirm_danger(true);
                 win.set_modal_pro_confirm_action(SharedString::from("cleanup_demo"));
+                win.set_active_modal(SharedString::from("pro-confirm"));
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_pro_cleanup_prod_tools(move || {
+            let proj = { st.lock().unwrap().pro_active_project.clone() };
+            if proj.is_empty() { return; }
+            if let Some(win) = w.upgrade() {
+                win.set_modal_pro_confirm_title(SharedString::from("Xác nhận Dọn dẹp Production"));
+                win.set_modal_pro_confirm_msg(SharedString::from(format!(
+                    "Bạn có chắc muốn xóa file Bridge (Tool) trên Production của dự án \"{}\"?",
+                    proj
+                )));
+                win.set_modal_pro_confirm_danger(true);
+                win.set_modal_pro_confirm_action(SharedString::from("cleanup_prod"));
                 win.set_active_modal(SharedString::from("pro-confirm"));
             }
         });
@@ -4911,6 +5122,7 @@ fn run_deploy_demo_flow(
             if let Some(win) = w.upgrade() {
                 win.set_pro_fm_env(env);
                 win.set_pro_fm_current_path(SharedString::from("/"));
+                win.set_pro_fm_crumbs(vec_str_model(Vec::new()));
                 win.set_pro_fm_editor_path(SharedString::from(""));
                 win.set_pro_fm_editor_content(SharedString::from(""));
                 win.invoke_pro_fm_list(SharedString::from("/"));
@@ -4918,6 +5130,56 @@ fn run_deploy_demo_flow(
             }
         });
     }
+    fn format_fm_entry_row(e: &Value) -> ProHostFileRow {
+        let is_dir = e.get("is_dir").or_else(|| e.get("isDir")).and_then(|v| v.as_bool()).unwrap_or(false)
+            || e.get("type").and_then(|v| v.as_str()) == Some("dir");
+        let size_str = e
+            .get("size_formatted")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| {
+                if is_dir {
+                    "—".to_string()
+                } else {
+                    let sz = e.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                    if sz < 1024 {
+                        format!("{} B", sz)
+                    } else if sz < 1024 * 1024 {
+                        format!("{:.1} KB", sz as f64 / 1024.0)
+                    } else if sz < 1024 * 1024 * 1024 {
+                        format!("{:.1} MB", sz as f64 / (1024.0 * 1024.0))
+                    } else {
+                        format!("{:.2} GB", sz as f64 / (1024.0 * 1024.0 * 1024.0))
+                    }
+                }
+            });
+        let modified = e
+            .get("modified")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| {
+                let mt = e.get("mtime").and_then(|v| v.as_i64()).unwrap_or(0);
+                if mt > 0 {
+                    chrono::DateTime::from_timestamp(mt, 0)
+                        .map(|dt| dt.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M").to_string())
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                }
+            });
+        ProHostFileRow {
+            entry_name: SharedString::from(e.get("name").and_then(|v| v.as_str()).unwrap_or("")),
+            entry_path: SharedString::from(e.get("path").and_then(|v| v.as_str()).unwrap_or("")),
+            is_dir,
+            size_str: SharedString::from(size_str),
+            modified: SharedString::from(modified),
+            sync_badge: SharedString::from(""),
+            is_selected: false,
+        }
+    }
+
     {
         let w = weak.clone();
         let st = Arc::clone(&state);
@@ -4927,18 +5189,7 @@ fn run_deploy_demo_flow(
             let rows: Vec<ProHostFileRow> = arr.iter().filter(|e| {
                 if ql.is_empty() { return true; }
                 e.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase().contains(&ql)
-            }).map(|e| {
-                let is_dir = e.get("is_dir").or_else(|| e.get("isDir")).and_then(|v| v.as_bool()).unwrap_or(false) || e.get("type").and_then(|v| v.as_str()) == Some("dir");
-                ProHostFileRow {
-                    entry_name: SharedString::from(e.get("name").and_then(|v| v.as_str()).unwrap_or("")),
-                    entry_path: SharedString::from(e.get("path").and_then(|v| v.as_str()).unwrap_or("")),
-                    is_dir,
-                    size_str: SharedString::from(e.get("size_formatted").and_then(|v| v.as_str()).unwrap_or("")),
-                    modified: SharedString::from(e.get("modified").and_then(|v| v.as_str()).unwrap_or("")),
-                    sync_badge: SharedString::from(""),
-                    is_selected: false,
-                }
-            }).collect();
+            }).map(format_fm_entry_row).collect();
             if let Some(win) = w.upgrade() {
                 win.set_pro_fm_entries(ModelRc::new(VecModel::from(rows)));
                 win.set_pro_fm_selected_count(0);
@@ -4978,15 +5229,7 @@ fn run_deploy_demo_flow(
                     if is_dir && !name.is_empty() && !ep.is_empty() {
                         dir_kids.push((name.to_string(), ep.to_string()));
                     }
-                    ProHostFileRow {
-                        entry_name: SharedString::from(name),
-                        entry_path: SharedString::from(ep),
-                        is_dir,
-                        size_str: SharedString::from(e.get("size_formatted").and_then(|v| v.as_str()).unwrap_or("")),
-                        modified: SharedString::from(e.get("modified").and_then(|v| v.as_str()).unwrap_or("")),
-                        sync_badge: SharedString::from(""),
-                        is_selected: false,
-                    }
+                    format_fm_entry_row(e)
                 }).collect();
                 {
                     ch_bg.lock().unwrap().insert(p.clone(), dir_kids);
@@ -4996,14 +5239,37 @@ fn run_deploy_demo_flow(
                     let ex_g = ex_bg.lock().unwrap();
                     build_fm_tree_rows(&ch_g, &ex_g, &p)
                 };
+                let crumbs: Vec<String> = p
+                    .replace('\\', "/")
+                    .split('/')
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| s.to_string())
+                    .collect();
                 let _ = w_bg.upgrade_in_event_loop(move |win| {
                     win.set_pro_fm_current_path(SharedString::from(p));
+                    win.set_pro_fm_crumbs(vec_str_model(crumbs));
                     win.set_pro_fm_entries(ModelRc::new(VecModel::from(rows)));
                     win.set_pro_fm_tree(ModelRc::new(VecModel::from(tree_rows)));
                     win.set_pro_fm_selected_count(0);
                     win.set_pro_fm_select_all(false);
                 });
             });
+        });
+    }
+    {
+        let w = weak.clone();
+        win.on_pro_fm_list_crumb(move |idx| {
+            if let Some(win) = w.upgrade() {
+                let cur = win.get_pro_fm_current_path().to_string();
+                let parts: Vec<&str> = cur.split('/').filter(|s| !s.trim().is_empty()).collect();
+                let target = if idx < 0 || parts.is_empty() {
+                    "/".to_string()
+                } else {
+                    let end = ((idx as usize) + 1).min(parts.len());
+                    format!("/{}", parts[..end].join("/"))
+                };
+                win.invoke_pro_fm_list(SharedString::from(target));
+            }
         });
     }
     {

@@ -43,6 +43,40 @@ fn main() -> Result<(), slint::PlatformError> {
     if temp_update_dir.exists() {
         let _ = std::fs::remove_dir_all(temp_update_dir);
     }
+    std::thread::spawn(|| {
+        fn prune_old_files(dir: &std::path::Path, max_age: std::time::Duration) {
+            let Ok(entries) = std::fs::read_dir(dir) else { return };
+            let now = std::time::SystemTime::now();
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    prune_old_files(&p, max_age);
+                    if std::fs::read_dir(&p).map(|mut d| d.next().is_none()).unwrap_or(false) {
+                        let _ = std::fs::remove_dir(&p);
+                    }
+                } else if let Ok(meta) = entry.metadata() {
+                    let age_ok = meta
+                        .modified()
+                        .or_else(|_| meta.created())
+                        .ok()
+                        .and_then(|t| now.duration_since(t).ok())
+                        .map(|d| d >= max_age)
+                        .unwrap_or(false);
+                    if age_ok {
+                        let _ = std::fs::remove_file(&p);
+                    }
+                }
+            }
+        }
+        let max_age = std::time::Duration::from_secs(48 * 3600);
+        let tmp = std::env::temp_dir();
+        for folder in ["rbw_fz_edit", "rbw_pro_fm_edit"] {
+            let dir = tmp.join(folder);
+            if dir.exists() {
+                prune_old_files(&dir, max_age);
+            }
+        }
+    });
 
     // 2. Single instance guard
     let _single_instance = tray_and_bridge::ensure_single_instance_or_activate();

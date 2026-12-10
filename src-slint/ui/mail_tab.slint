@@ -68,7 +68,7 @@ export component MailTab inherits VerticalLayout {
                 }
                 Text {
                     text: "Chưa có email nào";
-                    font-size: 12.5px; font-weight: 600; color: Theme.text-secondary;
+                    font-size: 13px; font-weight: 600; color: Theme.text-secondary;
                     horizontal-alignment: center;
                 }
             }
@@ -94,7 +94,7 @@ export component MailTab inherits VerticalLayout {
                             y: 16px;
                             width: 5px;
                             height: 5px;
-                            border-radius: 2.5px;
+                            border-radius: 3px;
                             background: Theme.primary;
                         }
                         VerticalLayout {
@@ -116,7 +116,7 @@ export component MailTab inherits VerticalLayout {
                                 }
                                 Text {
                                     text: mail.date-str;
-                                    font-size: 10.5px;
+                                    font-size: 11px;
                                     color: Theme.text-muted;
                                 }
                             }
@@ -169,14 +169,14 @@ export component MailTab inherits VerticalLayout {
                             spacing: 2px;
                             Text {
                                 text: root.preview-subject;
-                                font-size: 13.5px;
+                                font-size: 14px;
                                 font-weight: 700;
                                 color: Theme.text-primary;
                                 overflow: elide;
                             }
                             if root.preview-meta != "": Text {
                                 text: root.preview-meta;
-                                font-size: 11.5px;
+                                font-size: 12px;
                                 color: Theme.text-muted;
                                 overflow: elide;
                             }
@@ -234,7 +234,7 @@ export component MailTab inherits VerticalLayout {
                     }
                     Text {
                         text: "Cấu hình SMTP Host 127.0.0.1, Port 1025 trong dự án của bạn";
-                        font-size: 11.5px; color: Theme.text-muted;
+                        font-size: 12px; color: Theme.text-muted;
                         horizontal-alignment: center;
                     }
                 }
@@ -266,7 +266,7 @@ export component MailTab inherits VerticalLayout {
                     border-radius: 0px;
                     background: Theme.surface;
                     text: root.preview-body;
-                    font-size: 12.5px;
+                    font-size: 13px;
                 }
             }
         }

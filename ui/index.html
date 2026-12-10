@@ -471,11 +471,33 @@
             </div>
           </div>
 
-          <div class="section-title sm" style="margin-top:16px;">Nhật ký thay đổi</div>
-          <pre class="release-notes" id="txtReleaseNotes"></pre>
+          <div id="releaseVersionWrap" style="display:none;margin-top:16px;">
+            <div class="section-title sm" style="margin-bottom:8px;">Danh sách phiên bản (Bấm vào để xem chi tiết)</div>
+            <div id="releaseVersionList" style="display:flex;flex-direction:column;gap:7px;max-height:360px;overflow-y:auto;padding:10px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;"></div>
+          </div>
+
+          <div id="releaseEmptyHint" style="margin-top:16px;padding:24px;text-align:center;color:var(--text-3);font-size:13px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;">
+            Nhấn 'Kiểm tra bản mới' để tải danh sách phiên bản từ GitHub Releases.
+          </div>
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- ============ RELEASE NOTES MODAL ============ -->
+  <div class="modal-backdrop" id="modalReleaseNotes" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal-dialog lg">
+      <div class="modal-header">
+        <span id="releaseNotesModalTitle">Chi tiết thay đổi</span>
+        <button class="icon-btn" onclick="document.getElementById('modalReleaseNotes').classList.remove('open')"><i data-icon="x" data-size="16"></i></button>
+      </div>
+      <div class="modal-body" style="padding:16px;">
+        <pre class="release-notes" id="modalReleaseNotesBody" style="margin:0;max-height:380px;overflow-y:auto;"></pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary btn-sm" onclick="document.getElementById('modalReleaseNotes').classList.remove('open')">Đóng</button>
+      </div>
+    </div>
   </div>
 
   <!-- ============ MODALS ============ -->

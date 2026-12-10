@@ -2207,7 +2207,7 @@ class RamboWoonBridge
     public function clearCompiled()
     {
         $deleted = 0;
-        $targets = ['compiled', 'bootstrap/cache', 'caches'];
+        $targets = ['compiled', 'bootstrap/cache', 'caches', 'assets/caches'];
         foreach ($targets as $dir) {
             if (is_dir($dir)) {
                 $files = @scandir($dir);

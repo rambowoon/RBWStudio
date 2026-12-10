@@ -1547,6 +1547,22 @@ pub fn wire_core_callbacks(
                     win.set_release_notes(SharedString::from(info.release_notes.clone()));
                     win.set_release_url(SharedString::from(info.download_url.clone()));
                     win.set_asset_download_url(SharedString::from(info.asset_download_url.unwrap_or_default()));
+                    let ver_rows: Vec<crate::ReleaseVersionRow> = info
+                        .versions
+                        .into_iter()
+                        .map(|v| crate::ReleaseVersionRow {
+                            version: SharedString::from(v.version),
+                            edition_label: SharedString::from(v.edition_label),
+                            published_at: SharedString::from(v.published_at),
+                            release_notes: SharedString::from(v.release_notes),
+                            download_url: SharedString::from(v.download_url),
+                            asset_download_url: SharedString::from(v.asset_download_url.unwrap_or_default()),
+                            is_current: v.is_current,
+                            is_newer: v.is_newer,
+                            is_latest: v.is_latest,
+                        })
+                        .collect();
+                    win.set_release_versions(ModelRc::new(VecModel::from(ver_rows)));
                     let st_msg = if info.has_update {
                         format!("Có bản mới v{} (bấm 'Cập nhật tự động')", info.latest_version)
                     } else {
@@ -1570,6 +1586,20 @@ pub fn wire_core_callbacks(
                 win.set_update_percent(2.0);
             }
             updater::download_and_apply_update_async(w.clone(), u);
+        });
+    }
+    {
+        let w = weak.clone();
+        win.on_open_release_detail(move |ver, notes| {
+            if let Some(win) = w.upgrade() {
+                win.set_modal_release_detail_title(SharedString::from(format!("Chi tiết thay đổi — v{}", ver)));
+                win.set_modal_release_detail_body(if notes.trim().is_empty() {
+                    SharedString::from("Không có nhật ký thay đổi cho phiên bản này.")
+                } else {
+                    notes
+                });
+                win.set_active_modal(SharedString::from("release-notes"));
+            }
         });
     }
     win.on_update_restart(|| {

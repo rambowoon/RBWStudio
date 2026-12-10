@@ -94,7 +94,7 @@ component SbPrimCell inherits Rectangle {
             Text {
                 horizontal-stretch: 1;
                 text: root.label;
-                font-size: 10.5px;
+                font-size: 11px;
                 font-weight: 700;
                 color: Theme.text-secondary;
                 vertical-alignment: center;
@@ -236,7 +236,7 @@ export component SchemaBuilderTab inherits Rectangle {
                     spacing: 2px;
                     Text {
                         text: "VISUAL SCHEMA BUILDER";
-                        font-size: 13.5px;
+                        font-size: 14px;
                         font-weight: 800;
                         letter-spacing: 0.4px;
                         color: Theme.text-primary;
@@ -246,7 +246,7 @@ export component SchemaBuilderTab inherits Rectangle {
                         text: root.project-name != ""
                             ? ("Dự án: " + root.project-name)
                             : "Tùy biến trực quan cấu hình Type, Module và Form nhập liệu";
-                        font-size: 11.5px;
+                        font-size: 12px;
                         color: Theme.text-muted;
                         overflow: elide;
                     }
@@ -269,7 +269,7 @@ export component SchemaBuilderTab inherits Rectangle {
                         spacing: 8px;
                         Text {
                             text: "ĐA NGÔN NGỮ";
-                            font-size: 10.5px;
+                            font-size: 11px;
                             font-weight: 700;
                             color: Theme.text-primary;
                             vertical-alignment: center;
@@ -356,7 +356,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                     alignment: space-between;
                                     Text {
                                         text: "Thêm Type / Module mới";
-                                        font-size: 12.5px;
+                                        font-size: 13px;
                                         font-weight: 700;
                                         color: Theme.text-primary;
                                         vertical-alignment: center;
@@ -375,7 +375,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         horizontal-stretch: 14;
                                         min-width: 0px;
                                         spacing: 4px;
-                                        Text { text: "Khuôn mẫu (Preset)"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; }
+                                        Text { text: "Khuôn mẫu (Preset)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
                                         CustomSelect {
                                             small: true;
                                             model: root.create-preset-labels;
@@ -388,7 +388,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         horizontal-stretch: 10;
                                         min-width: 0px;
                                         spacing: 4px;
-                                        Text { text: "Mã Type (Key)"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; }
+                                        Text { text: "Mã Type (Key)"; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
                                         CustomInput {
                                             small: true;
                                             mono: true;
@@ -400,7 +400,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         horizontal-stretch: 10;
                                         min-width: 0px;
                                         spacing: 4px;
-                                        Text { text: "Tiêu đề hiển thị"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; }
+                                        Text { text: "Tiêu đề hiển thị"; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
                                         CustomInput {
                                             small: true;
                                             text <=> root.create-type-title;
@@ -443,7 +443,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                     alignment: start;
                                     Text {
                                         text: "Đã có " + root.type-tabs.length + " Type:";
-                                        font-size: 11.5px;
+                                        font-size: 12px;
                                         font-weight: 700;
                                         color: Theme.text-secondary;
                                         vertical-alignment: center;
@@ -485,7 +485,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                 alignment: center;
                                 Text {
                                     text: "File cấu hình đang trống. Vui lòng Thêm mới một type để bắt đầu.";
-                                    font-size: 12.5px;
+                                    font-size: 13px;
                                     color: Theme.text-muted;
                                     horizontal-alignment: center;
                                     wrap: word-wrap;
@@ -542,7 +542,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                                 alignment: start;
                                                 Text {
                                                     text: "Type:";
-                                                    font-size: 13.5px;
+                                                    font-size: 14px;
                                                     font-weight: 800;
                                                     color: Theme.text-primary;
                                                     vertical-alignment: center;
@@ -556,7 +556,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                                         padding-right: 8px;
                                                         Text {
                                                             text: row.field-key;
-                                                            font-size: 11.5px;
+                                                            font-size: 12px;
                                                             font-weight: 700;
                                                             font-family: "Cascadia Code";
                                                             color: Theme.primary-text;
@@ -566,7 +566,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                                 }
                                                 Text {
                                                     text: "— " + row.label;
-                                                    font-size: 13.5px;
+                                                    font-size: 14px;
                                                     font-weight: 700;
                                                     color: Theme.text-secondary;
                                                     vertical-alignment: center;
@@ -635,7 +635,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: row.label;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             font-weight: 800;
                                             letter-spacing: 0.4px;
                                             color: Theme.success-text;
@@ -726,7 +726,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: row.label;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             font-weight: 800;
                                             color: Theme.success-text;
                                             vertical-alignment: center;
@@ -782,7 +782,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         spacing: 8px;
                                         Text {
                                             text: row.label;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             font-weight: 800;
                                             color: Theme.text-primary;
                                             vertical-alignment: center;
@@ -790,7 +790,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: row.sub-label;
-                                            font-size: 10.5px;
+                                            font-size: 11px;
                                             color: Theme.text-muted;
                                             vertical-alignment: center;
                                             overflow: elide;
@@ -957,7 +957,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: row.label;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             font-weight: 800;
                                             color: Theme.text-primary;
                                             vertical-alignment: center;
@@ -1023,7 +1023,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                             Text {
                                                 horizontal-stretch: 1;
                                                 text: row.label;
-                                                font-size: 11.5px;
+                                                font-size: 12px;
                                                 font-weight: 700;
                                                 color: Theme.text-primary;
                                                 vertical-alignment: center;
@@ -1102,7 +1102,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                                 VerticalLayout {
                                                     horizontal-stretch: 1.2;
                                                     spacing: 3px;
-                                                    Text { text: "WIDTH (DEFAULT 800)"; font-size: 9.5px; font-weight: 700; color: Theme.text-muted; }
+                                                    Text { text: "WIDTH (DEFAULT 800)"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
                                                     CustomInput {
                                                         small: true;
                                                         mono: true;
@@ -1113,7 +1113,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                                 VerticalLayout {
                                                     horizontal-stretch: 1.5;
                                                     spacing: 3px;
-                                                    Text { text: "RATIO (W:H)"; font-size: 9.5px; font-weight: 700; color: Theme.text-muted; }
+                                                    Text { text: "RATIO (W:H)"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
                                                     HorizontalLayout {
                                                         spacing: 4px;
                                                         CustomInput {
@@ -1136,7 +1136,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                                 VerticalLayout {
                                                     horizontal-stretch: 0.8;
                                                     spacing: 3px;
-                                                    Text { text: "SCALE"; font-size: 9.5px; font-weight: 700; color: Theme.text-muted; }
+                                                    Text { text: "SCALE"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
                                                     CustomInput {
                                                         small: true;
                                                         mono: true;
@@ -1220,7 +1220,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: row.label;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             font-weight: 800;
                                             color: Theme.text-primary;
                                             vertical-alignment: center;
@@ -1320,7 +1320,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         }
                                         Text {
                                             text: row.label;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             font-weight: 800;
                                             color: Theme.text-primary;
                                             vertical-alignment: center;
@@ -1355,7 +1355,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: row.label;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             font-weight: 700;
                                             color: Theme.text-primary;
                                             vertical-alignment: center;
@@ -1406,7 +1406,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: row.label;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             font-weight: 800;
                                             color: Theme.text-primary;
                                             vertical-alignment: center;
@@ -1455,7 +1455,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: row.str-val;
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             color: Theme.text-primary;
                                             vertical-alignment: center;
                                             overflow: elide;
@@ -1467,7 +1467,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                             background: Theme.surface-3;
                                             Text {
                                                 text: row.sub-label;
-                                                font-size: 10.5px;
+                                                font-size: 11px;
                                                 font-weight: 700;
                                                 color: Theme.text-secondary;
                                                 horizontal-alignment: center;
@@ -1543,7 +1543,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                                     spacing: 5px;
                                                     Text {
                                                         text: root.opt2-pending-type;
-                                                        font-size: 11.5px;
+                                                        font-size: 12px;
                                                         font-weight: 600;
                                                         color: Theme.text-primary;
                                                         vertical-alignment: center;
@@ -1705,7 +1705,7 @@ export component SchemaBuilderTab inherits Rectangle {
 
                             Text {
                                 text: "Kéo thả hoặc sử dụng mũi tên để sắp xếp thứ tự xuất hiện của các Type trong file.";
-                                font-size: 11.5px;
+                                font-size: 12px;
                                 color: Theme.text-muted;
                                 wrap: word-wrap;
                             }
@@ -1713,7 +1713,7 @@ export component SchemaBuilderTab inherits Rectangle {
                             for t[idx] in root.type-tabs: Rectangle {
                                 height: 46px;
                                 border-radius: 8px;
-                                border-width: root.drag-mod-idx == idx ? 1.5px : 1px;
+                                border-width: root.drag-mod-idx == idx ? 2px : 1px;
                                 border-color: root.drag-mod-idx == idx ? Theme.primary :
                                               (root.drag-mod-idx >= 0 && root.drag-target-idx == idx && root.drag-mod-idx != idx) ? Theme.primary :
                                               Theme.border;
@@ -1796,7 +1796,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                     Text {
                                         width: 28px;
                                         text: "#" + t.index-num;
-                                        font-size: 11.5px;
+                                        font-size: 12px;
                                         font-weight: 700;
                                         font-family: "Cascadia Code";
                                         color: Theme.text-muted;
@@ -1813,7 +1813,7 @@ export component SchemaBuilderTab inherits Rectangle {
                                     Text {
                                         horizontal-stretch: 1;
                                         text: "(" + t.title + ")";
-                                        font-size: 11.5px;
+                                        font-size: 12px;
                                         color: Theme.text-secondary;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -1922,7 +1922,7 @@ export component SchemaBuilderTab inherits Rectangle {
                 padding: 18px;
                 spacing: 10px;
                 Text { text: "Thêm Album Gallery Mới"; font-size: 14px; font-weight: 800; color: Theme.text-primary; }
-                Text { text: "TÊN ALBUM (HIỂN THỊ)"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; }
+                Text { text: "TÊN ALBUM (HIỂN THỊ)"; font-size: 11px; font-weight: 700; color: Theme.text-muted; }
                 CustomInput {
                     text <=> root.modal-input-1;
                     placeholder: "Ví dụ: Hình ảnh sản phẩm";
@@ -1932,7 +1932,7 @@ export component SchemaBuilderTab inherits Rectangle {
                         }
                     }
                 }
-                Text { text: "KEY / TYPE (SLUG)"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; }
+                Text { text: "KEY / TYPE (SLUG)"; font-size: 11px; font-weight: 700; color: Theme.text-muted; }
                 CustomInput {
                     mono: true;
                     text <=> root.modal-input-2;
@@ -1968,7 +1968,7 @@ export component SchemaBuilderTab inherits Rectangle {
                 padding: 18px;
                 spacing: 10px;
                 Text { text: "Thêm Loại Ảnh Mới"; font-size: 14px; font-weight: 800; color: Theme.text-primary; }
-                Text { text: "TÊN ẢNH (HIỂN THỊ)"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; }
+                Text { text: "TÊN ẢNH (HIỂN THỊ)"; font-size: 11px; font-weight: 700; color: Theme.text-muted; }
                 CustomInput {
                     text <=> root.modal-input-1;
                     placeholder: "Ví dụ: Ảnh nền, Icon...";
@@ -1978,7 +1978,7 @@ export component SchemaBuilderTab inherits Rectangle {
                         }
                     }
                 }
-                Text { text: "KEY / TYPE (TÊN BIẾN)"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; }
+                Text { text: "KEY / TYPE (TÊN BIẾN)"; font-size: 11px; font-weight: 700; color: Theme.text-muted; }
                 CustomInput {
                     mono: true;
                     text <=> root.modal-input-2;
@@ -2014,7 +2014,7 @@ export component SchemaBuilderTab inherits Rectangle {
                 padding: 18px;
                 spacing: 12px;
                 Text { text: "Tùy chỉnh kích thước Thumb"; font-size: 14px; font-weight: 800; color: Theme.text-primary; }
-                Text { text: "Nhập kích thước Thumb (W x H x Scale, ví dụ: 500x510x1):"; font-size: 11.5px; color: Theme.text-muted; wrap: word-wrap; }
+                Text { text: "Nhập kích thước Thumb (W x H x Scale, ví dụ: 500x510x1):"; font-size: 12px; color: Theme.text-muted; wrap: word-wrap; }
                 CustomInput {
                     mono: true;
                     text <=> root.modal-input-1;
@@ -2050,7 +2050,7 @@ export component SchemaBuilderTab inherits Rectangle {
                 spacing: 10px;
                 HorizontalLayout {
                     alignment: space-between;
-                    Text { text: "Áp dụng Preset cho Type: " + root.modal-target-key; font-size: 13.5px; font-weight: 800; color: Theme.text-primary; vertical-alignment: center; }
+                    Text { text: "Áp dụng Preset cho Type: " + root.modal-target-key; font-size: 14px; font-weight: 800; color: Theme.text-primary; vertical-alignment: center; }
                     Btn { small: true; label: "Đóng"; clicked => { root.sb-modal = ""; } }
                 }
                 ScrollView {
@@ -2063,7 +2063,7 @@ export component SchemaBuilderTab inherits Rectangle {
                         for ch in root.apply-preset-choices: VerticalLayout {
                             if ch.is-header: Text {
                                 text: ch.display-label;
-                                font-size: 10.5px;
+                                font-size: 11px;
                                 font-weight: 800;
                                 color: Theme.primary-text;
                             }

@@ -9106,6 +9106,7 @@ fn parse_ftp_ls_detailed(stdout: &str, rel_prefix: &str) -> Vec<Value> {
             } else {
                 format!("{}/{}", rel_prefix, name)
             };
+            let modified_str = format!("{} {} {}", tokens[5], tokens[6], tokens[7]);
             items.push(json!({
                 "name": name,
                 "path": item_rel,
@@ -9113,6 +9114,7 @@ fn parse_ftp_ls_detailed(stdout: &str, rel_prefix: &str) -> Vec<Value> {
                 "is_dir": is_dir,
                 "size": if is_dir { 0 } else { size },
                 "mtime": 0,
+                "modified": modified_str,
                 "perms": perms
             }));
         } else if tokens.len() >= 4 && (tokens[2] == "<DIR>" || tokens[2].chars().all(|c| c.is_ascii_digit())) {
@@ -9127,6 +9129,7 @@ fn parse_ftp_ls_detailed(stdout: &str, rel_prefix: &str) -> Vec<Value> {
             } else {
                 format!("{}/{}", rel_prefix, name)
             };
+            let modified_str = format!("{} {}", tokens[0], tokens[1]);
             items.push(json!({
                 "name": name,
                 "path": item_rel,
@@ -9134,6 +9137,7 @@ fn parse_ftp_ls_detailed(stdout: &str, rel_prefix: &str) -> Vec<Value> {
                 "is_dir": is_dir,
                 "size": size,
                 "mtime": 0,
+                "modified": modified_str,
                 "perms": if is_dir { "0755" } else { "0644" }
             }));
         }
@@ -9142,33 +9146,49 @@ fn parse_ftp_ls_detailed(stdout: &str, rel_prefix: &str) -> Vec<Value> {
 }
 
 fn ftp_list_detailed(cfg: &DeployServerCfg, abs_dir: &str, rel_prefix: &str) -> Result<Vec<Value>, String> {
-    let rel = abs_dir.trim_matches('/');
-    let url = if rel.is_empty() {
-        format!("ftp://{}/", cfg.ftp_host)
-    } else {
-        format!("ftp://{}/{}/", cfg.ftp_host, rel)
-    };
+    let mut ftp_rels = vec![abs_dir.trim_matches('/').to_string()];
+    if let Some((_, after_pub)) = abs_dir.split_once("/public_html") {
+        let trimmed = after_pub.trim_matches('/');
+        let pub_rel = if trimmed.is_empty() {
+            "public_html".to_string()
+        } else {
+            format!("public_html/{}", trimmed)
+        };
+        if !ftp_rels.contains(&pub_rel) {
+            ftp_rels.push(pub_rel);
+        }
+        if !ftp_rels.contains(&trimmed.to_string()) {
+            ftp_rels.push(trimmed.to_string());
+        }
+    }
     let user_pass = format!("{}:{}", cfg.ftp_user, cfg.ftp_pass);
 
     let mut last_err = String::new();
-    for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
-        let mut args = vec![
-            "-s", "-S", "--connect-timeout", "5", "--max-time", "15", "--disable-epsv",
-        ];
-        if use_ssl {
-            args.extend(["--ssl", "--insecure", "--no-sessionid"]);
-        }
-        args.extend(["--user", &user_pass, &url]);
-
-        if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe").args(&args).output() {
-            if o.status.success() {
-                remember_ftp_ssl(&cfg.ftp_host, use_ssl);
-                let txt = String::from_utf8_lossy(&o.stdout);
-                return Ok(parse_ftp_ls_detailed(&txt, rel_prefix));
+    for rel in &ftp_rels {
+        let url = if rel.is_empty() {
+            format!("ftp://{}/", cfg.ftp_host)
+        } else {
+            format!("ftp://{}/{}/", cfg.ftp_host, rel)
+        };
+        for use_ssl in ftp_ssl_try_order(&cfg.ftp_host) {
+            let mut args = vec![
+                "-s", "-S", "--connect-timeout", "5", "--max-time", "15", "--disable-epsv",
+            ];
+            if use_ssl {
+                args.extend(["--ssl", "--insecure", "--no-sessionid"]);
             }
-            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-            if !err.is_empty() {
-                last_err = err;
+            args.extend(["--user", &user_pass, &url]);
+
+            if let Ok(o) = create_hidden_command("C:\\Windows\\System32\\curl.exe").args(&args).output() {
+                if o.status.success() {
+                    remember_ftp_ssl(&cfg.ftp_host, use_ssl);
+                    let txt = String::from_utf8_lossy(&o.stdout);
+                    return Ok(parse_ftp_ls_detailed(&txt, rel_prefix));
+                }
+                let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                if !err.is_empty() {
+                    last_err = err;
+                }
             }
         }
     }
@@ -9480,38 +9500,60 @@ pub fn handle_fm_list(project_name: &str, category: &str, rel_dir: &str, env: &s
         && !cfg.da_port.trim().is_empty();
     let prefer_da = can_try_da && fm_list_prefer_da(&cfg);
 
-    let mut items = if prefer_da {
-        match da_fm_list_detailed(&cfg, &abs_dir, &clean_rel) {
-            Ok(v) => {
-                remember_fm_list_prefer_da(&cfg, true);
-                v
+    let try_list_dir = |dir_abs: &str| -> Result<Vec<Value>, String> {
+        if prefer_da {
+            match da_fm_list_detailed(&cfg, dir_abs, &clean_rel) {
+                Ok(v) => {
+                    remember_fm_list_prefer_da(&cfg, true);
+                    Ok(v)
+                }
+                Err(_) => match ftp_list_detailed(&cfg, dir_abs, &clean_rel) {
+                    Ok(v) => {
+                        remember_fm_list_prefer_da(&cfg, false);
+                        Ok(v)
+                    }
+                    Err(e) => Err(e),
+                },
             }
-            Err(_) => match ftp_list_detailed(&cfg, &abs_dir, &clean_rel) {
+        } else {
+            match ftp_list_detailed(&cfg, dir_abs, &clean_rel) {
                 Ok(v) => {
                     remember_fm_list_prefer_da(&cfg, false);
-                    v
+                    Ok(v)
                 }
-                Err(e) => return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, e) }),
-            },
-        }
-    } else {
-        match ftp_list_detailed(&cfg, &abs_dir, &clean_rel) {
-            Ok(v) => {
-                remember_fm_list_prefer_da(&cfg, false);
-                v
-            }
-            Err(ftp_err) => {
-                if can_try_da {
-                    match da_fm_list_detailed(&cfg, &abs_dir, &clean_rel) {
-                        Ok(v) => {
-                            remember_fm_list_prefer_da(&cfg, true);
-                            v
+                Err(ftp_err) => {
+                    if can_try_da {
+                        match da_fm_list_detailed(&cfg, dir_abs, &clean_rel) {
+                            Ok(v) => {
+                                remember_fm_list_prefer_da(&cfg, true);
+                                Ok(v)
+                            }
+                            Err(_) => Err(ftp_err),
                         }
-                        Err(_) => return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, ftp_err) }),
+                    } else {
+                        Err(ftp_err)
+                    }
+                }
+            }
+        }
+    };
+
+    let mut items = match try_list_dir(&abs_dir) {
+        Ok(v) => v,
+        Err(first_err) => {
+            // If Demo isn't deployed/configured for this project path, fall back to the default Demo server root
+            if !env.trim().eq_ignore_ascii_case("prod") {
+                let fallback_abs = join_remote_path(&cfg.ftp_root, &clean_rel);
+                if fallback_abs != abs_dir {
+                    match try_list_dir(&fallback_abs) {
+                        Ok(v) => v,
+                        Err(_) => return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, first_err) }),
                     }
                 } else {
-                    return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, ftp_err) });
+                    return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, first_err) });
                 }
+            } else {
+                return json!({ "status": "error", "message": format!("Không thể duyệt thư mục trên host ({}): {}", abs_dir, first_err) });
             }
         }
     };
@@ -9972,10 +10014,10 @@ fn is_sync_path_excluded(rel_path: &str, include_cleardata: bool, full_path: &Pa
         }
     }
 
-    const EXCLUDED_FILES: [&str; 12] = [
+    const EXCLUDED_FILES: [&str; 14] = [
         "readme.md", "vite.config.js", ".env", ".htaccess", "data.dat",
         ".gitignore", "composer.json", "package-lock.json", "package.json",
-        "bridge.php", "dist.zip", "dist.sql",
+        "bridge.php", "dist.zip", "dist.sql", ".ds_store", "thumbs.db",
     ];
     if EXCLUDED_FILES.contains(&fname) {
         return true;
@@ -10308,16 +10350,18 @@ pub fn clear_compiled_cache_both(proj: &ScannedProject, env: &str) -> Value {
             }
         }
         if !bridge_cleared {
-            let compiled_dir = join_remote_path(&base_root, "compiled");
-            let items = ftp_list_items(&srv, &compiled_dir);
-            for rf in items {
-                let rf_name = rf.trim();
-                if rf_name.is_empty() || rf_name == "." || rf_name == ".." || rf_name == ".gitignore" || rf_name == ".htaccess" {
-                    continue;
-                }
-                let abs_rf = join_remote_path(&compiled_dir, rf_name);
-                if remote_delete_entry(&srv, &base_root, &abs_rf, false).is_ok() {
-                    deleted_remote += 1;
+            for sub_dir in ["compiled", "caches", "assets/caches"] {
+                let target_dir = join_remote_path(&base_root, sub_dir);
+                let items = ftp_list_items(&srv, &target_dir);
+                for rf in items {
+                    let rf_name = rf.trim();
+                    if rf_name.is_empty() || rf_name == "." || rf_name == ".." || rf_name == ".gitignore" || rf_name == ".htaccess" || rf_name == "index.html" {
+                        continue;
+                    }
+                    let abs_rf = join_remote_path(&target_dir, rf_name);
+                    if remote_delete_entry(&srv, &base_root, &abs_rf, false).is_ok() {
+                        deleted_remote += 1;
+                    }
                 }
             }
             for bf in ["config.php", "routes.php", "events.php"] {
@@ -11664,8 +11708,18 @@ fn da_get(cfg: &DeployServerCfg, endpoint: &str) -> Result<String, String> {
             .send()
         {
             Ok(resp) => {
+                let status = resp.status();
                 let txt = resp.text().unwrap_or_default();
-                if !txt.trim().is_empty() {
+                if status.as_u16() == 401 || status.as_u16() == 403 {
+                    last_err = format!("DirectAdmin từ chối xác thực ({})", status.as_u16());
+                    continue;
+                }
+                let trimmed = txt.trim_start();
+                if endpoint.starts_with("CMD_API_") && (trimmed.starts_with('<') || trimmed.to_lowercase().contains("<html")) {
+                    last_err = format!("DirectAdmin ({}) trả về HTML thay vì API", scheme);
+                    continue;
+                }
+                if !trimmed.is_empty() {
                     remember_da_scheme(&cfg.ftp_host, &cfg.da_port, scheme);
                     return Ok(txt);
                 }
@@ -11694,8 +11748,18 @@ fn da_post_form(cfg: &DeployServerCfg, endpoint: &str, form: &[(&str, &str)]) ->
             .send()
         {
             Ok(resp) => {
+                let status = resp.status();
                 let txt = resp.text().unwrap_or_default();
-                if !txt.trim().is_empty() {
+                if status.as_u16() == 401 || status.as_u16() == 403 {
+                    last_err = format!("DirectAdmin từ chối xác thực ({})", status.as_u16());
+                    continue;
+                }
+                let trimmed = txt.trim_start();
+                if endpoint.starts_with("CMD_API_") && (trimmed.starts_with('<') || trimmed.to_lowercase().contains("<html")) {
+                    last_err = format!("DirectAdmin ({}) trả về HTML thay vì API", scheme);
+                    continue;
+                }
+                if !trimmed.is_empty() {
                     remember_da_scheme(&cfg.ftp_host, &cfg.da_port, scheme);
                     return Ok(txt);
                 }
@@ -11756,16 +11820,28 @@ fn change_directadmin_db_password(cfg: &DeployServerCfg, db_suffix: &str, db_pas
             ("user", &full_db),
             ("passwd", db_pass),
             ("passwd2", db_pass),
+            ("select_privileges", "yes"),
+            ("insert_privileges", "yes"),
+            ("update_privileges", "yes"),
+            ("delete_privileges", "yes"),
+            ("create_privileges", "yes"),
+            ("drop_privileges", "yes"),
+            ("alter_privileges", "yes"),
+            ("index_privileges", "yes"),
+            ("grant_privileges", "no"),
+            ("references_privileges", "yes"),
+            ("create_tmp_table_privileges", "yes"),
+            ("lock_tables_privileges", "yes"),
         ],
     )?;
     let decoded = url_decode_simple(&res);
     let lower = decoded.to_lowercase();
-    if lower.contains("error=0") || (!lower.contains("error=1") && !lower.contains("unable")) {
+    if lower.contains("error=0") {
         return Ok(decoded);
     }
 
     // If DB user does not exist yet on this existing DB, create the user with full privileges
-    if lower.contains("not exist") || lower.contains("not found") || lower.contains("cannot find") || lower.contains("no such") {
+    if lower.contains("not exist") || lower.contains("not found") || lower.contains("cannot find") || lower.contains("no such") || lower.contains("unable") {
         let create_res = da_post_form(
             cfg,
             "CMD_API_DB_USER",
@@ -11790,7 +11866,7 @@ fn change_directadmin_db_password(cfg: &DeployServerCfg, db_suffix: &str, db_pas
             ],
         )?;
         let dec2 = url_decode_simple(&create_res);
-        if dec2.to_lowercase().contains("error=1") {
+        if !dec2.to_lowercase().contains("error=0") {
             return Err(dec2);
         }
         return Ok(dec2);
@@ -11817,10 +11893,10 @@ fn create_directadmin_db(cfg: &DeployServerCfg, db_suffix: &str, db_pass: &str) 
         change_directadmin_db_password(cfg, db_suffix, db_pass)?;
         return Ok("ok_already_exists".to_string());
     }
-    if decoded.contains("error=1") {
-        return Err(decoded);
+    if decoded.contains("error=0") {
+        return Ok(res);
     }
-    Ok(res)
+    Err(url_decode_simple(&res))
 }
 
 fn parse_ftp_list_lines(raw: &str) -> Vec<String> {
@@ -13658,8 +13734,12 @@ pub fn handle_check_category_deploy_status(category: &str, target_name: &str) ->
             }
         }
     }
-    if server_entries.is_empty() {
-        if let Ok(cfg) = resolve_demo_server_cfg(&json!({}), "", "") {
+    if let Ok(cfg) = resolve_demo_server_cfg(&json!({}), "", "") {
+        let already = server_entries.iter().any(|(_, existing)| {
+            existing.ftp_host.eq_ignore_ascii_case(&cfg.ftp_host)
+                && existing.ftp_root.trim_matches('/').eq_ignore_ascii_case(cfg.ftp_root.trim_matches('/'))
+        });
+        if !already {
             let label = if !cfg.web_domain.is_empty() {
                 cfg.web_domain.clone()
             } else {
@@ -13743,7 +13823,14 @@ pub fn handle_check_category_deploy_status(category: &str, target_name: &str) ->
             .and_then(|d| d.get("production"))
             .and_then(|pr| pr.as_object())
             .map(|m| !m.is_empty())
-            .unwrap_or(false);
+            .unwrap_or(false)
+            || !proj_cfg
+                .get("prod")
+                .and_then(|pr| pr.get("ftp_host"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .is_empty();
 
         let mut matched_prod: Option<(String, String, String)> = None;
         let mut matched_demo: Option<(usize, String, &DeployServerCfg)> = None;
@@ -14612,6 +14699,47 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
             })
         }
         "changePhpVersion" => {
+            let php_idx = get_param("php_version_index");
+            if !php_idx.is_empty() {
+                let (cfg, _) = match resolve_fm_target(&project, &category, "prod") {
+                    Ok(v) => v,
+                    Err(e) => return json!({ "status": "error", "message": e }),
+                };
+                if cfg.da_user.trim().is_empty() || cfg.da_port.trim().is_empty() {
+                    return json!({ "status": "error", "message": "Thiếu thông tin DirectAdmin (DA User / Port) trong cấu hình Production." });
+                }
+                let clean_dom = cfg.web_domain
+                    .trim_start_matches("https://")
+                    .trim_start_matches("http://")
+                    .trim_end_matches('/')
+                    .split('/')
+                    .next()
+                    .unwrap_or("")
+                    .trim();
+                if clean_dom.is_empty() {
+                    return json!({ "status": "error", "message": "Thiếu Web Domain trong cấu hình Production." });
+                }
+                return match da_post_form(
+                    &cfg,
+                    "CMD_API_DOMAIN",
+                    &[
+                        ("action", "php_selector"),
+                        ("domain", clean_dom),
+                        ("php1_select", php_idx.trim()),
+                    ],
+                ) {
+                    Ok(raw) => {
+                        let dec = url_decode_simple(&raw);
+                        if dec.to_lowercase().contains("error=1") {
+                            json!({ "status": "error", "message": format!("DirectAdmin từ chối đổi PHP: {}", dec) })
+                        } else {
+                            add_project_history(&project, &category, &format!("Đổi PHP Production (Slot {})", php_idx.trim()), "Hoàn tất");
+                            json!({ "status": "success", "message": format!("Đã đổi PHP Production sang Slot {} cho {}!", php_idx.trim(), clean_dom) })
+                        }
+                    }
+                    Err(e) => json!({ "status": "error", "message": format!("Lỗi kết nối DirectAdmin: {}", e) }),
+                };
+            }
             let version = get_param("version");
             let proj = match find_project(&project, Some(&category)) {
                 Some(p) => p,

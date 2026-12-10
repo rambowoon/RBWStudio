@@ -405,13 +405,13 @@ fn flatten_sm_tree(demos: &[Value], custom: &[Value], selected_key: &str) -> Vec
 
     rows.push(FzSmTreeRow {
         item_key: SharedString::from("sec:custom"),
-        label: SharedString::from("🗂 MÁY CHỦ CỦA TÔI"),
+        label: SharedString::from("MÁY CHỦ CỦA TÔI"),
         sub_label: SharedString::default(),
         is_section: true,
         is_folder: false,
         is_readonly: false,
         depth: 0,
-        is_selected: false,
+        is_selected: selected_key.is_empty(),
     });
 
     fn walk_custom(nodes: &[Value], depth: i32, selected_key: &str, out: &mut Vec<FzSmTreeRow>) {
@@ -953,7 +953,12 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
             if let Some(win) = w.upgrade() {
                 let mut guard = st.lock().unwrap();
                 commit_sm_form_to_state(&win, &mut guard);
-                guard.fz_sm_selected_key = key.to_string();
+                let k = key.to_string();
+                if k == "sec:custom" || guard.fz_sm_selected_key == k {
+                    guard.fz_sm_selected_key = String::new();
+                } else {
+                    guard.fz_sm_selected_key = k;
+                }
                 load_sm_selection_to_ui(&win, &guard);
             }
         });

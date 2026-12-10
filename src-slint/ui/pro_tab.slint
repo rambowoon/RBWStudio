@@ -28,13 +28,13 @@ component SubTabNavBtn inherits Rectangle {
             alignment: center;
             SvgIcon {
                 source: root.icon;
-                size: 13.5px;
+                size: 14px;
                 icon-color: root.active ? Theme.primary-text : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
             }
         }
         Text {
             text: root.label;
-            font-size: 12.5px;
+            font-size: 13px;
             font-weight: root.active ? 700 : 600;
             color: root.active ? Theme.primary-text : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
             vertical-alignment: center;
@@ -86,7 +86,7 @@ component EnvActionBtn inherits Rectangle {
             }
             Text {
                 text: root.label;
-                font-size: 12.5px;
+                font-size: 13px;
                 font-weight: 600;
                 color: variant == "primary" ? #FFFFFF :
                     (variant == "danger-ghost" ? Theme.danger-text :
@@ -133,8 +133,8 @@ component ProStatCard inherits Card {
         VerticalLayout {
             alignment: center;
             spacing: 2px;
-            Text { text: root.label; font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px; color: Theme.text-muted; overflow: elide; }
-            Text { text: root.value; font-size: 17px; font-weight: 800; color: root.value-color; overflow: elide; }
+            Text { text: root.label; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-muted; overflow: elide; }
+            Text { text: root.value; font-size: 17px; font-weight: 600; color: root.value-color; overflow: elide; }
         }
     }
 }
@@ -160,7 +160,7 @@ component AccentPicker inherits Rectangle {
             Rectangle {
                 width: 11px;
                 height: 11px;
-                border-radius: 5.5px;
+                border-radius: 6px;
                 background: Theme.primary;
             }
         }
@@ -226,6 +226,52 @@ component AccentPicker inherits Rectangle {
     }
 }
 
+component PhpBadge inherits Rectangle {
+    in property <string> label;
+    in property <string> tone: "sky";
+    callback clicked();
+
+    height: 22px;
+    border-radius: 6px;
+    background: phpta.has-hover ? Theme.primary-soft :
+                tone == "rose" ? Theme.tile-rose-bg :
+                tone == "indigo" ? Theme.tile-indigo-bg :
+                tone == "green" ? Theme.tile-green-bg :
+                tone == "violet" ? Theme.tile-violet-bg :
+                tone == "amber" ? Theme.tile-amber-bg :
+                Theme.tile-sky-bg;
+    border-width: 1px;
+    border-color: phpta.has-hover ? Theme.primary :
+                  tone == "rose" ? Theme.tile-rose-bd :
+                  tone == "indigo" ? Theme.tile-indigo-bd :
+                  tone == "green" ? Theme.tile-green-bd :
+                  tone == "violet" ? Theme.tile-violet-bd :
+                  tone == "amber" ? Theme.tile-amber-bd :
+                  Theme.tile-sky-bd;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: 700;
+            color: phpta.has-hover ? Theme.primary-text :
+                   tone == "rose" ? Theme.tile-rose-fg :
+                   tone == "indigo" ? Theme.tile-indigo-fg :
+                   tone == "green" ? Theme.tile-green-fg :
+                   tone == "violet" ? Theme.tile-violet-fg :
+                   tone == "amber" ? Theme.tile-amber-fg :
+                   Theme.tile-sky-fg;
+            vertical-alignment: center;
+        }
+    }
+    phpta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component ProProjectCard inherits Card {
     in property <ProProjectRow> proj;
     callback open-web(string);
@@ -275,26 +321,74 @@ component ProProjectCard inherits Card {
                     SvgIcon {
                         source: @image-url("icons/image.svg");
                         size: 22px;
-                        icon-color: Theme.text-muted;
+                        icon-color: Theme.text-secondary;
                     }
                 }
                 Text {
                     text: "Chưa có ảnh";
                     font-size: 11px;
-                    color: Theme.text-muted;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
                     horizontal-alignment: center;
                 }
             }
 
-            IconBtn {
-                visible: pta.has-hover || self.is-hovered;
+            if proj.deadline != "" || proj.is-done: Rectangle {
+                x: 6px;
+                y: 6px;
+                height: 22px;
+                width: badge-txt.preferred-width + 16px;
+                border-radius: 11px;
+                background: #0B0F17CC;
+                border-width: 1px;
+                border-color: proj.is-done ? #10B98188 : #F59E0B88;
+                badge-txt := Text {
+                    text: proj.is-done ? "Hoàn thành, chờ duyệt" : (proj.days-left-str != "" ? proj.days-left-str : proj.deadline);
+                    font-size: 10px;
+                    font-weight: 600;
+                    color: proj.is-done ? #34D399 : #FBBF24;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle {
+                visible: pta.has-hover || cam-btn.is-hovered;
                 x: parent.width - self.width - 6px;
                 y: 6px;
-                size: 26px;
-                icon-size: 13px;
-                tooltip: "Chụp ảnh xem trước";
-                icon: @image-url("icons/camera.svg");
-                clicked => { root.capture-shot(); }
+                width: 26px;
+                height: 26px;
+                border-radius: 7px;
+                background: Theme.glass;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                cam-btn := IconBtn {
+                    size: 26px;
+                    icon-size: 13px;
+                    variant: "ghost";
+                    tooltip: "Chụp ảnh xem trước";
+                    icon: @image-url("icons/camera.svg");
+                    clicked => { root.capture-shot(); }
+                }
+            }
+
+            if proj.design-url != "": Rectangle {
+                x: parent.width - self.width - 6px;
+                y: parent.height - self.height - 6px;
+                width: 26px;
+                height: 26px;
+                border-radius: 7px;
+                background: Theme.glass;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                IconBtn {
+                    size: 26px;
+                    icon-size: 14px;
+                    variant: "ghost";
+                    tooltip: "Mở link Design";
+                    icon: @image-url("icons/design.svg");
+                    clicked => { root.open-web(proj.design-url); }
+                }
             }
         }
 
@@ -325,32 +419,6 @@ component ProProjectCard inherits Card {
                     color: Theme.tile-sky-fg;
                     overflow: elide;
                 }
-            }
-        }
-
-        // 3. Deadline & Design Row (only when available)
-        if proj.deadline != "" || proj.is-done || proj.contract-code != "" || proj.design-url != "": HorizontalLayout {
-            height: 22px;
-            alignment: space-between;
-            spacing: 6px;
-            HorizontalLayout {
-                spacing: 4px;
-                if proj.deadline != "" || proj.is-done: Tag {
-                    label: proj.is-done ? "Hoàn thành" : (proj.days-left-str != "" ? proj.days-left-str : proj.deadline);
-                    tone: proj.is-done ? "success" : "warn";
-                }
-                if proj.contract-code != "": Tag {
-                    label: proj.contract-code;
-                    tone: "muted";
-                }
-            }
-            if proj.design-url != "": IconBtn {
-                size: 22px;
-                icon-size: 12px;
-                variant: "ghost";
-                tooltip: "Mở link Design";
-                icon: @image-url("icons/image.svg");
-                clicked => { root.open-web(proj.design-url); }
             }
         }
 
@@ -392,26 +460,10 @@ component ProProjectCard inherits Card {
             }
             VerticalLayout {
                 alignment: center;
-                Rectangle {
-                    height: 22px;
-                    border-radius: 6px;
-                    background: phpta.has-hover ? Theme.primary-soft : Theme.tile-sky-bg;
-                    border-width: 1px;
-                    border-color: phpta.has-hover ? Theme.primary : Theme.tile-sky-bd;
-                    HorizontalLayout {
-                        padding-left: 8px; padding-right: 8px;
-                        Text {
-                            text: proj.php-version;
-                            font-size: 10.5px;
-                            font-weight: 700;
-                            color: phpta.has-hover ? Theme.primary-text : Theme.tile-sky-fg;
-                            vertical-alignment: center;
-                        }
-                    }
-                    phpta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.change-php-click(); }
-                    }
+                PhpBadge {
+                    label: proj.php-version;
+                    tone: proj.php-tone;
+                    clicked => { root.change-php-click(); }
                 }
             }
         }
@@ -431,7 +483,7 @@ component SyncScopeBar inherits HorizontalLayout {
     HorizontalLayout {
         spacing: 4px;
         VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/shield.svg"); size: 12px; icon-color: Theme.text-muted; } }
-        Text { text: "PHÂN VÙNG:"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+        Text { text: "PHÂN VÙNG:"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
     }
     Btn { label: "Toàn bộ (" + total-count + ")"; small: true; variant: sync-scope == "all" ? "primary" : "ghost"; clicked => { root.set-scope("all"); } }
     Btn { label: "Chỉ Admin (" + admin-count + ")"; small: true; variant: sync-scope == "admin" ? "primary" : "ghost"; clicked => { root.set-scope("admin"); } }
@@ -506,10 +558,12 @@ export component ProTab inherits VerticalLayout {
     in property <string> detail-name: "";
     in property <string> detail-category: "";
     in property <string> detail-php: "";
+    in property <string> detail-php-tone: "sky";
     in property <[string]> available-phps: [];
     in property <bool> detail-has-demo: false;
     in property <bool> detail-has-prod: false;
     in property <bool> detail-lock-demo: false;
+    in property <bool> detail-lock-prod: false;
     in property <string> detail-demo-url: "";
     in property <string> detail-local-url: "";
     in property <string> detail-size: "";
@@ -600,6 +654,7 @@ export component ProTab inherits VerticalLayout {
     in-out property <string> fm-env: "demo"; // "demo" | "prod"
     in-out property <string> fm-search-query: "";
     in-out property <string> fm-current-path: "/";
+    in property <[string]> fm-crumbs: [];
     in property <[ProHostFileRow]> fm-entries: [];
     in property <[ProFmTreeRow]> fm-tree: [];
     in-out property <int> fm-selected-count: 0;
@@ -655,6 +710,8 @@ export component ProTab inherits VerticalLayout {
     callback auto-login-admin(string, string, string);
     callback capture-screenshot(string, string);
     callback toggle-lock-demo(string, string);
+    callback toggle-lock-prod(string, string);
+    callback open-prod-php-modal();
     callback open-php-picker(string, string, string);
     callback open-add-category();
     callback change-project-php(string);
@@ -675,6 +732,7 @@ export component ProTab inherits VerticalLayout {
     callback open-hosting-config-modal();
     callback push-tools();
     callback cleanup-tools();
+    callback cleanup-prod-tools();
     callback download-package();
 
     callback schema-init();
@@ -745,6 +803,7 @@ export component ProTab inherits VerticalLayout {
     callback fm-set-env(string);
     callback fm-search(string);
     callback fm-list(string);
+    callback fm-list-crumb(int);
     callback fm-up();
     callback fm-open-file(string);
     callback fm-save-file();
@@ -809,11 +868,11 @@ export component ProTab inherits VerticalLayout {
                 if !root.in-project-detail: HorizontalLayout {
                     spacing: 4px;
                     Text { text: "Dự án /"; font-size: 14px; font-weight: 500; color: Theme.text-muted; vertical-alignment: center; }
-                    Text { text: root.active-category == "all" ? "Toàn bộ" : root.active-category; font-size: 14.5px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                    Text { text: root.active-category == "all" ? "Toàn bộ" : root.active-category; font-size: 15px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
                 }
                 if root.in-project-detail: Text {
                     text: root.detail-name;
-                    font-size: 15.5px;
+                    font-size: 16px;
                     font-weight: 700;
                     color: Theme.text-primary;
                     vertical-alignment: center;
@@ -822,18 +881,9 @@ export component ProTab inherits VerticalLayout {
 
             HorizontalLayout {
                 spacing: 8px;
-                if root.in-project-detail: VerticalLayout { alignment: center; Tag { label: root.detail-php != "" ? root.detail-php : root.system-php-label; tone: "sky"; } }
-                if root.in-project-detail && root.detail-has-prod: VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        height: 24px; border-radius: 6px; background: #FB00D326; border-width: 1px; border-color: #FB00D366;
-                        HorizontalLayout {
-                            padding-left: 8px; padding-right: 8px;
-                            Text { text: "● PRODUCTION"; font-size: 10.5px; font-weight: 700; color: #FF85EA; vertical-alignment: center; }
-                        }
-                    }
-                }
-                if root.in-project-detail && !root.detail-has-prod: VerticalLayout { alignment: center; Tag { label: root.detail-has-demo ? "● ĐÃ DEPLOY DEMO" : "○ CHƯA DEPLOY"; tone: root.detail-has-demo ? "success" : "muted"; } }
+                if root.in-project-detail: VerticalLayout { alignment: center; Tag { label: root.detail-php != "" ? root.detail-php : root.system-php-label; tone: root.detail-php-tone; } }
+                if root.in-project-detail && root.detail-has-prod: VerticalLayout { alignment: center; Tag { label: "● PRODUCTION"; tone: "rose"; } }
+                if root.in-project-detail && !root.detail-has-prod: VerticalLayout { alignment: center; Tag { label: root.detail-has-demo ? "● DEMO" : "● LOCAL"; tone: root.detail-has-demo ? "success" : "warn"; } }
                 if root.in-project-detail && root.detail-size != "": VerticalLayout { alignment: center; Tag { label: root.detail-size; tone: "sky"; } }
                 VerticalLayout {
                     alignment: center;
@@ -880,7 +930,7 @@ export component ProTab inherits VerticalLayout {
                         height: 60px;
                         border-radius: 12px;
                         background: root.active-category == cat.cat-key ? Theme.primary-soft : (cta.has-hover ? Theme.surface-2 : Theme.surface);
-                        border-width: root.active-category == cat.cat-key ? 1.5px : 1px;
+                        border-width: root.active-category == cat.cat-key ? 2px : 1px;
                         border-color: root.active-category == cat.cat-key ? Theme.primary : Theme.border;
                         drop-shadow-blur: 3px;
                         drop-shadow-offset-y: 1px;
@@ -904,7 +954,7 @@ export component ProTab inherits VerticalLayout {
                                         background: root.active-category == cat.cat-key ? Theme.primary-grad : Theme.surface-3;
                                         Text {
                                             text: cat.month-num;
-                                            font-size: 12.5px;
+                                            font-size: 13px;
                                             font-weight: 700;
                                             color: root.active-category == cat.cat-key ? #FFFFFF : Theme.text-secondary;
                                             horizontal-alignment: center;
@@ -980,7 +1030,7 @@ export component ProTab inherits VerticalLayout {
                 spacing: 10px;
                 Text {
                     text: "Dự án: " + (root.active-category == "all" ? "Toàn bộ" : root.active-category);
-                    font-size: 15.5px;
+                    font-size: 16px;
                     font-weight: 700;
                     color: Theme.text-primary;
                     vertical-alignment: center;
@@ -1080,7 +1130,7 @@ export component ProTab inherits VerticalLayout {
                                         spacing: 2px;
                                         Text {
                                             text: proj.proj-name;
-                                            font-size: 13.5px;
+                                            font-size: 14px;
                                             font-weight: 700;
                                             color: Theme.text-primary;
                                             overflow: elide;
@@ -1096,27 +1146,23 @@ export component ProTab inherits VerticalLayout {
                                 }
 
                                 // Middle: Deadline / Design (when present)
-                                if proj.deadline != "" || proj.is-done || proj.contract-code != "" || proj.design-url != "": HorizontalLayout {
+                                if proj.deadline != "" || proj.is-done || proj.design-url != "": HorizontalLayout {
                                     spacing: 6px;
                                     if proj.deadline != "" || proj.is-done: VerticalLayout {
                                         alignment: center;
                                         Tag {
-                                            label: proj.is-done ? "Hoàn thành" : (proj.days-left-str != "" ? proj.days-left-str : proj.deadline);
+                                            label: proj.is-done ? "Hoàn thành, chờ duyệt" : (proj.days-left-str != "" ? proj.days-left-str : proj.deadline);
                                             tone: proj.is-done ? "success" : "warn";
                                         }
-                                    }
-                                    if proj.contract-code != "": VerticalLayout {
-                                        alignment: center;
-                                        Tag { label: proj.contract-code; tone: "muted"; }
                                     }
                                     if proj.design-url != "": VerticalLayout {
                                         alignment: center;
                                         IconBtn {
                                             size: 24px;
-                                            icon-size: 12px;
+                                            icon-size: 13px;
                                             variant: "ghost";
                                             tooltip: "Mở link Design";
-                                            icon: @image-url("icons/image.svg");
+                                            icon: @image-url("icons/design.svg");
                                             clicked => { root.open-url(proj.design-url); }
                                         }
                                     }
@@ -1166,26 +1212,10 @@ export component ProTab inherits VerticalLayout {
                                     }
                                     VerticalLayout {
                                         alignment: center;
-                                        Rectangle {
-                                            height: 22px;
-                                            border-radius: 6px;
-                                            background: phplv.has-hover ? Theme.primary-soft : Theme.tile-sky-bg;
-                                            border-width: 1px;
-                                            border-color: phplv.has-hover ? Theme.primary : Theme.tile-sky-bd;
-                                            HorizontalLayout {
-                                                padding-left: 8px; padding-right: 8px;
-                                                Text {
-                                                    text: proj.php-version;
-                                                    font-size: 10.5px;
-                                                    font-weight: 700;
-                                                    color: phplv.has-hover ? Theme.primary-text : Theme.tile-sky-fg;
-                                                    vertical-alignment: center;
-                                                }
-                                            }
-                                            phplv := TouchArea {
-                                                mouse-cursor: pointer;
-                                                clicked => { root.open-php-picker(proj.proj-name, proj.category, proj.php-version); }
-                                            }
+                                        PhpBadge {
+                                            label: proj.php-version;
+                                            tone: proj.php-tone;
+                                            clicked => { root.open-php-picker(proj.proj-name, proj.category, proj.php-version); }
                                         }
                                     }
                                 }
@@ -1366,7 +1396,7 @@ export component ProTab inherits VerticalLayout {
                         spacing: 12px;
                         HorizontalLayout {
                             alignment: space-between;
-                            Text { text: "QUẢN LÝ DỰ ÁN NASANI"; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; color: Theme.text-muted; vertical-alignment: center; }
+                            Text { text: "QUẢN LÝ DỰ ÁN NASANI"; font-size: 11px; font-weight: 600; letter-spacing: 1px; color: Theme.text-muted; vertical-alignment: center; }
                             HorizontalLayout {
                                 spacing: 6px;
                                 if root.detail-design-url != "": Btn { has-icon: true; icon: @image-url("icons/link.svg"); label: "Design"; small: true; variant: "ghost"; clicked => { root.open-url(root.detail-design-url); } }
@@ -1382,7 +1412,7 @@ export component ProTab inherits VerticalLayout {
                                 VerticalLayout {
                                     padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
                                     Text { text: "TÊN DỰ ÁN"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
-                                    Text { text: root.detail-name; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                    Text { text: root.detail-name; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
                                 }
                             }
                             Rectangle {
@@ -1391,7 +1421,7 @@ export component ProTab inherits VerticalLayout {
                                 VerticalLayout {
                                     padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
                                     Text { text: "THƯ MỤC"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
-                                    Text { text: root.detail-category; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                    Text { text: root.detail-category; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
                                 }
                             }
                             Rectangle {
@@ -1400,7 +1430,7 @@ export component ProTab inherits VerticalLayout {
                                 VerticalLayout {
                                     padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
                                     Text { text: "DUNG LƯỢNG"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
-                                    Text { text: root.detail-size != "" ? root.detail-size : "--"; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                    Text { text: root.detail-size != "" ? root.detail-size : "--"; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
                                 }
                             }
                             Rectangle {
@@ -1409,7 +1439,7 @@ export component ProTab inherits VerticalLayout {
                                 VerticalLayout {
                                     padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
                                     Text { text: "PHP VERSION"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
-                                    Text { text: root.detail-php != "" ? root.detail-php : root.system-php-label; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                    Text { text: root.detail-php != "" ? root.detail-php : root.system-php-label; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
                                 }
                             }
                             Rectangle {
@@ -1418,7 +1448,7 @@ export component ProTab inherits VerticalLayout {
                                 VerticalLayout {
                                     padding-left: 12px; padding-right: 12px; alignment: center; spacing: 2px;
                                     Text { text: "TRẠNG THÁI"; font-size: 10px; font-weight: 700; color: Theme.text-muted; }
-                                    Text { text: root.detail-contract-code != "" ? (root.detail-contract-code + " · " + root.detail-contract-name) : "Chưa gán HĐ Nasani"; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                    Text { text: root.detail-contract-code != "" ? (root.detail-contract-code + " · " + root.detail-contract-name) : "Chưa gán HĐ Nasani"; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
                                 }
                             }
                         }
@@ -1449,7 +1479,7 @@ export component ProTab inherits VerticalLayout {
                             HorizontalLayout {
                                 height: 24px;
                                 alignment: space-between;
-                                Text { text: "MÔI TRƯỜNG LOCAL (DEV)"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: "MÔI TRƯỜNG LOCAL (DEV)"; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
                                 VerticalLayout { alignment: center; Tag { label: "✓ Sẵn sàng"; tone: "warn"; } }
                             }
 
@@ -1472,7 +1502,7 @@ export component ProTab inherits VerticalLayout {
                                                 SvgIcon { source: @image-url("icons/home.svg"); size: 17px; icon-color: #FFFFFF; }
                                             }
                                         }
-                                        Text { text: "Mở Website (Local)"; font-size: 13.5px; font-weight: 700; color: #FFFFFF; vertical-alignment: center; }
+                                        Text { text: "Mở Website (Local)"; font-size: 14px; font-weight: 700; color: #FFFFFF; vertical-alignment: center; }
                                     }
                                     Text { text: "→"; font-size: 16px; font-weight: 700; color: #FFFFFF; vertical-alignment: center; }
                                 }
@@ -1506,7 +1536,7 @@ export component ProTab inherits VerticalLayout {
                             HorizontalLayout {
                                 height: 24px;
                                 alignment: space-between;
-                                Text { text: "MÔI TRƯỜNG DEMO"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: "MÔI TRƯỜNG DEMO"; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
                                 Text {
                                     text: root.detail-lock-demo ? "🔒 Đang khóa" : (root.detail-has-demo ? "✓ Đã deploy" : "Chưa deploy");
                                     font-size: 11px;
@@ -1535,7 +1565,7 @@ export component ProTab inherits VerticalLayout {
                                                 SvgIcon { source: @image-url("icons/link.svg"); size: 17px; icon-color: root.detail-has-demo ? #FFFFFF : Theme.text-muted; }
                                             }
                                         }
-                                        Text { text: root.detail-has-demo ? "Mở Website (Demo)" : "Chưa Deploy Demo"; font-size: 13.5px; font-weight: 700; color: root.detail-has-demo ? #FFFFFF : Theme.text-muted; vertical-alignment: center; }
+                                        Text { text: root.detail-has-demo ? "Mở Website (Demo)" : "Chưa Deploy Demo"; font-size: 14px; font-weight: 700; color: root.detail-has-demo ? #FFFFFF : Theme.text-muted; vertical-alignment: center; }
                                     }
                                     Text { text: "→"; font-size: 16px; font-weight: 700; color: root.detail-has-demo ? #FFFFFF : Theme.text-muted; vertical-alignment: center; }
                                 }
@@ -1583,7 +1613,7 @@ export component ProTab inherits VerticalLayout {
                             HorizontalLayout {
                                 height: 24px;
                                 alignment: space-between;
-                                Text { text: "MÔI TRƯỜNG PRODUCTION"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: "MÔI TRƯỜNG PRODUCTION"; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-muted; vertical-alignment: center; }
                                 VerticalLayout { alignment: center; Tag { label: root.cfg-prod-ftp-host != "" ? "✓ Sẵn sàng" : "⚠ Thiếu cấu hình"; tone: root.cfg-prod-ftp-host != "" ? "primary" : "warn"; } }
                             }
 
@@ -1612,7 +1642,7 @@ export component ProTab inherits VerticalLayout {
                                         }
                                         Text {
                                             text: root.cfg-prod-ftp-host != "" ? "Mở Website (Prod)" : "Cấu hình Hosting";
-                                            font-size: 13.5px;
+                                            font-size: 14px;
                                             font-weight: 700;
                                             color: #FFFFFF;
                                             vertical-alignment: center;
@@ -1638,7 +1668,14 @@ export component ProTab inherits VerticalLayout {
                                 EnvActionBtn { icon: @image-url("icons/lock.svg"); label: "Đăng nhập Admin (Prod)"; clicked => { root.auto-login-admin(root.detail-name, root.detail-category, "prod"); } }
                                 EnvActionBtn { icon: @image-url("icons/settings.svg"); label: "Cấu hình Hosting"; clicked => { root.open-hosting-config-modal(); } }
                                 EnvActionBtn { icon: @image-url("icons/shield.svg"); label: "Install SSL"; clicked => { root.install-ssl(); } }
-                                EnvActionBtn { icon: @image-url("icons/rocket.svg"); label: "Publish Production"; variant: "primary"; clicked => { root.publish-production(); } }
+                                EnvActionBtn { icon: @image-url("icons/sliders.svg"); label: "Đổi PHP Version"; clicked => { root.open-prod-php-modal(); } }
+                                EnvActionBtn { icon: @image-url("icons/trash.svg"); label: "Dọn dẹp Production"; variant: "danger-ghost"; clicked => { root.cleanup-prod-tools(); } }
+                                EnvActionBtn {
+                                    icon: @image-url("icons/lock.svg");
+                                    label: root.detail-lock-prod ? "Mở khóa Production" : "Khóa Production";
+                                    variant: root.detail-lock-prod ? "danger-ghost" : "default";
+                                    clicked => { root.toggle-lock-prod(root.detail-name, root.detail-category); }
+                                }
                             }
                         }
                     }
@@ -1650,15 +1687,15 @@ export component ProTab inherits VerticalLayout {
                     VerticalLayout {
                         padding: 16px;
                         spacing: 10px;
-                        Text { text: "THÔNG TIN TRIỂN KHAI"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; }
+                        Text { text: "THÔNG TIN TRIỂN KHAI"; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-muted; }
                         if !root.detail-has-demo && root.cfg-prod-ftp-host == "": HorizontalLayout {
                             spacing: 12px;
                             Tile { small: true; tone: "slate"; icon: @image-url("icons/upload.svg"); }
                             VerticalLayout {
                                 alignment: center;
                                 spacing: 2px;
-                                Text { text: "Chưa có thông tin triển khai lên Demo hoặc Production"; font-size: 12.5px; font-weight: 600; color: Theme.text-secondary; }
-                                Text { text: "Nhấn 'Deploy Demo' hoặc 'Cấu hình Hosting' ở trên để bắt đầu triển khai."; font-size: 11.5px; color: Theme.text-muted; }
+                                Text { text: "Chưa có thông tin triển khai lên Demo hoặc Production"; font-size: 13px; font-weight: 600; color: Theme.text-secondary; }
+                                Text { text: "Nhấn 'Deploy Demo' hoặc 'Cấu hình Hosting' ở trên để bắt đầu triển khai."; font-size: 12px; color: Theme.text-muted; }
                             }
                         }
                         if root.detail-has-demo || root.cfg-prod-ftp-host != "": VerticalLayout {
@@ -1689,7 +1726,7 @@ export component ProTab inherits VerticalLayout {
                     VerticalLayout {
                         padding: 16px;
                         spacing: 10px;
-                        Text { text: "LỊCH SỬ THAO TÁC"; font-size: 11px; font-weight: 800; letter-spacing: 0.5px; color: Theme.text-muted; }
+                        Text { text: "LỊCH SỬ THAO TÁC"; font-size: 11px; font-weight: 600; letter-spacing: 1px; color: Theme.text-muted; }
                         if root.detail-history.length == 0: Rectangle {
                             height: 46px;
                             border-radius: 8px;
@@ -1699,7 +1736,7 @@ export component ProTab inherits VerticalLayout {
                             HorizontalLayout {
                                 padding-left: 12px; padding-right: 12px; spacing: 10px;
                                 VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/clock.svg"); size: 14px; icon-color: Theme.text-muted; } }
-                                Text { text: "Chưa có lịch sử thao tác"; font-size: 12.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { text: "Chưa có lịch sử thao tác"; font-size: 13px; color: Theme.text-muted; vertical-alignment: center; }
                             }
                         }
                         if root.detail-history.length > 0: VerticalLayout {
@@ -1800,7 +1837,7 @@ export component ProTab inherits VerticalLayout {
                     HorizontalLayout {
                         spacing: 8px;
                         VerticalLayout { alignment: center; Rectangle { width: 4px; height: 15px; border-radius: 2px; background: Theme.primary; } }
-                        Text { text: "TÌM KIẾM FONTS (LOCAL & GOOGLE)"; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                        Text { text: "TÌM KIẾM FONTS (LOCAL & GOOGLE)"; font-size: 12px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
                     }
                     HorizontalLayout {
                         spacing: 8px;
@@ -1823,7 +1860,7 @@ export component ProTab inherits VerticalLayout {
                             alignment: start;
                             if root.font-woff-cards.length == 0 && root.font-convert-cards.length == 0: Rectangle {
                                 height: 90px;
-                                Text { text: "Kết quả tìm kiếm sẽ hiển thị tại đây..."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Kết quả tìm kiếm sẽ hiển thị tại đây..."; font-size: 13px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                             }
 
                             // Section 1: WOFF / WOFF2 & Google
@@ -1835,8 +1872,8 @@ export component ProTab inherits VerticalLayout {
                                     VerticalLayout { alignment: center; Rectangle { width: 5px; height: 14px; border-radius: 2px; background: Theme.primary; } }
                                     Text {
                                         text: "FONT WOFF / WOFF2 (KHUYÊN DÙNG - TƯƠNG THÍCH WEB TỐT NHẤT)";
-                                        font-size: 11.5px;
-                                        font-weight: 800;
+                                        font-size: 12px;
+                                        font-weight: 600;
                                         letter-spacing: 0.4px;
                                         color: Theme.primary-text;
                                         vertical-alignment: center;
@@ -1877,7 +1914,7 @@ export component ProTab inherits VerticalLayout {
                                                         horizontal-stretch: 1;
                                                         text: root.font-woff-cards[row-idx * 2 + col-idx].family-name;
                                                         font-size: 16px;
-                                                        font-weight: 800;
+                                                        font-weight: 600;
                                                         color: Theme.text-primary;
                                                         vertical-alignment: center;
                                                         overflow: elide;
@@ -1904,7 +1941,7 @@ export component ProTab inherits VerticalLayout {
                                                         padding-bottom: 4px;
                                                         Text {
                                                             text: root.font-woff-cards[row-idx * 2 + col-idx].card-kind == "google" ? "☁ Google Web Fonts" : ("📁 " + root.font-woff-cards[row-idx * 2 + col-idx].font-path);
-                                                            font-size: 10.5px;
+                                                            font-size: 11px;
                                                             color: Theme.text-muted;
                                                             wrap: word-wrap;
                                                         }
@@ -2035,8 +2072,8 @@ export component ProTab inherits VerticalLayout {
                                     VerticalLayout { alignment: center; Rectangle { width: 5px; height: 14px; border-radius: 2px; background: Theme.warn; } }
                                     Text {
                                         text: "FONT GỐC OTF / TTF (CẦN CONVERT SANG WOFF)";
-                                        font-size: 11.5px;
-                                        font-weight: 800;
+                                        font-size: 12px;
+                                        font-weight: 600;
                                         letter-spacing: 0.4px;
                                         color: Theme.warn-text;
                                         vertical-alignment: center;
@@ -2076,7 +2113,7 @@ export component ProTab inherits VerticalLayout {
                                                         horizontal-stretch: 1;
                                                         text: root.font-convert-cards[row-idx * 2 + col-idx].family-name;
                                                         font-size: 16px;
-                                                        font-weight: 800;
+                                                        font-weight: 600;
                                                         color: Theme.text-primary;
                                                         vertical-alignment: center;
                                                         overflow: elide;
@@ -2096,7 +2133,7 @@ export component ProTab inherits VerticalLayout {
                                                         padding-left: 8px; padding-right: 8px; padding-top: 4px; padding-bottom: 4px;
                                                         Text {
                                                             text: "📁 " + root.font-convert-cards[row-idx * 2 + col-idx].font-path;
-                                                            font-size: 10.5px;
+                                                            font-size: 11px;
                                                             color: Theme.text-muted;
                                                             wrap: word-wrap;
                                                         }
@@ -2213,12 +2250,12 @@ export component ProTab inherits VerticalLayout {
                         HorizontalLayout {
                             spacing: 8px;
                             VerticalLayout { alignment: center; Rectangle { width: 4px; height: 15px; border-radius: 2px; background: Theme.success; } }
-                            Text { text: "PREVIEW FONTS.CSS"; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                            Text { text: "PREVIEW FONTS.CSS"; font-size: 12px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
                         }
                         IconBtn { size: 28px; icon-size: 13px; variant: "ghost"; icon: @image-url("icons/refresh.svg"); clicked => { root.font-search(root.font-search-query); } }
                     }
-                    CustomTextArea { vertical-stretch: 1; mono: true; read-only: true; text: root.fonts-css-preview; font-size: 11.5px; }
-                    Text { text: "FONTS ĐÃ CÀI TRONG DỰ ÁN"; font-size: 11px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-muted; }
+                    CustomTextArea { vertical-stretch: 1; mono: true; read-only: true; text: root.fonts-css-preview; font-size: 12px; }
+                    Text { text: "FONTS ĐÃ CÀI TRONG DỰ ÁN"; font-size: 11px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-muted; }
                     ScrollView {
                         vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
@@ -2244,7 +2281,7 @@ export component ProTab inherits VerticalLayout {
                                     padding-left: 10px; padding-right: 8px; spacing: 8px; alignment: space-between;
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        Text { text: inf.family-name; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                        Text { text: inf.family-name; font-size: 13px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
                                         VerticalLayout {
                                             alignment: center;
                                             Tag { label: inf.source-kind == "google" ? "Google" : "Local"; tone: inf.source-kind == "google" ? "sky" : "success"; }
@@ -2272,7 +2309,7 @@ export component ProTab inherits VerticalLayout {
                     HorizontalLayout {
                         spacing: 8px;
                         VerticalLayout { alignment: center; Rectangle { width: 4px; height: 15px; border-radius: 2px; background: Theme.primary; } }
-                        Text { text: "CHUYỂN ĐỔI ẢNH TRONG THƯ MỤC ASSETS/IMAGES/IMAGES"; font-size: 12px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                        Text { text: "CHUYỂN ĐỔI ẢNH TRONG THƯ MỤC ASSETS/IMAGES/IMAGES"; font-size: 12px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
                     }
                     HorizontalLayout {
                         spacing: 12px;
@@ -2307,12 +2344,12 @@ export component ProTab inherits VerticalLayout {
                             Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
                             HorizontalLayout {
                                 padding-left: 14px; padding-right: 14px; spacing: 10px;
-                                Text { horizontal-stretch: 2.5; text: "Tên hình ảnh"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                Text { width: 85px; text: "Định dạng"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                Text { width: 105px; text: "Kích thước file"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                Text { width: 105px; text: "Độ phân giải"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                Text { width: 130px; text: "Trạng thái"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                Text { width: 145px; text: "Hành động"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { horizontal-stretch: 2.5; text: "Tên hình ảnh"; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 85px; text: "Định dạng"; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 105px; text: "Kích thước file"; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 105px; text: "Độ phân giải"; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 130px; text: "Trạng thái"; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                Text { width: 145px; text: "Hành động"; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
                         ScrollView {
@@ -2323,7 +2360,7 @@ export component ProTab inherits VerticalLayout {
                                 alignment: start;
                                 if root.webp-images.length == 0: Rectangle {
                                     height: 80px;
-                                    Text { text: "Không có ảnh nào trong assets/images/images."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Không có ảnh nào trong assets/images/images."; font-size: 13px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                                 for img in root.webp-images: Rectangle {
                                     height: 56px;
@@ -2343,7 +2380,7 @@ export component ProTab inherits VerticalLayout {
                                                     if !img.has-thumb: SvgIcon { source: @image-url("icons/image.svg"); size: 15px; icon-color: Theme.text-muted; }
                                                 }
                                             }
-                                            Text { text: img.file-name; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                            Text { text: img.file-name; font-size: 13px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                         }
                                         VerticalLayout {
                                             width: 85px; alignment: center;
@@ -2395,7 +2432,7 @@ export component ProTab inherits VerticalLayout {
                         VerticalLayout {
                             alignment: center; spacing: 2px;
                             Text { text: "Trim ảnh trong thư mục assets/images/images"; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
-                            Text { text: "Xóa pixel thừa theo màu góc trên-trái hoặc nền trong suốt, chỉ áp dụng ảnh đã chọn"; font-size: 11.5px; color: Theme.text-muted; }
+                            Text { text: "Xóa pixel thừa theo màu góc trên-trái hoặc nền trong suốt, chỉ áp dụng ảnh đã chọn"; font-size: 12px; color: Theme.text-muted; }
                         }
                     }
                     HorizontalLayout {
@@ -2406,7 +2443,7 @@ export component ProTab inherits VerticalLayout {
                                 height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
                                 HorizontalLayout {
                                     padding-left: 10px; padding-right: 10px; spacing: 4px;
-                                    Text { text: "Đã chọn:"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: "Đã chọn:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
                                     Text { text: root.trim-selected-count + ""; font-size: 12px; font-weight: 700; color: Theme.primary-text; vertical-alignment: center; }
                                 }
                             }
@@ -2417,7 +2454,7 @@ export component ProTab inherits VerticalLayout {
                                 height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
                                 HorizontalLayout {
                                     padding-left: 10px; padding-right: 10px; spacing: 4px;
-                                    Text { text: "Tổng:"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: "Tổng:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
                                     Text { text: root.trim-images.length + " ảnh"; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
                                 }
                             }
@@ -2455,7 +2492,7 @@ export component ProTab inherits VerticalLayout {
                         alignment: start;
                         if root.trim-images.length == 0: Rectangle {
                             height: 100px;
-                            Text { text: "Không có ảnh nào trong assets/images/images."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: "Không có ảnh nào trong assets/images/images."; font-size: 13px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                         }
                         for row-idx in Math.ceil(root.trim-images.length / 4.0): HorizontalLayout {
                             spacing: 12px;
@@ -2465,7 +2502,7 @@ export component ProTab inherits VerticalLayout {
                                 visible: (row-idx * 4 + col-idx) < root.trim-images.length;
                                 border-radius: 10px;
                                 background: ((row-idx * 4 + col-idx) < root.trim-images.length && root.trim-images[row-idx * 4 + col-idx].is-selected) ? Theme.primary-soft : Theme.surface-2;
-                                border-width: ((row-idx * 4 + col-idx) < root.trim-images.length && root.trim-images[row-idx * 4 + col-idx].is-selected) ? 1.5px : 1px;
+                                border-width: ((row-idx * 4 + col-idx) < root.trim-images.length && root.trim-images[row-idx * 4 + col-idx].is-selected) ? 2px : 1px;
                                 border-color: ((row-idx * 4 + col-idx) < root.trim-images.length && root.trim-images[row-idx * 4 + col-idx].is-selected) ? Theme.primary : Theme.border;
                                 clip: true;
                                 if (row-idx * 4 + col-idx) < root.trim-images.length: VerticalLayout {
@@ -2474,7 +2511,7 @@ export component ProTab inherits VerticalLayout {
                                         alignment: space-between;
                                         Rectangle {
                                             width: 18px; height: 18px; border-radius: 5px;
-                                            border-width: 1.5px;
+                                            border-width: 2px;
                                             border-color: root.trim-images[row-idx * 4 + col-idx].is-selected ? Theme.primary : Theme.border-strong;
                                             background: root.trim-images[row-idx * 4 + col-idx].is-selected ? Theme.primary : Theme.surface;
                                             if root.trim-images[row-idx * 4 + col-idx].is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 11px; icon-color: #FFFFFF; }
@@ -2493,8 +2530,8 @@ export component ProTab inherits VerticalLayout {
                                     }
                                     VerticalLayout {
                                         spacing: 1px;
-                                        Text { text: root.trim-images[row-idx * 4 + col-idx].file-name; font-size: 11.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
-                                        Text { text: root.trim-images[row-idx * 4 + col-idx].dimensions + " · " + root.trim-images[row-idx * 4 + col-idx].size-str; font-size: 10.5px; color: Theme.text-muted; overflow: elide; }
+                                        Text { text: root.trim-images[row-idx * 4 + col-idx].file-name; font-size: 12px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                        Text { text: root.trim-images[row-idx * 4 + col-idx].dimensions + " · " + root.trim-images[row-idx * 4 + col-idx].size-str; font-size: 11px; color: Theme.text-muted; overflow: elide; }
                                     }
                                 }
                                 TouchArea {
@@ -2532,7 +2569,7 @@ export component ProTab inherits VerticalLayout {
                         VerticalLayout {
                             alignment: center; spacing: 2px;
                             Text { text: "Tự động Map Ảnh"; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
-                            Text { text: "Quét & gán ảnh theo sub-type tự động"; font-size: 11.5px; color: Theme.text-muted; }
+                            Text { text: "Quét & gán ảnh theo sub-type tự động"; font-size: 12px; color: Theme.text-muted; }
                         }
                     }
                     HorizontalLayout {
@@ -2543,8 +2580,8 @@ export component ProTab inherits VerticalLayout {
                                 height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
                                 HorizontalLayout {
                                     padding-left: 10px; padding-right: 10px; spacing: 6px;
-                                    VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.primary; } }
-                                    Text { text: "Đã chọn:"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                    VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 4px; background: Theme.primary; } }
+                                    Text { text: "Đã chọn:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
                                     Text { text: root.am-selected-count + ""; font-size: 12px; font-weight: 700; color: Theme.primary-text; vertical-alignment: center; }
                                 }
                             }
@@ -2555,7 +2592,7 @@ export component ProTab inherits VerticalLayout {
                                 height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
                                 HorizontalLayout {
                                     padding-left: 10px; padding-right: 10px; spacing: 4px;
-                                    Text { text: "Tổng:"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { text: "Tổng:"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
                                     Text { text: root.am-total-count + " ảnh"; font-size: 12px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
                                 }
                             }
@@ -2586,7 +2623,7 @@ export component ProTab inherits VerticalLayout {
                         HorizontalLayout {
                             spacing: 6px;
                             VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/alert.svg"); size: 13px; icon-color: Theme.warn-text; } }
-                            Text { text: "File cũ sẽ bị xóa vật lý khi cập nhật"; font-size: 11.5px; font-weight: 600; color: Theme.warn-text; vertical-alignment: center; }
+                            Text { text: "File cũ sẽ bị xóa vật lý khi cập nhật"; font-size: 12px; font-weight: 600; color: Theme.warn-text; vertical-alignment: center; }
                         }
                     }
                 }
@@ -2609,7 +2646,7 @@ export component ProTab inherits VerticalLayout {
                             alignment: start;
                             if root.am-groups.length == 0: Rectangle {
                                 height: 120px;
-                                Text { text: "Chọn tab loại ảnh để bắt đầu quét"; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                Text { text: "Chọn tab loại ảnh để bắt đầu quét"; font-size: 13px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                             }
                             for g[gidx] in root.am-groups: VerticalLayout {
                                 spacing: 8px;
@@ -2646,7 +2683,7 @@ export component ProTab inherits VerticalLayout {
                                             padding-left: 10px; padding-right: 10px;
                                             Text {
                                                 text: g.is-selected ? "Bỏ chọn" : "Chọn tất cả";
-                                                font-size: 11.5px;
+                                                font-size: 12px;
                                                 font-weight: 600;
                                                 color: g.is-selected ? Theme.primary : Theme.text-secondary;
                                                 vertical-alignment: center;
@@ -2683,7 +2720,7 @@ export component ProTab inherits VerticalLayout {
                                             if (row-idx * 4 + col-idx) < g.images.length: Rectangle {
                                                 height: 178px;
                                                 border-radius: 8px;
-                                                border-width: g.images[row-idx * 4 + col-idx].is-selected ? 1.5px : 1px;
+                                                border-width: g.images[row-idx * 4 + col-idx].is-selected ? 2px : 1px;
                                                 border-color: g.images[row-idx * 4 + col-idx].is-selected ? Theme.primary : Theme.border;
                                                 background: g.images[row-idx * 4 + col-idx].is-selected ? Theme.primary-soft : (amcard.has-hover ? Theme.surface-2 : Theme.surface);
                                                 clip: true;
@@ -2712,7 +2749,7 @@ export component ProTab inherits VerticalLayout {
                                                             x: 6px; y: 6px;
                                                             width: 20px; height: 20px;
                                                             border-radius: 5px;
-                                                            border-width: 1.5px;
+                                                            border-width: 2px;
                                                             border-color: g.images[row-idx * 4 + col-idx].is-selected ? Theme.primary : #FFFFFF;
                                                             background: g.images[row-idx * 4 + col-idx].is-selected ? Theme.primary : #0F172A99;
                                                             if g.images[row-idx * 4 + col-idx].is-selected: SvgIcon {
@@ -2728,7 +2765,7 @@ export component ProTab inherits VerticalLayout {
                                                         Text {
                                                             horizontal-stretch: 1;
                                                             text: g.images[row-idx * 4 + col-idx].file-name;
-                                                            font-size: 11.5px;
+                                                            font-size: 12px;
                                                             font-weight: 600;
                                                             color: Theme.text-primary;
                                                             overflow: elide;
@@ -2740,14 +2777,14 @@ export component ProTab inherits VerticalLayout {
                                                             background: #DBEAFE;
                                                             HorizontalLayout {
                                                                 padding-left: 5px; padding-right: 5px;
-                                                                Text { text: "ratio"; font-size: 9.5px; font-weight: 700; color: #1D4ED8; vertical-alignment: center; }
+                                                                Text { text: "ratio"; font-size: 10px; font-weight: 700; color: #1D4ED8; vertical-alignment: center; }
                                                             }
                                                         }
                                                     }
                                                     // Dimensions + size
                                                     Text {
                                                         text: g.images[row-idx * 4 + col-idx].dimensions + " · " + g.images[row-idx * 4 + col-idx].size-str;
-                                                        font-size: 10.5px;
+                                                        font-size: 11px;
                                                         color: Theme.text-muted;
                                                         overflow: elide;
                                                     }
@@ -2796,7 +2833,7 @@ export component ProTab inherits VerticalLayout {
                         VerticalLayout {
                             alignment: center; spacing: 2px;
                             Text { text: "Tạo Dữ Liệu Mẫu"; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
-                            Text { text: "Sinh dữ liệu random từ ảnh đã chọn theo từng sub-type"; font-size: 11.5px; color: Theme.text-muted; }
+                            Text { text: "Sinh dữ liệu random từ ảnh đã chọn theo từng sub-type"; font-size: 12px; color: Theme.text-muted; }
                         }
                     }
                     HorizontalLayout {
@@ -2855,8 +2892,8 @@ export component ProTab inherits VerticalLayout {
                                 alignment: space-between;
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/list.svg"); size: 13.5px; icon-color: Theme.text-secondary; } }
-                                    Text { text: "Chọn Type cần tạo"; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                    VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/list.svg"); size: 14px; icon-color: Theme.text-secondary; } }
+                                    Text { text: "Chọn Type cần tạo"; font-size: 13px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
                                 }
                                 Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét"; small: true; variant: "ghost"; clicked => { root.seed-load-types(root.seed-main-key, true); } }
                             }
@@ -2878,7 +2915,7 @@ export component ProTab inherits VerticalLayout {
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 alignment: center;
-                                                Text { text: st.sub-title; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                                Text { text: st.sub-title; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
                                                 Text { text: st.ratio-str + " · " + st.count-str + " bản ghi · " + st.table-name; font-size: 11px; color: Theme.text-muted; overflow: elide; }
                                             }
                                             VerticalLayout { alignment: center; Tag { label: st.selected-count > 0 ? (st.selected-count + " ảnh") : st.kind-str; tone: st.selected-count > 0 ? "success" : "muted"; } }
@@ -2905,7 +2942,7 @@ export component ProTab inherits VerticalLayout {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/image.svg"); size: 14px; icon-color: Theme.text-secondary; } }
-                                    Text { text: "Chọn ảnh (cho sub-type đang active)"; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
+                                    Text { text: "Chọn ảnh (cho sub-type đang active)"; font-size: 13px; font-weight: 700; color: Theme.text-primary; vertical-alignment: center; }
                                     VerticalLayout {
                                         alignment: center;
                                         Tag { label: "Tổng: " + root.seed-images.length + " ảnh"; tone: "sky"; }
@@ -2922,7 +2959,7 @@ export component ProTab inherits VerticalLayout {
                                     alignment: start;
                                     if root.seed-images.length == 0: Rectangle {
                                         height: 110px;
-                                        Text { text: "Nhấn Quét để tải danh sách ảnh"; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                        Text { text: "Nhấn Quét để tải danh sách ảnh"; font-size: 13px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                     for row-idx in Math.ceil(root.seed-images.length / 4.0): HorizontalLayout {
                                         spacing: 10px;
@@ -2932,7 +2969,7 @@ export component ProTab inherits VerticalLayout {
                                             visible: (row-idx * 4 + col-idx) < root.seed-images.length;
                                             border-radius: 9px;
                                             background: ((row-idx * 4 + col-idx) < root.seed-images.length && root.seed-images[row-idx * 4 + col-idx].is-selected) ? Theme.success-soft : Theme.surface;
-                                            border-width: ((row-idx * 4 + col-idx) < root.seed-images.length && root.seed-images[row-idx * 4 + col-idx].is-selected) ? 1.5px : 1px;
+                                            border-width: ((row-idx * 4 + col-idx) < root.seed-images.length && root.seed-images[row-idx * 4 + col-idx].is-selected) ? 2px : 1px;
                                             border-color: ((row-idx * 4 + col-idx) < root.seed-images.length && root.seed-images[row-idx * 4 + col-idx].is-selected) ? Theme.success : Theme.border;
                                             clip: true;
                                             if (row-idx * 4 + col-idx) < root.seed-images.length: VerticalLayout {
@@ -2948,7 +2985,7 @@ export component ProTab inherits VerticalLayout {
                                                     }
                                                     Rectangle {
                                                         x: 5px; y: 5px; width: 18px; height: 18px; border-radius: 5px;
-                                                        border-width: 1.5px;
+                                                        border-width: 2px;
                                                         border-color: root.seed-images[row-idx * 4 + col-idx].is-selected ? Theme.success : Theme.border-strong;
                                                         background: root.seed-images[row-idx * 4 + col-idx].is-selected ? Theme.success : Theme.surface;
                                                         if root.seed-images[row-idx * 4 + col-idx].is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 11px; icon-color: #FFFFFF; }
@@ -2977,7 +3014,7 @@ export component ProTab inherits VerticalLayout {
                     HorizontalLayout {
                         spacing: 6px;
                         VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/info.svg"); size: 13px; icon-color: Theme.text-muted; } }
-                        Text { text: "Ảnh được copy vào thư mục public của dự án, DB được ghi bản ghi ngẫu nhiên"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; }
+                        Text { text: "Ảnh được copy vào thư mục public của dự án, DB được ghi bản ghi ngẫu nhiên"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; }
                     }
                     HorizontalLayout {
                         spacing: 8px;
@@ -3006,7 +3043,7 @@ export component ProTab inherits VerticalLayout {
                             alignment: center; spacing: 3px;
                             HorizontalLayout {
                                 spacing: 10px;
-                                Text { text: "QUẢN LÝ FILE TRÊN HOSTING (FTP)"; font-size: 13px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
+                                Text { text: "QUẢN LÝ FILE TRÊN HOSTING (FTP)"; font-size: 13px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-primary; vertical-alignment: center; }
                                 // Demo / Production Switcher
                                 Rectangle {
                                     height: 28px; border-radius: 8px; background: Theme.surface-2; border-width: 1px; border-color: Theme.border;
@@ -3018,7 +3055,7 @@ export component ProTab inherits VerticalLayout {
                                             HorizontalLayout {
                                                 padding-left: 10px; padding-right: 10px; spacing: 5px;
                                                 VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/globe.svg"); size: 12px; icon-color: root.fm-env == "demo" ? #FFFFFF : Theme.text-muted; } }
-                                                Text { text: "Demo"; font-size: 11.5px; font-weight: 700; color: root.fm-env == "demo" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                                Text { text: "Demo"; font-size: 12px; font-weight: 700; color: root.fm-env == "demo" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
                                             }
                                             TouchArea { mouse-cursor: pointer; clicked => { root.fm-set-env("demo"); } }
                                         }
@@ -3028,7 +3065,7 @@ export component ProTab inherits VerticalLayout {
                                             HorizontalLayout {
                                                 padding-left: 10px; padding-right: 10px; spacing: 5px;
                                                 VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/harddrive.svg"); size: 12px; icon-color: root.fm-env == "prod" ? #FFFFFF : Theme.text-muted; } }
-                                                Text { text: "Production"; font-size: 11.5px; font-weight: 700; color: root.fm-env == "prod" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                                Text { text: "Production"; font-size: 12px; font-weight: 700; color: root.fm-env == "prod" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
                                             }
                                             TouchArea { mouse-cursor: pointer; clicked => { root.fm-set-env("prod"); } }
                                         }
@@ -3037,7 +3074,7 @@ export component ProTab inherits VerticalLayout {
                             }
                             Text {
                                 text: root.fm-env == "prod" ? "Duyệt, chỉnh sửa và quản lý file trực tiếp trên Server Production" : "Duyệt, chỉnh sửa và quản lý file trực tiếp trên Server Demo";
-                                font-size: 11.5px; color: Theme.text-muted;
+                                font-size: 12px; color: Theme.text-muted;
                             }
                         }
                     }
@@ -3087,7 +3124,7 @@ export component ProTab inherits VerticalLayout {
                                     padding: 6px; spacing: 2px; alignment: start;
                                     if root.fm-tree.length == 0: Rectangle {
                                         height: 60px;
-                                        Text { text: "Đang tải cây thư mục..."; font-size: 11.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                        Text { text: "Đang tải cây thư mục..."; font-size: 12px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                     for node[nidx] in root.fm-tree: Rectangle {
                                         height: 28px;
@@ -3142,7 +3179,68 @@ export component ProTab inherits VerticalLayout {
                         HorizontalLayout {
                             spacing: 8px;
                             IconBtn { size: 32px; tooltip: "Lên thư mục cha"; icon: @image-url("icons/arrowUp.svg"); clicked => { root.fm-up(); } }
-                            CustomInput { horizontal-stretch: 1; small: true; mono: true; text <=> root.fm-current-path; accepted(p) => { root.fm-list(p); } }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px;
+                                border-radius: 8px;
+                                background: Theme.surface-2;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                clip: true;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    spacing: 2px;
+                                    alignment: start;
+                                    Rectangle {
+                                        width: root-crumb-txt.preferred-width + 12px;
+                                        height: 24px;
+                                        border-radius: 5px;
+                                        background: root-crumb-ta.has-hover ? Theme.primary-soft : transparent;
+                                        root-crumb-txt := Text {
+                                            text: "/";
+                                            font-family: "Cascadia Code";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: root.fm-crumbs.length == 0 ? Theme.primary-text : Theme.text-secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        root-crumb-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.fm-list("/"); }
+                                        }
+                                    }
+                                    for seg[cidx] in root.fm-crumbs: HorizontalLayout {
+                                        spacing: 2px;
+                                        Text {
+                                            text: "›";
+                                            font-size: 12px;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            width: seg-txt.preferred-width + 12px;
+                                            height: 24px;
+                                            border-radius: 5px;
+                                            background: seg-ta.has-hover ? Theme.primary-soft : transparent;
+                                            seg-txt := Text {
+                                                text: seg;
+                                                font-family: "Cascadia Code";
+                                                font-size: 12px;
+                                                font-weight: cidx == root.fm-crumbs.length - 1 ? 600 : 500;
+                                                color: cidx == root.fm-crumbs.length - 1 ? Theme.primary-text : Theme.text-secondary;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                            seg-ta := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.fm-list-crumb(cidx); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             CustomSearchBox { width: 230px; small: true; query-text <=> root.fm-search-query; placeholder: "Tìm kiếm file..."; edited(q) => { root.fm-search(q); } }
                         }
 
@@ -3161,10 +3259,10 @@ export component ProTab inherits VerticalLayout {
                                         alignment: center;
                                         Rectangle {
                                             width: 22px; height: 22px; border-radius: 6px; background: Theme.primary;
-                                            Text { text: root.fm-selected-count; font-size: 11px; font-weight: 800; color: #FFFFFF; horizontal-alignment: center; vertical-alignment: center; }
+                                            Text { text: root.fm-selected-count; font-size: 11px; font-weight: 600; color: #FFFFFF; horizontal-alignment: center; vertical-alignment: center; }
                                         }
                                     }
-                                    Text { text: "mục đã chọn"; font-size: 12.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
+                                    Text { text: "mục đã chọn"; font-size: 13px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
                                 }
                                 HorizontalLayout {
                                     spacing: 8px;
@@ -3194,17 +3292,17 @@ export component ProTab inherits VerticalLayout {
                                             width: 24px; alignment: center;
                                             Rectangle {
                                                 width: 16px; height: 16px; border-radius: 4px;
-                                                border-width: 1.5px;
+                                                border-width: 2px;
                                                 border-color: root.fm-select-all ? Theme.primary : Theme.border-strong;
                                                 background: root.fm-select-all ? Theme.primary : Theme.surface;
                                                 if root.fm-select-all: SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: #FFFFFF; }
                                                 TouchArea { mouse-cursor: pointer; clicked => { root.fm-toggle-select-all(); } }
                                             }
                                         }
-                                        Text { horizontal-stretch: 1; text: "Tên File / Thư mục"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                        Text { width: 90px; text: "Kích thước"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                        Text { width: 135px; text: "Ngày sửa"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                        Text { width: 90px; text: "Thao tác"; font-size: 11.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                        Text { horizontal-stretch: 1; text: "Tên File / Thư mục"; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { width: 90px; text: "Kích thước"; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { width: 135px; text: "Ngày sửa"; font-size: 12px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                        Text { width: 90px; text: "Thao tác"; font-size: 12px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                                     }
                                 }
                                 ScrollView {
@@ -3215,7 +3313,7 @@ export component ProTab inherits VerticalLayout {
                                         alignment: start;
                                         if root.fm-entries.length == 0: Rectangle {
                                             height: 90px;
-                                            Text { text: "Thư mục trống hoặc chưa kết nối FTP."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                            Text { text: "Thư mục trống hoặc chưa kết nối FTP."; font-size: 13px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                                         }
                                         for entry[eidx] in root.fm-entries: Rectangle {
                                             height: 38px;
@@ -3237,7 +3335,7 @@ export component ProTab inherits VerticalLayout {
                                                     width: 24px; alignment: center;
                                                     Rectangle {
                                                         width: 16px; height: 16px; border-radius: 4px;
-                                                        border-width: 1.5px;
+                                                        border-width: 2px;
                                                         border-color: entry.is-selected ? Theme.primary : Theme.border-strong;
                                                         background: entry.is-selected ? Theme.primary : Theme.surface;
                                                         if entry.is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: #FFFFFF; }
@@ -3247,9 +3345,9 @@ export component ProTab inherits VerticalLayout {
                                                 HorizontalLayout {
                                                     horizontal-stretch: 1; spacing: 8px;
                                                     VerticalLayout { alignment: center; SvgIcon { source: entry.is-dir ? @image-url("icons/folder.svg") : @image-url("icons/fileText.svg"); size: 14px; icon-color: entry.is-dir ? Theme.tile-amber-fg : Theme.text-muted; } }
-                                                    Text { horizontal-stretch: 1; text: entry.entry-name; font-size: 12.5px; font-weight: entry.is-dir ? 600 : 500; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                                    Text { horizontal-stretch: 1; text: entry.entry-name; font-size: 13px; font-weight: entry.is-dir ? 600 : 500; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
                                                 }
-                                                Text { width: 90px; text: entry.is-dir ? "—" : entry.size-str; font-family: "Cascadia Code"; font-size: 11.5px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
+                                                Text { width: 90px; text: entry.is-dir ? "—" : entry.size-str; font-family: "Cascadia Code"; font-size: 12px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
                                                 Text { width: 135px; text: entry.modified; font-family: "Cascadia Code"; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; overflow: elide; }
                                                 HorizontalLayout {
                                                     width: 90px; spacing: 4px; alignment: end;
@@ -3296,7 +3394,7 @@ export component ProTab inherits VerticalLayout {
                                         HorizontalLayout {
                                             padding-left: 10px; padding-right: 10px; spacing: 5px;
                                             VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/globe.svg"); size: 12px; icon-color: root.sync-env == "demo" ? #FFFFFF : Theme.text-muted; } }
-                                            Text { text: "Demo"; font-size: 11.5px; font-weight: 700; color: root.sync-env == "demo" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                            Text { text: "Demo"; font-size: 12px; font-weight: 700; color: root.sync-env == "demo" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
                                         }
                                         TouchArea { mouse-cursor: pointer; clicked => { root.sync-set-env("demo"); } }
                                     }
@@ -3306,7 +3404,7 @@ export component ProTab inherits VerticalLayout {
                                         HorizontalLayout {
                                             padding-left: 10px; padding-right: 10px; spacing: 5px;
                                             VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/harddrive.svg"); size: 12px; icon-color: root.sync-env == "prod" ? #FFFFFF : Theme.text-muted; } }
-                                            Text { text: "Production"; font-size: 11.5px; font-weight: 700; color: root.sync-env == "prod" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
+                                            Text { text: "Production"; font-size: 12px; font-weight: 700; color: root.sync-env == "prod" ? #FFFFFF : Theme.text-secondary; vertical-alignment: center; }
                                         }
                                         TouchArea { mouse-cursor: pointer; clicked => { root.sync-set-env("prod"); } }
                                     }
@@ -3322,13 +3420,13 @@ export component ProTab inherits VerticalLayout {
                                     HorizontalLayout {
                                         padding-left: 10px; padding-right: 10px; spacing: 7px;
                                         VerticalLayout { alignment: center; SwitchSmall { checked <=> root.sync-clear-data; } }
-                                        Text { text: "Đồng bộ ClearData"; font-size: 11.5px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
+                                        Text { text: "Đồng bộ ClearData"; font-size: 12px; font-weight: 600; color: Theme.text-secondary; vertical-alignment: center; }
                                     }
                                 }
                             }
                             VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/shield.svg"); label: "Lịch sử Backup"; small: true; variant: "ghost"; clicked => { root.sync-show-backups = true; root.backup-load(); } } }
                             VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/trash.svg"); label: "Xoá Cache Compiled"; small: true; variant: "danger-ghost"; clicked => { root.fm-clear-compiled(); } } }
-                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); label: "Quét & So sánh"; small: true; variant: "primary"; clicked => { root.sync-compare(false); } } }
+                            VerticalLayout { alignment: center; Btn { has-icon: true; icon: @image-url("icons/refresh.svg"); icon-spin: root.sync-is-scanning; label: root.sync-is-scanning ? "Đang quét..." : "Quét & So sánh"; is-enabled: !root.sync-is-scanning; small: true; variant: "primary"; clicked => { root.sync-compare(false); } } }
                         }
                     }
 
@@ -3372,7 +3470,7 @@ export component ProTab inherits VerticalLayout {
                                 HorizontalLayout {
                                     spacing: 8px;
                                     VerticalLayout { alignment: center; SvgIcon { source: @image-url("icons/database.svg"); size: 15px; icon-color: Theme.primary; } }
-                                    Text { text: "ĐỒNG BỘ CẤU TRÚC DATABASE (SQL SCHEMA DIFF)"; font-size: 12px; font-weight: 800; color: Theme.text-primary; vertical-alignment: center; }
+                                    Text { text: "ĐỒNG BỘ CẤU TRÚC DATABASE (SQL SCHEMA DIFF)"; font-size: 12px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; }
                                     Text { text: root.sync-db-info; font-size: 11px; color: Theme.text-muted; vertical-alignment: center; }
                                 }
                                 Tag { label: "Auto-Backup .sql: BẬT"; tone: "success"; }
@@ -3381,12 +3479,12 @@ export component ProTab inherits VerticalLayout {
                                 spacing: 10px;
                                 if root.sync-db-upload-count > 0: HorizontalLayout {
                                     horizontal-stretch: 1; spacing: 8px;
-                                    Text { text: root.sync-db-upload-summary; font-size: 11.5px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    Text { text: root.sync-db-upload-summary; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                     Btn { has-icon: true; icon: @image-url("icons/upload.svg"); label: "↑ Đồng bộ DB lên " + (root.sync-env == "prod" ? "Production" : "Demo") + " (" + root.sync-db-upload-count + ")"; small: true; variant: "primary"; clicked => { root.sync-execute-db("upload"); } }
                                 }
                                 if root.sync-db-download-count > 0: HorizontalLayout {
                                     horizontal-stretch: 1; spacing: 8px;
-                                    Text { text: root.sync-db-download-summary; font-size: 11.5px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    Text { text: root.sync-db-download-summary; font-size: 12px; color: Theme.text-secondary; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                     Btn { has-icon: true; icon: @image-url("icons/download.svg"); label: "↓ Đồng bộ DB về Local (" + root.sync-db-download-count + ")"; small: true; variant: "ghost"; clicked => { root.sync-execute-db("download"); } }
                                 }
                             }
@@ -3461,12 +3559,17 @@ export component ProTab inherits VerticalLayout {
                                 alignment: center;
                                 Rectangle {
                                     width: 52px; height: 52px; border-radius: 26px; background: Theme.primary-soft;
-                                    SvgIcon { source: @image-url("icons/refresh.svg"); size: 22px; icon-color: Theme.primary; }
+                                    SvgIcon {
+                                        source: @image-url("icons/refresh.svg");
+                                        size: 22px;
+                                        icon-color: Theme.primary;
+                                        transform-rotation: Math.mod(animation-tick() / 1ms, 900) / 900 * 360deg;
+                                    }
                                 }
                             }
                             Text {
                                 text: "Đang quét & đối soát toàn bộ cây thư mục (" + (root.sync-env == "prod" ? "Production Hosting" : "Demo Hosting") + ")";
-                                font-size: 14.5px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center;
+                                font-size: 15px; font-weight: 700; color: Theme.text-primary; horizontal-alignment: center;
                             }
                             Text {
                                 text: "Hệ thống đang so sánh thời gian & dung lượng giữa Local và " + (root.sync-env == "prod" ? "Production Hosting..." : "Demo Hosting...");
@@ -3494,7 +3597,7 @@ export component ProTab inherits VerticalLayout {
                             }
                             HorizontalLayout {
                                 alignment: center; padding-top: 4px;
-                                Btn { has-icon: true; icon: @image-url("icons/search.svg"); label: "Bắt đầu Quét & So sánh"; variant: "primary"; clicked => { root.sync-compare(false); } }
+                                Btn { has-icon: true; icon: root.sync-is-scanning ? @image-url("icons/refresh.svg") : @image-url("icons/search.svg"); icon-spin: root.sync-is-scanning; label: root.sync-is-scanning ? "Đang quét..." : "Bắt đầu Quét & So sánh"; is-enabled: !root.sync-is-scanning; variant: "primary"; clicked => { root.sync-compare(false); } }
                             }
                         }
 
@@ -3522,20 +3625,20 @@ export component ProTab inherits VerticalLayout {
                                         width: 24px; alignment: center;
                                         Rectangle {
                                             width: 16px; height: 16px; border-radius: 4px;
-                                            border-width: 1.5px;
+                                            border-width: 2px;
                                             border-color: root.sync-select-all ? Theme.primary : Theme.border-strong;
                                             background: root.sync-select-all ? Theme.primary : Theme.surface;
                                             if root.sync-select-all: SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: #FFFFFF; }
                                             TouchArea { mouse-cursor: pointer; clicked => { root.sync-toggle-select-all(); } }
                                         }
                                     }
-                                    Text { width: 98px; text: "PHÂN VÙNG"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { horizontal-stretch: 1; text: "ĐƯỜNG DẪN FILE"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 120px; text: "TRẠNG THÁI / LÝ DO"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 128px; text: "NGÀY LOCAL"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 128px; text: root.sync-env == "prod" ? "NGÀY PROD" : "NGÀY DEMO"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 136px; text: "HÀNH ĐỘNG"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
-                                    Text { width: 88px; text: "XỬ LÝ"; font-size: 10.5px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
+                                    Text { width: 98px; text: "PHÂN VÙNG"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { horizontal-stretch: 1; text: "ĐƯỜNG DẪN FILE"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 120px; text: "TRẠNG THÁI / LÝ DO"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 128px; text: "NGÀY LOCAL"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 128px; text: root.sync-env == "prod" ? "NGÀY PROD" : "NGÀY DEMO"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 136px; text: "HÀNH ĐỘNG"; font-size: 11px; font-weight: 700; color: Theme.text-muted; vertical-alignment: center; }
+                                    Text { width: 88px; text: "XỬ LÝ"; font-size: 11px; font-weight: 700; color: Theme.text-muted; horizontal-alignment: right; vertical-alignment: center; }
                                 }
                             }
                             ScrollView {
@@ -3555,7 +3658,7 @@ export component ProTab inherits VerticalLayout {
                                                 width: 24px; alignment: center;
                                                 Rectangle {
                                                     width: 16px; height: 16px; border-radius: 4px;
-                                                    border-width: 1.5px;
+                                                    border-width: 2px;
                                                     border-color: df.is-selected ? Theme.primary : Theme.border-strong;
                                                     background: df.is-selected ? Theme.primary : Theme.surface;
                                                     if df.is-selected: SvgIcon { source: @image-url("icons/check.svg"); size: 10px; icon-color: #FFFFFF; }
@@ -3568,7 +3671,7 @@ export component ProTab inherits VerticalLayout {
                                             }
                                             HorizontalLayout {
                                                 horizontal-stretch: 1; spacing: 6px;
-                                                Text { horizontal-stretch: 1; text: df.path; font-family: "Cascadia Code"; font-size: 11.5px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
+                                                Text { horizontal-stretch: 1; text: df.path; font-family: "Cascadia Code"; font-size: 12px; font-weight: 600; color: Theme.text-primary; vertical-alignment: center; overflow: elide; }
                                                 if df.is-duplicate: VerticalLayout { alignment: center; Tag { label: "Trùng tên"; tone: "warn"; } }
                                             }
                                             VerticalLayout {
@@ -3638,8 +3741,8 @@ export component ProTab inherits VerticalLayout {
                             VerticalLayout { alignment: center; Rectangle { width: 4px; height: 22px; border-radius: 2px; background: Theme.primary; } }
                             VerticalLayout {
                                 alignment: center; spacing: 2px;
-                                Text { text: "LỊCH SỬ SAO LƯU & KHÔI PHỤC (BACKUP SNAPSHOTS)"; font-size: 13px; font-weight: 800; letter-spacing: 0.4px; color: Theme.text-primary; }
-                                Text { text: "Tự động lưu trữ bản gốc trước mọi thao tác ghi đè — Khôi phục 1-click độc lập theo môi trường Demo hoặc Production"; font-size: 11.5px; color: Theme.text-muted; }
+                                Text { text: "LỊCH SỬ SAO LƯU & KHÔI PHỤC (BACKUP SNAPSHOTS)"; font-size: 13px; font-weight: 600; letter-spacing: 0.4px; color: Theme.text-primary; }
+                                Text { text: "Tự động lưu trữ bản gốc trước mọi thao tác ghi đè — Khôi phục 1-click độc lập theo môi trường Demo hoặc Production"; font-size: 12px; color: Theme.text-muted; }
                             }
                         }
                         HorizontalLayout {
@@ -3663,7 +3766,7 @@ export component ProTab inherits VerticalLayout {
                                 alignment: start;
                                 if root.backup-items.length == 0: Rectangle {
                                     height: 90px;
-                                    Text { text: "Chưa có bản sao lưu nào."; font-size: 12.5px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                                    Text { text: "Chưa có bản sao lưu nào."; font-size: 13px; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
                                 }
                                 for bk in root.backup-items: Rectangle {
                                     height: 50px;
@@ -3673,7 +3776,7 @@ export component ProTab inherits VerticalLayout {
                                         VerticalLayout {
                                             horizontal-stretch: 1;
                                             alignment: center; spacing: 2px;
-                                            Text { text: (bk.note != "" ? bk.note : bk.backup-id) + " · " + bk.source-kind; font-size: 12.5px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
+                                            Text { text: (bk.note != "" ? bk.note : bk.backup-id) + " · " + bk.source-kind; font-size: 13px; font-weight: 700; color: Theme.text-primary; overflow: elide; }
                                             Text { text: bk.backup-id + (bk.created-at != "" ? " · " + bk.created-at : "") + (bk.files-count-str != "" ? " · " + bk.files-count-str : ""); font-size: 11px; color: Theme.text-muted; overflow: elide; }
                                         }
                                         HorizontalLayout {
@@ -3687,7 +3790,7 @@ export component ProTab inherits VerticalLayout {
                             }
                         }
                     }
-                    if root.backup-preview-content != "": CustomTextArea { height: 160px; mono: true; read-only: true; text: root.backup-preview-content; font-size: 11.5px; }
+                    if root.backup-preview-content != "": CustomTextArea { height: 160px; mono: true; read-only: true; text: root.backup-preview-content; font-size: 12px; }
                 }
             }
         }

@@ -33,7 +33,7 @@ component TrayActionRow inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             text: root.label;
-            font-size: 12.5px;
+            font-size: 13px;
             font-weight: 500;
             color:
                 root.tone == "danger" ? Theme.danger-text :
@@ -78,7 +78,7 @@ component TraySvcRow inherits Rectangle {
             }
             Text {
                 text: root.name;
-                font-size: 12.5px;
+                font-size: 13px;
                 font-weight: 500;
                 color: Theme.text-primary;
                 vertical-alignment: center;
@@ -174,7 +174,7 @@ export component TrayPopup inherits Window {
                         VerticalLayout {
                             alignment: center;
                             spacing: 1px;
-                            Text { text: "RBWStudio"; font-size: 13.5px; font-weight: 700; color: Theme.text-primary; }
+                            Text { text: "RBWStudio"; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
                             Text { text: "Local Development Server"; font-size: 11px; color: Theme.text-muted; }
                         }
                     }
@@ -205,7 +205,7 @@ export component TrayPopup inherits Window {
                         text: "DỊCH VỤ HỆ THỐNG";
                         font-size: 10px;
                         font-weight: 700;
-                        letter-spacing: 0.5px;
+                        letter-spacing: 1px;
                         color: Theme.text-muted;
                         vertical-alignment: center;
                     }

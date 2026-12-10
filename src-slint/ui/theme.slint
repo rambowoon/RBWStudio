@@ -1,4 +1,4 @@
-﻿export global Theme {
+export global Theme {
     in-out property <bool> dark-mode: true;
     in-out property <string> accent-name: "indigo";
 
@@ -10,9 +10,9 @@
     out property <brush> border: dark-mode ? #222836 : #E4E7EC;
     out property <brush> border-strong: dark-mode ? #2E3546 : #D5DAE2;
 
-    out property <color> text-primary: dark-mode ? #E9ECF3 : #0F172A;
-    out property <color> text-secondary: dark-mode ? #A2AABC : #4B5565;
-    out property <color> text-muted: dark-mode ? #687186 : #8B95A7;
+    out property <color> text-primary: dark-mode ? #F0F3F8 : #090D16;
+    out property <color> text-secondary: dark-mode ? #B4BCCB : #334155;
+    out property <color> text-muted: dark-mode ? #8A94AB : #475569;
 
     out property <color> primary:
         accent-name == "mint" ? #10B981 :
@@ -39,9 +39,9 @@
         (dark-mode ? #8B5CF6 : #7C3AED);
 
     out property <brush> primary-grad: @linear-gradient(135deg, primary 0%, primary-2 100%);
-    out property <brush> primary-soft: dark-mode ? #6366F128 : #4F46E518;
-    out property <color> primary-text: dark-mode ? #A5B4FC : #4338CA;
-    out property <color> primary-ring: dark-mode ? #6366F140 : #4F46E529;
+    out property <brush> primary-soft: primary.with-alpha(dark-mode ? 0.16 : 0.12);
+    out property <color> primary-text: dark-mode ? primary.brighter(0.35) : primary.darker(0.2);
+    out property <color> primary-ring: primary.with-alpha(0.25);
 
     out property <color> success: #10B981;
     out property <brush> success-soft: dark-mode ? #10B98124 : #10B9811C;

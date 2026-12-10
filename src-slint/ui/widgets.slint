@@ -67,6 +67,7 @@ export component Btn inherits Rectangle {
     in property <bool> active: false;
     in property <image> icon;
     in property <bool> has-icon: false;
+    in property <bool> icon-spin: false;
     callback clicked();
 
     height: small ? 30px : 32px;
@@ -103,6 +104,7 @@ export component Btn inherits Rectangle {
             SvgIcon {
                 source: root.icon;
                 size: small ? 13px : 14px;
+                transform-rotation: root.icon-spin ? (Math.mod(animation-tick() / 1ms, 900) / 900 * 360deg) : 0deg;
                 icon-color:
                     (root.variant == "primary" || root.variant == "success") ? #FFFFFF :
                     (root.variant == "danger" || root.variant == "danger-ghost") ? Theme.danger-text :
@@ -112,7 +114,7 @@ export component Btn inherits Rectangle {
         }
         Text {
             text: label;
-            font-size: small ? 12px : 12.5px;
+            font-size: small ? 12px : 13px;
             font-weight: 600;
             vertical-alignment: center;
             horizontal-alignment: center;
@@ -299,7 +301,7 @@ export component CustomInput inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 text: root.placeholder;
-                font-size: small ? 12px : 12.5px;
+                font-size: small ? 12px : 13px;
                 color: Theme.text-muted;
                 vertical-alignment: center;
                 overflow: elide;
@@ -311,7 +313,7 @@ export component CustomInput inherits Rectangle {
                 text <=> root.text;
                 input-type: root.input-type;
                 read-only: root.read-only;
-                font-size: root.input-type == InputType.password ? 8.5px : (small ? 12px : 12.5px);
+                font-size: root.input-type == InputType.password ? 9px : (small ? 12px : 13px);
                 font-family: root.mono ? "Cascadia Code" : "";
                 color: Theme.text-primary;
                 vertical-alignment: center;
@@ -377,7 +379,7 @@ export component CustomSearchBox inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 text: root.placeholder;
-                font-size: small ? 12.5px : 13px;
+                font-size: small ? 13px : 13px;
                 color: Theme.text-muted;
                 vertical-alignment: center;
                 overflow: elide;
@@ -387,7 +389,7 @@ export component CustomSearchBox inherits Rectangle {
                 width: max(parent.width, self.preferred-width + 8px);
                 height: parent.height;
                 text <=> root.query-text;
-                font-size: small ? 12.5px : 13px;
+                font-size: small ? 13px : 13px;
                 color: Theme.text-primary;
                 vertical-alignment: center;
                 single-line: true;
@@ -438,7 +440,7 @@ export component CustomSelect inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             text: root.current-value != "" ? root.current-value : root.placeholder;
-            font-size: small ? 12px : 12.5px;
+            font-size: small ? 12px : 13px;
             color: root.current-value != "" ? Theme.text-primary : Theme.text-muted;
             vertical-alignment: center;
             overflow: elide;
@@ -621,30 +623,43 @@ export component Pill inherits Rectangle {
 
 export component Tag inherits Rectangle {
     in property <string> label;
-    in property <string> tone: "muted"; // "muted" | "success" | "warn" | "primary" | "danger"
+    in property <string> tone: "muted"; // "muted" | "success" | "warn" | "primary" | "danger" | "sky" | "rose" | "indigo" | "green" | "violet" | "amber"
 
     horizontal-stretch: 0;
-    height: 19px;
-    border-radius: 9.5px;
+    height: 22px;
+    width: tag-txt.preferred-width + 18px;
+    border-radius: 11px;
     background: tone == "success" ? Theme.success-soft :
                 tone == "danger" ? Theme.danger-soft :
                 tone == "warn" ? Theme.warn-soft :
                 tone == "primary" ? Theme.primary-soft :
+                tone == "sky" ? Theme.tile-sky-bg :
+                tone == "rose" ? Theme.tile-rose-bg :
+                tone == "indigo" ? Theme.tile-indigo-bg :
+                tone == "green" ? Theme.tile-green-bg :
+                tone == "violet" ? Theme.tile-violet-bg :
+                tone == "amber" ? Theme.tile-amber-bg :
                 Theme.surface-3;
 
     HorizontalLayout {
-        padding-left: 7px;
-        padding-right: 7px;
+        padding-left: 9px;
+        padding-right: 9px;
         alignment: center;
-        Text {
+        tag-txt := Text {
             text: label;
-            font-size: 10.5px;
+            font-size: 11px;
             font-weight: 600;
             vertical-alignment: center;
             color: tone == "success" ? Theme.success-text :
                    tone == "danger" ? Theme.danger-text :
                    tone == "warn" ? Theme.warn-text :
                    tone == "primary" ? Theme.primary-text :
+                   tone == "sky" ? Theme.tile-sky-fg :
+                   tone == "rose" ? Theme.tile-rose-fg :
+                   tone == "indigo" ? Theme.tile-indigo-fg :
+                   tone == "green" ? Theme.tile-green-fg :
+                   tone == "violet" ? Theme.tile-violet-fg :
+                   tone == "amber" ? Theme.tile-amber-fg :
                    Theme.text-secondary;
         }
     }
@@ -671,6 +686,7 @@ export component SegBtn inherits Rectangle {
     in property <bool> small: false;
     in property <image> icon;
     in property <bool> has-icon: false;
+    in property <bool> icon-spin: false;
     callback clicked();
 
     horizontal-stretch: 1;
@@ -738,7 +754,7 @@ export component ToggleRow inherits Rectangle {
             spacing: 2px;
             Text {
                 text: root.title;
-                font-size: 12.5px;
+                font-size: 13px;
                 font-weight: 600;
                 color: Theme.text-primary;
                 wrap: word-wrap;
@@ -808,7 +824,7 @@ export component SectionHeader inherits HorizontalLayout {
         }
         if subtitle != "": Text {
             text: subtitle;
-            font-size: 12.5px;
+            font-size: 13px;
             color: Theme.text-secondary;
             wrap: word-wrap;
         }
@@ -861,7 +877,7 @@ export component ToastPopup inherits Rectangle {
 
         Text {
             text: message;
-            font-size: 12.5px;
+            font-size: 13px;
             font-weight: 500;
             color: Theme.text-primary;
             wrap: word-wrap;

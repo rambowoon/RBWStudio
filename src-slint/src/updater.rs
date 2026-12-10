@@ -7,6 +7,20 @@ use zip::ZipArchive;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ReleaseVersionEntry {
+    pub version: String,
+    pub edition_label: String,
+    pub published_at: String,
+    pub release_notes: String,
+    pub download_url: String,
+    pub asset_download_url: Option<String>,
+    pub is_current: bool,
+    pub is_newer: bool,
+    pub is_latest: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReleaseInfo {
     pub current_version: String,
     pub latest_version: String,
@@ -17,7 +31,10 @@ pub struct ReleaseInfo {
     pub asset_name: Option<String>,
     pub asset_download_url: Option<String>,
     pub asset_size: Option<u64>,
+    pub versions: Vec<ReleaseVersionEntry>,
 }
+
+const MIN_RELEASE_FLOOR: &str = "2.0.1";
 
 fn parse_version_numbers(v: &str) -> Vec<u64> {
     v.trim_start_matches('v')
@@ -43,6 +60,62 @@ pub fn is_version_newer(latest: &str, current: &str) -> bool {
     l_nums.len() > c_nums.len()
 }
 
+fn is_version_at_least(ver: &str, floor: &str) -> bool {
+    let v_nums = parse_version_numbers(ver);
+    let f_nums = parse_version_numbers(floor);
+    !v_nums.is_empty() && (v_nums == f_nums || is_version_newer(ver, floor))
+}
+
+fn extract_release_asset(val: &serde_json::Value) -> (Option<String>, Option<String>, Option<u64>) {
+    let mut asset_name = None;
+    let mut asset_download_url = None;
+    let mut asset_size = None;
+    let is_macos = cfg!(target_os = "macos");
+    let arch = std::env::consts::ARCH;
+
+    if let Some(assets) = val.get("assets").and_then(|a| a.as_array()) {
+        for asset in assets {
+            let name = asset.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            let lower = name.to_lowercase();
+
+            if is_macos {
+                let is_mac_pkg = lower.ends_with(".dmg")
+                    || lower.ends_with(".app.tar.gz")
+                    || lower.ends_with(".tar.gz");
+                if is_mac_pkg {
+                    let match_arch = if arch == "aarch64" {
+                        lower.contains("aarch64") || lower.contains("arm64") || lower.contains("apple")
+                    } else {
+                        lower.contains("x86_64") || lower.contains("x64") || lower.contains("intel")
+                    };
+                    if match_arch || asset_download_url.is_none() {
+                        asset_name = Some(name.to_string());
+                        asset_download_url = asset
+                            .get("browser_download_url")
+                            .and_then(|u| u.as_str())
+                            .map(|s| s.to_string());
+                        asset_size = asset.get("size").and_then(|s| s.as_u64());
+                        if match_arch {
+                            break;
+                        }
+                    }
+                }
+            } else if lower.ends_with(".exe") || lower.ends_with(".zip") {
+                asset_name = Some(name.to_string());
+                asset_download_url = asset
+                    .get("browser_download_url")
+                    .and_then(|u| u.as_str())
+                    .map(|s| s.to_string());
+                asset_size = asset.get("size").and_then(|s| s.as_u64());
+                if lower.ends_with(".exe") {
+                    break;
+                }
+            }
+        }
+    }
+    (asset_name, asset_download_url, asset_size)
+}
+
 pub fn check_github_update_blocking() -> ReleaseInfo {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let client = reqwest::blocking::Client::builder()
@@ -51,45 +124,53 @@ pub fn check_github_update_blocking() -> ReleaseInfo {
         .build();
 
     if let Ok(client) = client {
-        let mut val_opt: Option<serde_json::Value> = None;
+        let mut raw_list: Vec<serde_json::Value> = Vec::new();
 
         if let Ok(resp) = client
-            .get("https://api.github.com/repos/rambowoon/RBWStudio/releases/latest")
+            .get("https://api.github.com/repos/rambowoon/RBWStudio/releases?per_page=30")
             .send()
         {
             if resp.status().is_success() {
-                if let Ok(val) = resp.json::<serde_json::Value>() {
-                    val_opt = Some(val);
+                if let Ok(list) = resp.json::<Vec<serde_json::Value>>() {
+                    raw_list = list;
                 }
             }
         }
 
-        if val_opt.is_none() {
+        if raw_list.is_empty() {
             if let Ok(resp) = client
-                .get("https://api.github.com/repos/rambowoon/RBWStudio/releases?per_page=1")
+                .get("https://api.github.com/repos/rambowoon/RBWStudio/releases/latest")
                 .send()
             {
                 if resp.status().is_success() {
-                    if let Ok(list) = resp.json::<Vec<serde_json::Value>>() {
-                        if let Some(first) = list.into_iter().next() {
-                            val_opt = Some(first);
-                        }
+                    if let Ok(val) = resp.json::<serde_json::Value>() {
+                        raw_list.push(val);
                     }
                 }
             }
         }
 
-        if let Some(val) = val_opt {
+        let mut versions: Vec<ReleaseVersionEntry> = Vec::new();
+        let mut first_release_meta: Option<(String, String, String, String, Option<String>, Option<String>, Option<u64>)> = None;
+
+        for val in &raw_list {
+            if val.get("draft").and_then(|v| v.as_bool()).unwrap_or(false) {
+                continue;
+            }
             let tag = val
                 .get("tag_name")
                 .and_then(|v| v.as_str())
-                .unwrap_or("v3.0.0")
+                .unwrap_or("")
                 .trim_start_matches('v')
+                .trim()
                 .to_string();
+            if tag.is_empty() || !is_version_at_least(&tag, MIN_RELEASE_FLOOR) {
+                continue;
+            }
             let notes = val
                 .get("body")
                 .and_then(|v| v.as_str())
-                .unwrap_or("Phiên bản cập nhật mới từ GitHub Releases.")
+                .unwrap_or("Phiên bản từ GitHub Releases.")
                 .to_string();
             let html_url = val
                 .get("html_url")
@@ -101,55 +182,62 @@ pub fn check_github_update_blocking() -> ReleaseInfo {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
+            let (asset_name, asset_download_url, asset_size) = extract_release_asset(val);
+            let major = parse_version_numbers(&tag).into_iter().next().unwrap_or(3);
+            let edition_label = if major >= 3 {
+                "Slint Native".to_string()
+            } else {
+                "Tauri Classic".to_string()
+            };
+            let is_current = parse_version_numbers(&tag) == parse_version_numbers(&current);
+            let is_newer = is_version_newer(&tag, &current);
+            let is_latest = versions.is_empty();
 
-            let mut asset_name = None;
-            let mut asset_download_url = None;
-            let mut asset_size = None;
-
-            let is_macos = cfg!(target_os = "macos");
-            let arch = std::env::consts::ARCH;
-
-            if let Some(assets) = val.get("assets").and_then(|a| a.as_array()) {
-                for asset in assets {
-                    let name = asset.get("name").and_then(|n| n.as_str()).unwrap_or("");
-                    let lower = name.to_lowercase();
-
-                    if is_macos {
-                        let is_mac_pkg = lower.ends_with(".dmg")
-                            || lower.ends_with(".app.tar.gz")
-                            || lower.ends_with(".tar.gz");
-                        if is_mac_pkg {
-                            let match_arch = if arch == "aarch64" {
-                                lower.contains("aarch64") || lower.contains("arm64") || lower.contains("apple")
-                            } else {
-                                lower.contains("x86_64") || lower.contains("x64") || lower.contains("intel")
-                            };
-                            if match_arch || asset_download_url.is_none() {
-                                asset_name = Some(name.to_string());
-                                asset_download_url = asset
-                                    .get("browser_download_url")
-                                    .and_then(|u| u.as_str())
-                                    .map(|s| s.to_string());
-                                asset_size = asset.get("size").and_then(|s| s.as_u64());
-                                if match_arch {
-                                    break;
-                                }
-                            }
-                        }
-                    } else if lower.ends_with(".exe") || lower.ends_with(".zip") {
-                        asset_name = Some(name.to_string());
-                        asset_download_url = asset
-                            .get("browser_download_url")
-                            .and_then(|u| u.as_str())
-                            .map(|s| s.to_string());
-                        asset_size = asset.get("size").and_then(|s| s.as_u64());
-                        if lower.ends_with(".exe") {
-                            break;
-                        }
-                    }
-                }
+            if first_release_meta.is_none() {
+                first_release_meta = Some((
+                    tag.clone(),
+                    notes.clone(),
+                    html_url.clone(),
+                    pub_at.clone(),
+                    asset_name.clone(),
+                    asset_download_url.clone(),
+                    asset_size,
+                ));
             }
 
+            versions.push(ReleaseVersionEntry {
+                version: tag,
+                edition_label,
+                published_at: pub_at.chars().take(10).collect(),
+                release_notes: notes,
+                download_url: html_url,
+                asset_download_url,
+                is_current,
+                is_newer,
+                is_latest,
+            });
+        }
+
+        if let Some((tag, notes, html_url, pub_at, asset_name, asset_download_url, asset_size)) = first_release_meta {
+            if !versions.iter().any(|v| v.is_current) {
+                let major = parse_version_numbers(&current).into_iter().next().unwrap_or(3);
+                versions.push(ReleaseVersionEntry {
+                    version: current.clone(),
+                    edition_label: if major >= 3 { "Slint Native".to_string() } else { "Tauri Classic".to_string() },
+                    published_at: "".to_string(),
+                    release_notes: "Phiên bản hiện đang chạy trên máy.".to_string(),
+                    download_url: "https://github.com/rambowoon/RBWStudio/releases".to_string(),
+                    asset_download_url: None,
+                    is_current: true,
+                    is_newer: false,
+                    is_latest: false,
+                });
+            }
+            versions.sort_by(|a, b| {
+                b.is_current
+                    .cmp(&a.is_current)
+                    .then_with(|| parse_version_numbers(&b.version).cmp(&parse_version_numbers(&a.version)))
+            });
             let has_update = is_version_newer(&tag, &current);
             return ReleaseInfo {
                 current_version: current,
@@ -161,6 +249,7 @@ pub fn check_github_update_blocking() -> ReleaseInfo {
                 asset_name,
                 asset_download_url,
                 asset_size,
+                versions,
             };
         }
     }
@@ -169,12 +258,13 @@ pub fn check_github_update_blocking() -> ReleaseInfo {
         current_version: current.clone(),
         latest_version: current,
         has_update: false,
-        release_notes: "Không thể kết nối GitHub hoặc chưa có bản phát hành nào trên repo.".to_string(),
+        release_notes: "Không thể kết nối GitHub hoặc chưa có bản phát hành nào từ v2.0.1 trở lên.".to_string(),
         download_url: "https://github.com/rambowoon/RBWStudio/releases".to_string(),
         published_at: "".to_string(),
         asset_name: None,
         asset_download_url: None,
         asset_size: None,
+        versions: Vec::new(),
     }
 }
 

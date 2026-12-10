@@ -4,7 +4,7 @@ import {
     CacheItemRow, DemoServerRow, EmailRow, FzFileRow, FzHistoryRow, FzQueueItemRow,
     FzSmTreeRow, HostEntryRow, ProBackupItemRow, ProCategoryRow, ProFmTreeRow, ProFontItemRow,
     ProHistoryItemRow, ProHostFileRow, ProImageItemRow, ProMediaGroupRow, ProProjectRow,
-    ProSchemaFieldRow, ProSchemaItemRow, ProSchemaPresetChoiceRow, ProSchemaTypeTabRow, ProSeedSubTypeRow, ProStatusCheckRow, ProStepItemRow, ProSyncDiffLine, ProSyncItemRow, ProFontVariantChip, SiteRow, StoreItemRow
+    ProSchemaFieldRow, ProSchemaItemRow, ProSchemaPresetChoiceRow, ProSchemaTypeTabRow, ProSeedSubTypeRow, ProStatusCheckRow, ProStepItemRow, ProSyncDiffLine, ProSyncItemRow, ProFontVariantChip, SiteRow, StoreItemRow, ReleaseVersionRow
 } from "types.slint";
 import { Btn, IconBtn, SvgIcon, ToastPopup, TooltipState } from "widgets.slint";
 import { DashboardTab } from "dashboard_tab.slint";
@@ -22,7 +22,7 @@ export {
     Theme, TrayPopup, SiteRow, EmailRow, StoreItemRow, DemoServerRow, FzFileRow, FzQueueItemRow, FzHistoryRow,
     FzSmTreeRow, ProCategoryRow, ProProjectRow, ProImageItemRow, ProMediaGroupRow, ProSeedSubTypeRow,
     ProFontItemRow, ProFontVariantChip, ProSchemaFieldRow, ProSchemaItemRow, ProSchemaPresetChoiceRow, ProSchemaTypeTabRow, ProHostFileRow, ProBackupItemRow, ProStepItemRow,
-    ProHistoryItemRow, HostEntryRow, CacheItemRow
+    ProHistoryItemRow, HostEntryRow, CacheItemRow, ReleaseVersionRow
 }
 
 component NavItem inherits Rectangle {
@@ -57,14 +57,14 @@ component NavItem inherits Rectangle {
             SvgIcon {
                 source: root.icon;
                 size: 16px;
-                icon-color: root.active ? Theme.primary-text : (ta.has-hover ? Theme.text-secondary : Theme.text-muted);
+                icon-color: root.active ? Theme.primary-text : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
             }
         }
         Text {
             horizontal-stretch: 1;
             text: label;
             font-size: 13px;
-            font-weight: active ? 600 : 500;
+            font-weight: 600;
             color: active ? Theme.primary-text : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
             vertical-alignment: center;
             overflow: elide;
@@ -81,7 +81,7 @@ component NavItem inherits Rectangle {
                     padding-right: 6px;
                     Text {
                         text: badge-text;
-                        font-size: 10.5px;
+                        font-size: 11px;
                         font-weight: 600;
                         color: badge-alert ? #FFFFFF : Theme.text-secondary;
                         vertical-alignment: center;
@@ -250,10 +250,13 @@ export component MainWindow inherits Window {
     in property <string> pro-detail-name: "";
     in property <string> pro-detail-category: "";
     in property <string> pro-detail-php: "";
+    in property <string> pro-detail-php-tone: "sky";
     in property <[string]> pro-available-phps: [];
     in property <bool> pro-detail-has-demo: false;
     in property <bool> pro-detail-has-prod: false;
     in property <bool> pro-detail-lock-demo: false;
+    in property <bool> pro-detail-lock-prod: false;
+    in-out property <int> modal-prod-php-slot: 1;
     in property <string> pro-detail-demo-url: "";
     in property <string> pro-detail-local-url: "";
     in property <string> pro-detail-size: "";
@@ -328,6 +331,7 @@ export component MainWindow inherits Window {
     in-out property <string> pro-fm-env: "demo";
     in-out property <string> pro-fm-search-query: "";
     in-out property <string> pro-fm-current-path: "/";
+    in property <[string]> pro-fm-crumbs: [];
     in property <[ProHostFileRow]> pro-fm-entries: [];
     in property <[ProFmTreeRow]> pro-fm-tree: [];
     in-out property <int> pro-fm-selected-count: 0;
@@ -375,6 +379,10 @@ export component MainWindow inherits Window {
     in property <float> update-percent: 0.0;
     in property <string> update-progress-status: "";
     in property <string> release-notes: "";
+    in property <[ReleaseVersionRow]> release-versions: [];
+    in property <string> modal-release-detail-title: "";
+    in property <string> modal-release-detail-body: "";
+    callback open-release-detail(string, string);
     in property <string> release-url: "https://github.com/rambowoon/RBWStudio/releases";
     in property <string> asset-download-url: "";
 
@@ -394,6 +402,8 @@ export component MainWindow inherits Window {
     in property <float> modal-step-progress: 0.0;
     in property <string> modal-step-status-text: "";
     in property <string> modal-step-log-text: "";
+    in property <bool> modal-step-is-done: false;
+    in property <string> modal-step-url: "";
     in property <string> modal-pre-deploy-desc: "";
     in-out property <string> modal-pre-deploy-db-suffix: "";
     in property <[string]> modal-pre-deploy-server-names: [];
@@ -628,6 +638,9 @@ export component MainWindow inherits Window {
     callback pro-auto-login(string, string, string);
     callback pro-capture-screenshot(string, string);
     callback pro-toggle-lock-demo(string, string);
+    callback pro-toggle-lock-prod(string, string);
+    callback pro-open-prod-php-modal();
+    callback pro-save-prod-php(int);
     callback pro-open-php-picker(string, string, string);
     callback pro-php-select-apply(string);
     callback pro-open-add-category();
@@ -658,6 +671,7 @@ export component MainWindow inherits Window {
     callback pro-step-done();
     callback pro-push-tools();
     callback pro-cleanup-tools();
+    callback pro-cleanup-prod-tools();
     callback pro-download-package();
     callback pro-schema-init();
     callback pro-schema-toggle-global-lang(bool);
@@ -723,6 +737,7 @@ export component MainWindow inherits Window {
     callback pro-fm-set-env(string);
     callback pro-fm-search(string);
     callback pro-fm-list(string);
+    callback pro-fm-list-crumb(int);
     callback pro-fm-up();
     callback pro-fm-open-file(string);
     callback pro-fm-save-file();
@@ -826,46 +841,13 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         spacing: 1px;
-                        Text { text: "RBWStudio"; font-size: 13.5px; font-weight: 700; color: Theme.text-primary; }
-                        Text { text: root.os-badge; font-size: 10.5px; color: Theme.text-muted; }
+                        Text { text: "RBWStudio"; font-size: 14px; font-weight: 700; color: Theme.text-primary; }
+                        Text { text: root.os-badge; font-size: 11px; color: Theme.text-muted; }
                     }
                 }
 
-                // Status Pill Center
-                VerticalLayout {
-                    horizontal-stretch: 0;
-                    alignment: center;
-                    Rectangle {
-                        width: pill-txt.preferred-width + 42px;
-                        height: 26px;
-                        border-radius: 13px;
-                        background: Theme.surface-2;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            spacing: 8px;
-                            VerticalLayout {
-                                alignment: center;
-                                Rectangle {
-                                    width: 7px;
-                                    height: 7px;
-                                    border-radius: 3.5px;
-                                    background: Theme.success;
-                                    drop-shadow-blur: 6px;
-                                    drop-shadow-color: Theme.success;
-                                }
-                            }
-                            pill-txt := Text {
-                                text: root.header-status-text;
-                                font-size: 11.5px;
-                                color: Theme.text-secondary;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                }
+                // Center spacer
+                Rectangle { horizontal-stretch: 0; width: 0px; }
 
                 // Right Controls (.hbtn + .hdivider matching index.html:28-35)
                 HorizontalLayout {
@@ -927,6 +909,37 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+
+            // Status Pill Center (independent of HorizontalLayout so width never gets squeezed/locked)
+            pill-box := Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: pill-txt.preferred-width + 44px;
+                height: 26px;
+                border-radius: 13px;
+                background: Theme.surface-2;
+                border-width: 1px;
+                border-color: Theme.border;
+                Rectangle {
+                    x: 13px;
+                    y: (parent.height - self.height) / 2;
+                    width: 7px;
+                    height: 7px;
+                    border-radius: 4px;
+                    background: Theme.success;
+                    drop-shadow-blur: 6px;
+                    drop-shadow-color: Theme.success;
+                }
+                pill-txt := Text {
+                    x: 27px;
+                    height: parent.height;
+                    text: root.header-status-text;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
         }
 
         // MAIN BODY (.app-body)
@@ -957,21 +970,21 @@ export component MainWindow inherits Window {
                             padding: 10px;
                             spacing: 2px;
                             alignment: start;
-                            Text { text: "TỔNG QUAN"; font-size: 10.5px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
+                            Text { text: "TỔNG QUAN"; font-size: 11px; font-weight: 600; letter-spacing: 1px; color: Theme.text-muted; }
                             Rectangle { height: 4px; }
                             NavItem { icon: @image-url("icons/dashboard.svg"); label: "Dịch vụ"; active: active-tab == "dashboard"; clicked => { root.active-tab = "dashboard"; root.tab-changed("dashboard"); } }
                             NavItem { icon: @image-url("icons/globe.svg"); label: "Dự án"; badge-text: root.sites-count + ""; active: active-tab == "sites"; clicked => { root.active-tab = "sites"; root.tab-changed("sites"); } }
                             NavItem { icon: @image-url("icons/mail.svg"); label: "Mail Sandbox"; badge-text: root.unread-mail-count > 0 ? (root.unread-mail-count + "") : ""; badge-alert: true; active: active-tab == "mail"; clicked => { root.active-tab = "mail"; root.tab-changed("mail"); } }
 
                             Rectangle { height: 10px; }
-                            Text { text: "CÔNG CỤ"; font-size: 10.5px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
+                            Text { text: "CÔNG CỤ"; font-size: 11px; font-weight: 600; letter-spacing: 1px; color: Theme.text-muted; }
                             Rectangle { height: 4px; }
                             NavItem { icon: @image-url("icons/harddrive.svg"); label: "Host Explorer"; badge-text: root.fz-queue-count > 999 ? "999+" : (root.fz-queue-count > 0 ? (root.fz-queue-count + "") : ""); active: active-tab == "filezilla"; clicked => { root.active-tab = "filezilla"; root.tab-changed("filezilla"); } }
                             NavItem { icon: @image-url("icons/package.svg"); label: "Kho tải phần mềm"; active: active-tab == "store"; clicked => { root.active-tab = "store"; root.tab-changed("store"); } }
                             NavItem { icon: @image-url("icons/settings.svg"); label: "Cài đặt chung"; active: active-tab == "settings"; clicked => { root.active-tab = "settings"; root.tab-changed("settings"); } }
 
                             Rectangle { height: 10px; }
-                            Text { text: "HỆ THỐNG"; font-size: 10.5px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
+                            Text { text: "HỆ THỐNG"; font-size: 11px; font-weight: 600; letter-spacing: 1px; color: Theme.text-muted; }
                             Rectangle { height: 4px; }
                             NavItem { icon: @image-url("icons/crown.svg"); label: "RBW Pro"; active: active-tab == "pro"; clicked => { root.active-tab = "pro"; root.tab-changed("pro"); } }
                             NavItem { icon: @image-url("icons/refresh.svg"); label: "Cập nhật"; badge-text: root.update-badge-visible ? "NEW" : ""; badge-alert: true; active: active-tab == "about"; clicked => { root.active-tab = "about"; root.tab-changed("about"); } }
@@ -1003,7 +1016,7 @@ export component MainWindow inherits Window {
                                     alignment: start;
                                     HorizontalLayout {
                                         alignment: space-between;
-                                        Text { text: "TRẠNG THÁI"; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; color: Theme.text-muted; }
+                                        Text { text: "TRẠNG THÁI"; font-size: 11px; font-weight: 600; letter-spacing: 1px; color: Theme.text-muted; }
                                         Text { text: root.running-count-str; font-size: 11px; font-weight: 600; color: Theme.text-secondary; }
                                     }
                                     Rectangle { height: 2px; }
@@ -1013,7 +1026,7 @@ export component MainWindow inherits Window {
                                             spacing: 8px;
                                             alignment: start;
                                             Rectangle {
-                                                width: 7px; height: 7px; border-radius: 3.5px; y: 7.5px;
+                                                width: 7px; height: 7px; border-radius: 4px; y: 8px;
                                                 background: root.web-running ? Theme.success : Theme.text-muted;
                                                 opacity: root.web-running ? 1.0 : 0.6;
                                                 drop-shadow-blur: root.web-running ? 6px : 0px;
@@ -1028,7 +1041,7 @@ export component MainWindow inherits Window {
                                             spacing: 8px;
                                             alignment: start;
                                             Rectangle {
-                                                width: 7px; height: 7px; border-radius: 3.5px; y: 7.5px;
+                                                width: 7px; height: 7px; border-radius: 4px; y: 8px;
                                                 background: root.php-running ? Theme.success : Theme.text-muted;
                                                 opacity: root.php-running ? 1.0 : 0.6;
                                                 drop-shadow-blur: root.php-running ? 6px : 0px;
@@ -1043,7 +1056,7 @@ export component MainWindow inherits Window {
                                             spacing: 8px;
                                             alignment: start;
                                             Rectangle {
-                                                width: 7px; height: 7px; border-radius: 3.5px; y: 7.5px;
+                                                width: 7px; height: 7px; border-radius: 4px; y: 8px;
                                                 background: root.mysql-running ? Theme.success : Theme.text-muted;
                                                 opacity: root.mysql-running ? 1.0 : 0.6;
                                                 drop-shadow-blur: root.mysql-running ? 6px : 0px;
@@ -1335,10 +1348,12 @@ export component MainWindow inherits Window {
                     detail-name: root.pro-detail-name;
                     detail-category: root.pro-detail-category;
                     detail-php: root.pro-detail-php;
+                    detail-php-tone: root.pro-detail-php-tone;
                     available-phps: root.pro-available-phps;
                     detail-has-demo: root.pro-detail-has-demo;
                     detail-has-prod: root.pro-detail-has-prod;
                     detail-lock-demo: root.pro-detail-lock-demo;
+                    detail-lock-prod: root.pro-detail-lock-prod;
                     detail-demo-url: root.pro-detail-demo-url;
                     detail-local-url: root.pro-detail-local-url;
                     detail-size: root.pro-detail-size;
@@ -1413,6 +1428,7 @@ export component MainWindow inherits Window {
                     fm-env <=> root.pro-fm-env;
                     fm-search-query <=> root.pro-fm-search-query;
                     fm-current-path <=> root.pro-fm-current-path;
+                    fm-crumbs: root.pro-fm-crumbs;
                     fm-entries: root.pro-fm-entries;
                     fm-tree: root.pro-fm-tree;
                     fm-selected-count: root.pro-fm-selected-count;
@@ -1462,6 +1478,8 @@ export component MainWindow inherits Window {
                     auto-login-admin(n, c, e) => { root.pro-auto-login(n, c, e); }
                     capture-screenshot(n, c) => { root.pro-capture-screenshot(n, c); }
                     toggle-lock-demo(n, c) => { root.pro-toggle-lock-demo(n, c); }
+                    toggle-lock-prod(n, c) => { root.pro-toggle-lock-prod(n, c); }
+                    open-prod-php-modal => { root.pro-open-prod-php-modal(); }
                     open-php-picker(n, c, v) => { root.pro-open-php-picker(n, c, v); }
                     open-add-category => { root.pro-open-add-category(); }
                     change-project-php(v) => { root.pro-change-php(v); }
@@ -1480,6 +1498,7 @@ export component MainWindow inherits Window {
                     open-hosting-config-modal => { root.pro-open-hosting-config(); }
                     push-tools => { root.pro-push-tools(); }
                     cleanup-tools => { root.pro-cleanup-tools(); }
+                    cleanup-prod-tools => { root.pro-cleanup-prod-tools(); }
                     download-package => { root.pro-download-package(); }
                     schema-init => { root.pro-schema-init(); }
                     schema-toggle-global-lang(v) => { root.pro-schema-toggle-global-lang(v); }
@@ -1543,6 +1562,7 @@ export component MainWindow inherits Window {
                     fm-set-env(e) => { root.pro-fm-set-env(e); }
                     fm-search(q) => { root.pro-fm-search(q); }
                     fm-list(p) => { root.pro-fm-list(p); }
+                    fm-list-crumb(idx) => { root.pro-fm-list-crumb(idx); }
                     fm-up => { root.pro-fm-up(); }
                     fm-open-file(p) => { root.pro-fm-open-file(p); }
                     fm-save-file => { root.pro-fm-save-file(); }
@@ -1586,6 +1606,8 @@ export component MainWindow inherits Window {
                     update-percent: root.update-percent;
                     update-progress-status: root.update-progress-status;
                     release-notes: root.release-notes;
+                    release-versions: root.release-versions;
+                    open-release-detail(ver, notes) => { root.open-release-detail(ver, notes); }
                     release-url: root.release-url;
                     asset-download-url: root.asset-download-url;
                     check-update => { root.update-check(); }
@@ -1624,6 +1646,9 @@ export component MainWindow inherits Window {
         step-progress: root.modal-step-progress;
         step-status-text: root.modal-step-status-text;
         step-log-text: root.modal-step-log-text;
+        step-is-done: root.modal-step-is-done;
+        step-url: root.modal-step-url;
+        step-open-url(u) => { root.open-browser(u); }
         step-done => { root.pro-step-done(); }
         pre-deploy-desc: root.modal-pre-deploy-desc;
         pre-deploy-db-suffix <=> root.modal-pre-deploy-db-suffix;
@@ -1642,6 +1667,10 @@ export component MainWindow inherits Window {
         pro-confirm-msg: root.modal-pro-confirm-msg;
         pro-confirm-danger: root.modal-pro-confirm-danger;
         pro-confirm-proceed => { root.pro-confirm-proceed(); }
+        prod-php-slot <=> root.modal-prod-php-slot;
+        pro-save-prod-php(slot) => { root.pro-save-prod-php(slot); }
+        release-detail-title: root.modal-release-detail-title;
+        release-detail-body: root.modal-release-detail-body;
         new-proj-name <=> root.modal-new-proj-name;
         new-proj-category <=> root.modal-new-proj-cat;
         new-proj-db <=> root.modal-new-proj-db;

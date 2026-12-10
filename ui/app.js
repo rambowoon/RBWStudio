@@ -2304,7 +2304,80 @@ async function checkUpdateInfo(manual = false) {
     const navBadge = document.getElementById("updateNavBadge");
 
     if (lblCurrentVer) lblCurrentVer.textContent = `v${info.currentVersion}`;
-    if (txtReleaseNotes) txtReleaseNotes.textContent = info.releaseNotes;
+    const emptyHint = document.getElementById("releaseEmptyHint");
+    const openReleaseModal = (ver, notes) => {
+      const m = document.getElementById("modalReleaseNotes");
+      const t = document.getElementById("releaseNotesModalTitle");
+      const b = document.getElementById("modalReleaseNotesBody");
+      if (t) t.textContent = `Chi tiết thay đổi — v${ver}`;
+      if (b) b.textContent = (notes || "").trim() || "Không có nhật ký thay đổi cho phiên bản này.";
+      if (m) m.classList.add("open");
+    };
+
+    const verWrap = document.getElementById("releaseVersionWrap");
+    const verList = document.getElementById("releaseVersionList");
+    if (verWrap && verList) {
+      const vers = Array.isArray(info.versions) ? info.versions : [];
+      if (vers.length > 0) {
+        verWrap.style.display = "block";
+        if (emptyHint) emptyHint.style.display = "none";
+        verList.innerHTML = "";
+        vers.forEach((rel) => {
+          const row = document.createElement("div");
+          row.style.cssText = `display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:8px;border:1px solid ${rel.isCurrent ? "var(--primary)" : "var(--border)"};background:${rel.isCurrent ? "var(--primary-soft, rgba(99,102,241,0.12))" : "var(--surface)"};cursor:pointer;`;
+          row.onclick = () => openReleaseModal(rel.version, rel.releaseNotes);
+          const edBg = rel.editionLabel === "Slint Native" ? "rgba(99,102,241,0.16)" : "rgba(245,158,11,0.16)";
+          const edFg = rel.editionLabel === "Slint Native" ? "#818cf8" : "#f59e0b";
+          row.innerHTML = `
+            <strong style="font-size:13px;color:${rel.isCurrent ? "var(--primary-text)" : "var(--text)"};">v${rel.version}</strong>
+            <span style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:${edBg};color:${edFg};">${rel.editionLabel}</span>
+            ${rel.isLatest ? `<span style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(16,185,129,0.15);color:#10b981;">Mới nhất</span>` : ""}
+            ${rel.isCurrent ? `<span style="font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(99,102,241,0.18);color:var(--primary-text);">Đang dùng</span>` : ""}
+            <span style="flex:1;"></span>
+            <span style="font-size:11px;color:var(--text-3);font-family:monospace;">${rel.publishedAt || ""}</span>
+          `;
+          const detailBtn = document.createElement("button");
+          detailBtn.className = "btn btn-ghost btn-sm";
+          detailBtn.innerHTML = `${svgIcon("fileText", 13)} Chi tiết`;
+          detailBtn.onclick = (e) => {
+            e.stopPropagation();
+            openReleaseModal(rel.version, rel.releaseNotes);
+          };
+          row.appendChild(detailBtn);
+          if (!rel.isCurrent && rel.assetDownloadUrl) {
+            const btn = document.createElement("button");
+            btn.className = `btn btn-sm ${rel.isNewer ? "btn-primary" : "btn-outline"}`;
+            btn.innerHTML = `${svgIcon("download", 13)} ${rel.isNewer ? "Cập nhật" : "Quay về bản này"}`;
+            btn.onclick = async (e) => {
+              e.stopPropagation();
+              const progressContainer = document.getElementById("updateProgressContainer");
+              const progressBar = document.getElementById("updateProgressBar");
+              const progressPercent = document.getElementById("updateProgressPercent");
+              const progressStatus = document.getElementById("updateProgressStatus");
+              if (progressContainer) progressContainer.style.display = "block";
+              if (progressBar) progressBar.style.width = "5%";
+              if (progressPercent) progressPercent.textContent = "5%";
+              if (progressStatus) progressStatus.textContent = `Đang tải phiên bản v${rel.version}...`;
+              btn.disabled = true;
+              try {
+                await tauriInvoke("download_and_apply_update", { downloadUrl: rel.assetDownloadUrl });
+              } catch (err) {
+                showToast("Lỗi chuyển phiên bản: " + err, "error");
+                btn.disabled = false;
+              }
+            };
+            row.appendChild(btn);
+          }
+          verList.appendChild(row);
+        });
+      } else {
+        verWrap.style.display = "none";
+        if (emptyHint) {
+          emptyHint.style.display = "block";
+          emptyHint.textContent = info.releaseNotes || "Không có phiên bản nào từ v2.0.1 trở lên.";
+        }
+      }
+    }
 
     if (info.hasUpdate) {
       const pubDate = info.publishedAt ? ` (Ngày phát hành: ${info.publishedAt.slice(0, 10)})` : "";
