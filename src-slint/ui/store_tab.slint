@@ -40,9 +40,11 @@ component StoreItemCard inherits Card {
             }
             VerticalLayout {
                 horizontal-stretch: 1;
+                min-width: 0px;
                 alignment: center;
                 spacing: 3px;
                 Text {
+                    min-width: 0px;
                     text: item.item-name;
                     font-size: 14px;
                     font-weight: 700;
@@ -50,6 +52,7 @@ component StoreItemCard inherits Card {
                     overflow: elide;
                 }
                 Text {
+                    min-width: 0px;
                     text: item.description;
                     font-family: "Cascadia Code";
                     font-size: 11px;
@@ -176,18 +179,24 @@ export component StoreTab inherits VerticalLayout {
                     spacing: 10px;
                     StoreItemCard {
                         horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
                         item: root.items[row-idx * 2];
                         category: root.active-category;
                         install-clicked(id) => { root.install-item(id); }
                     }
                     if (row-idx * 2 + 1) < root.items.length: StoreItemCard {
                         horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
                         item: root.items[row-idx * 2 + 1];
                         category: root.active-category;
                         install-clicked(id) => { root.install-item(id); }
                     }
                     if (row-idx * 2 + 1) >= root.items.length: Rectangle {
                         horizontal-stretch: 1;
+                        min-width: 0px;
+                        preferred-width: 0px;
                     }
                 }
             }

@@ -7,6 +7,31 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+fn load_saved_dir(key: &str) -> Option<String> {
+    let settings = crate::rbw_pro_backend::get_settings_data();
+    let val = settings.get(key).and_then(|v| v.as_str()).unwrap_or("").trim();
+    if !val.is_empty() && PathBuf::from(val).is_dir() {
+        Some(val.to_string())
+    } else {
+        None
+    }
+}
+
+fn save_dir_setting(key: &str, dir: &str) {
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let mut settings = crate::rbw_pro_backend::get_settings_data();
+    if settings.get(key).and_then(|v| v.as_str()) == Some(trimmed) {
+        return;
+    }
+    if let Some(obj) = settings.as_object_mut() {
+        obj.insert(key.to_string(), Value::String(trimmed.to_string()));
+        crate::rbw_pro_backend::save_settings_data(&settings);
+    }
+}
+
 fn build_server_input(win: &MainWindow) -> ftp_explorer::FzServerInput {
     ftp_explorer::FzServerInput {
         id: String::new(),
@@ -58,7 +83,14 @@ fn json_entries_to_rows_filtered(entries: &[Value], selected: &[bool], filter: &
         }
         let is_dir = e.get("isDir").or_else(|| e.get("is_dir")).and_then(|v| v.as_bool()).unwrap_or(false);
         let name = e.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let is_zip = !is_dir && name.to_ascii_lowercase().ends_with(".zip");
+        let lower_name = name.to_ascii_lowercase();
+        let is_zip = !is_dir
+            && (lower_name.ends_with(".zip")
+                || lower_name.ends_with(".tar.gz")
+                || lower_name.ends_with(".tgz")
+                || lower_name.ends_with(".tar")
+                || lower_name.ends_with(".gz")
+                || lower_name.ends_with(".bz2"));
         let sz = e.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
         rows.push(FzFileRow {
             entry_name: SharedString::from(name),
@@ -734,7 +766,8 @@ pub fn init_filezilla_tab(weak: &Weak<MainWindow>, state: &SharedState) {
         if !roots.iter().any(|r| r.eq_ignore_ascii_case("www")) {
             roots.push("www".to_string());
         }
-        let default_local = crate::config::get_www_base_dir().to_string_lossy().to_string();
+        let default_local = load_saved_dir("fz_last_local_dir")
+            .unwrap_or_else(|| crate::config::get_www_base_dir().to_string_lossy().to_string());
         let local_res = ftp_explorer::fz_list_local(default_local.clone()).unwrap_or_else(|_| json!({}));
         let entries = local_res.get("entries").and_then(|v| v.as_array()).cloned().unwrap_or_default();
         let sel = vec![false; entries.len()];
@@ -811,6 +844,9 @@ fn load_local_dir(weak: Weak<MainWindow>, state: SharedState, path: String) {
                     guard.fz_local_selected = next_sel.clone();
                     next_sel
                 };
+                if !actual.trim().is_empty() {
+                    save_dir_setting("fz_last_local_dir", &actual);
+                }
                 let _ = weak.upgrade_in_event_loop(move |win| {
                     let lcrumbs: Vec<String> = actual
                         .replace('\\', "/")
@@ -1372,7 +1408,8 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                     cur_rdir
                 }
             };
-            let default_ldir = win.get_fz_local_path().to_string();
+            let default_ldir = load_saved_dir("fz_last_zip_dir")
+                .unwrap_or_else(|| win.get_fz_local_path().to_string());
             let title = if clean_mode {
                 "Chọn thư mục lưu file ZIP Source + SQL rỗng"
             } else {
@@ -1386,6 +1423,7 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                 return;
             };
             let chosen_str = chosen.to_string_lossy().to_string();
+            save_dir_setting("fz_last_zip_dir", &chosen_str);
             let w_bg = w.clone();
             let ah_bg = ah.clone();
             std::thread::spawn(move || {
@@ -1735,6 +1773,44 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
             std::thread::spawn(move || {
                 open_file_smart(w_bg, st_bg, ah_bg, None, p, true);
             });
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        let ah = app_handle.clone();
+        win.on_fz_local_open_selected(move || {
+            let selected = {
+                let guard = st.lock().unwrap();
+                guard
+                    .fz_local_selected
+                    .iter()
+                    .enumerate()
+                    .find(|(_, &b)| b)
+                    .and_then(|(i, _)| guard.fz_local_entries.get(i))
+                    .and_then(|e| {
+                        let p = e.get("path")?.as_str()?.to_string();
+                        let is_dir = e
+                            .get("isDir")
+                            .or_else(|| e.get("is_dir"))
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        Some((p, is_dir))
+                    })
+            };
+            let Some((p, is_dir)) = selected else {
+                return;
+            };
+            if is_dir {
+                load_local_dir(w.clone(), Arc::clone(&st), p);
+            } else {
+                let w_bg = w.clone();
+                let st_bg = Arc::clone(&st);
+                let ah_bg = ah.clone();
+                std::thread::spawn(move || {
+                    open_file_smart(w_bg, st_bg, ah_bg, None, p, true);
+                });
+            }
         });
     }
     {
@@ -2216,13 +2292,54 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                 return;
             }
             if let Some(win) = w.upgrade() {
-                let srv = if is_local { None } else { Some(build_server_input(&win)) };
+                let srv = if is_local { None } else { Some(active_server_or_ui(&win, &st)) };
                 let w_bg = w.clone();
                 let st_bg = Arc::clone(&st);
                 let ah_bg = ah.clone();
                 std::thread::spawn(move || {
                     open_file_smart(w_bg, st_bg, ah_bg, srv, p, is_local);
                 });
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        let ah = app_handle.clone();
+        win.on_fz_remote_open_selected(move || {
+            let selected = {
+                let guard = st.lock().unwrap();
+                guard
+                    .fz_remote_selected
+                    .iter()
+                    .enumerate()
+                    .find(|(_, &b)| b)
+                    .and_then(|(i, _)| guard.fz_remote_entries.get(i))
+                    .and_then(|e| {
+                        let p = e.get("path")?.as_str()?.to_string();
+                        let is_dir = e
+                            .get("isDir")
+                            .or_else(|| e.get("is_dir"))
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        Some((p, is_dir))
+                    })
+            };
+            let Some((p, is_dir)) = selected else {
+                return;
+            };
+            if let Some(win) = w.upgrade() {
+                let srv = active_server_or_ui(&win, &st);
+                if is_dir {
+                    load_remote_dir(w.clone(), Arc::clone(&st), srv, p, false);
+                } else {
+                    let w_bg = w.clone();
+                    let st_bg = Arc::clone(&st);
+                    let ah_bg = ah.clone();
+                    std::thread::spawn(move || {
+                        open_file_smart(w_bg, st_bg, ah_bg, Some(srv), p, false);
+                    });
+                }
             }
         });
     }
@@ -2299,18 +2416,19 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                 }
             }
             if zp.is_empty() {
-                show_toast(&w, "Chọn tệp .zip trên Host để giải nén", "warn");
+                show_toast(&w, "Chọn tệp nén (.zip, .tar.gz, ...) trên Host để giải nén", "warn");
                 return;
             }
             if let Some(win) = w.upgrade() {
-                let srv = build_server_input(&win);
+                let srv = active_server_or_ui(&win, &st);
                 let dest = win.get_fz_remote_path().to_string();
                 let w_bg = w.clone();
                 let st_bg = Arc::clone(&st);
+                show_toast(&w, "⏳ Đang giải nén trên Host...", "info");
                 std::thread::spawn(move || {
-                    match ftp_explorer::fz_remote_extract_zip(srv.clone(), zp, dest.clone()) {
-                        Ok(_) => {
-                            show_toast(&w_bg, "Đã giải nén ZIP trên Host!", "success");
+                    match ftp_explorer::fz_extract_remote_archive(srv.clone(), zp, dest.clone()) {
+                        Ok(msg) => {
+                            show_toast(&w_bg, &msg, "success");
                             load_remote_dir(w_bg, st_bg, srv, dest, true);
                         }
                         Err(e) => show_toast(&w_bg, &e, "error"),

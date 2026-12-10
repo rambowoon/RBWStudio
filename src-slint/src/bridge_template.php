@@ -2251,8 +2251,13 @@ class RamboWoonBridge
 
         $zipParam = $_POST['file'] ?? ($_GET['file'] ?? ($inputData['file'] ?? ''));
         $zipFile = basename(str_replace('\\', '/', (string)$zipParam));
-        if (empty($zipFile) || substr(strtolower($zipFile), -4) !== '.zip' || !file_exists($zipFile)) {
-            echo json_encode(['status' => 'error', 'message' => 'Không tìm thấy file ZIP cần giải nén trên máy chủ.']);
+        $zipPath = __DIR__ . DIRECTORY_SEPARATOR . $zipFile;
+        if (empty($zipFile) || substr(strtolower($zipFile), -4) !== '.zip') {
+            echo json_encode(['status' => 'error', 'message' => 'Tên file ZIP giải nén không hợp lệ.']);
+            exit;
+        }
+        if (!file_exists($zipPath)) {
+            echo json_encode(['status' => 'error', 'message' => 'Không tìm thấy file ZIP cần giải nén trên máy chủ: ' . $zipFile]);
             exit;
         }
 
@@ -2260,7 +2265,7 @@ class RamboWoonBridge
         $lastErr = '';
 
         if (function_exists('exec')) {
-            $cmd = 'unzip -o ' . escapeshellarg($zipFile) . ' -d . 2>&1';
+            $cmd = 'unzip -o ' . escapeshellarg($zipPath) . ' -d ' . escapeshellarg(__DIR__) . ' 2>&1';
             $out = [];
             $ret = -1;
             @exec($cmd, $out, $ret);
@@ -2273,9 +2278,9 @@ class RamboWoonBridge
 
         if (!$extracted && class_exists('ZipArchive')) {
             $zip = new ZipArchive();
-            $openRes = $zip->open($zipFile);
+            $openRes = $zip->open($zipPath);
             if ($openRes === true) {
-                if ($zip->extractTo('.')) {
+                if ($zip->extractTo(__DIR__)) {
                     $extracted = true;
                 } else {
                     $lastErr = 'ZipArchive extractTo thất bại.';

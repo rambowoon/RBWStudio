@@ -212,6 +212,7 @@ export component FilezillaTab inherits Rectangle {
     callback local-open-explorer();
     callback local-open-explorer-path(string);
     callback local-open-editor(string);
+    callback local-open-selected();
     callback local-read-text(string);
     callback toggle-local-select(int);
     callback select-local-single(int);
@@ -230,6 +231,7 @@ export component FilezillaTab inherits Rectangle {
     callback remote-delete();
     callback remote-chmod(string);
     callback remote-open-editor(string);
+    callback remote-open-selected();
     callback remote-read-text(string);
     callback remote-extract-zip(string);
     callback toggle-remote-select(int);
@@ -291,6 +293,24 @@ export component FilezillaTab inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(ev) => {
+            if (ev.text == Key.Return) {
+                if (root.fz-active-pane == "remote" && root.is-connected && root.remote-selected-count > 0) {
+                    root.remote-open-selected();
+                    return accept;
+                } else if (root.fz-active-pane == "local" && root.local-selected-count > 0) {
+                    root.local-open-selected();
+                    return accept;
+                }
+            }
+            if (ev.text == Key.Backspace) {
+                if (root.fz-active-pane == "remote" && root.is-connected) {
+                    root.remote-up();
+                    return accept;
+                } else if (root.fz-active-pane == "local") {
+                    root.local-up();
+                    return accept;
+                }
+            }
             if (ev.text == Key.Delete) {
                 if (root.fz-active-pane == "remote" && root.is-connected && root.remote-selected-count > 0) {
                     root.remote-delete();
@@ -2241,7 +2261,7 @@ export component FilezillaTab inherits Rectangle {
                 if root.ctx-pane == "local": VerticalLayout {
                     spacing: 1px;
                     CtxMenuItem {
-                        label: "↑ Upload lên Host";
+                        label: "Upload lên Host";
                         is-enabled: root.is-connected;
                         clicked => { root.ctx-open = false; root.upload-selected(); }
                     }
@@ -2314,7 +2334,7 @@ export component FilezillaTab inherits Rectangle {
                         clicked => { root.ctx-open = false; root.download-clean-zip(); }
                     }
                     CtxMenuItem {
-                        label: "↓ Download về Local";
+                        label: "Download về Local";
                         clicked => { root.ctx-open = false; root.download-selected(); }
                     }
                     if !root.ctx-is-dir: CtxMenuItem {
@@ -2326,7 +2346,7 @@ export component FilezillaTab inherits Rectangle {
                         clicked => { root.ctx-open = false; root.remote-read-text(root.ctx-entry-path); }
                     }
                     if root.ctx-is-zip: CtxMenuItem {
-                        label: "Giải nén .zip tại đây";
+                        label: "Giải nén nhanh tại đây";
                         clicked => { root.ctx-open = false; root.remote-extract-zip(root.ctx-entry-path); }
                     }
                     CtxSep {}

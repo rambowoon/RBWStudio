@@ -114,6 +114,8 @@ export component Btn inherits Rectangle {
         }
         Text {
             text: label;
+            min-width: 0px;
+            overflow: elide;
             font-size: small ? 12px : 13px;
             font-weight: 600;
             vertical-alignment: center;

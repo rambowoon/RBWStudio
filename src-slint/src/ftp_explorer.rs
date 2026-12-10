@@ -2867,12 +2867,13 @@ fn bridge_extract_zip_on_remote(
 ) -> Result<(), String> {
     let secret = crate::bridge_security::get_or_create_bridge_secret();
     let temp_bridge_name = format!("rbw_unzip_{}.php", rbw_pro_backend::now_unix());
+    let query_str = format!("?action=extractZip&file={}", url_encode_path(remote_zip_name));
     let urls = infer_bridge_urls_for_remote_dir(
         cfg,
         dest_dir,
         None,
         &temp_bridge_name,
-        "?action=extractZip",
+        &query_str,
     );
     if urls.is_empty() {
         return Err("Không xác định được URL Web của thư mục đích để giải nén qua Bridge".to_string());
@@ -5862,12 +5863,8 @@ pub fn fz_remote_extract_zip(
     zip_path: String,
     dest_dir: String,
 ) -> Result<Value, String> {
-        let cfg = FzServerConfig::from_input(server)?;
-        if !cfg.can_use_da_root() {
-            return Err("Tính năng giải nén trực tiếp trên Host yêu cầu thông tin DirectAdmin trùng với tài khoản FTP.".to_string());
-        }
-        da_extract_zip(&cfg, &zip_path, &dest_dir)?;
-        Ok(json!({ "status": "success" }))
+    let msg = fz_extract_remote_archive(server, zip_path, dest_dir)?;
+    Ok(json!({ "status": "success", "message": msg }))
 }
 
 pub fn fz_enqueue_transfer(app: AppHandle, req: FzTransferRequest) -> Result<Value, String> {
@@ -6315,6 +6312,91 @@ fn stream_http_zip_to_local(
     } else {
         last_err
     })
+}
+
+pub fn fz_extract_remote_archive(
+    server: FzServerInput,
+    archive_path: String,
+    dest_dir: String,
+) -> Result<String, String> {
+    let cfg = FzServerConfig::from_input(server)?;
+    let archive_norm = normalize_remote_path(&archive_path);
+    let file_name = archive_norm
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if file_name.is_empty() {
+        return Err("Đường dẫn file nén không hợp lệ".to_string());
+    }
+    let dest_norm = if dest_dir.trim().is_empty() {
+        archive_norm
+            .rsplit_once('/')
+            .map(|(p, _)| if p.is_empty() { "/" } else { p })
+            .unwrap_or("/")
+            .to_string()
+    } else {
+        normalize_remote_path(&dest_dir)
+    };
+
+    let lower = file_name.to_lowercase();
+    let is_zip = lower.ends_with(".zip");
+    let is_da_archive = is_zip
+        || lower.ends_with(".tar.gz")
+        || lower.ends_with(".tgz")
+        || lower.ends_with(".tar")
+        || lower.ends_with(".gz")
+        || lower.ends_with(".bz2");
+    if !is_da_archive {
+        return Err("Chỉ hỗ trợ giải nén các định dạng .zip, .tar.gz, .tgz, .tar, .gz, .bz2".to_string());
+    }
+
+    let caps = get_host_caps(&cfg.session_key);
+    let can_da_extract = cfg.can_use_da_root() && caps.da_extract_ok != Some(false);
+    let mut da_err_opt: Option<String> = None;
+
+    if can_da_extract {
+        match da_extract_zip(&cfg, &archive_norm, &dest_norm) {
+            Ok(()) => {
+                update_host_caps(&cfg.session_key, |c| c.da_extract_ok = Some(true));
+                if let Ok(mut guard) = dir_cache().lock() {
+                    guard.invalidate_path(&cfg.session_key, &dest_norm);
+                }
+                return Ok(format!("⚡ Đã giải nén nhanh {} bằng DirectAdmin!", file_name));
+            }
+            Err(e) => {
+                update_host_caps(&cfg.session_key, |c| c.da_extract_ok = Some(false));
+                da_err_opt = Some(e);
+            }
+        }
+    }
+
+    if !is_zip {
+        return Err(match da_err_opt {
+            Some(e) => format!(
+                "DirectAdmin không giải nén được ({}); PHP Bridge fallback chỉ hỗ trợ file .zip",
+                e
+            ),
+            None => "Server chưa cấu hình DirectAdmin và PHP Bridge fallback chỉ hỗ trợ file .zip".to_string(),
+        });
+    }
+
+    match bridge_extract_zip_on_remote(&cfg, &dest_norm, &file_name) {
+        Ok(()) => {
+            if let Ok(mut guard) = dir_cache().lock() {
+                guard.invalidate_path(&cfg.session_key, &dest_norm);
+            }
+            Ok(format!("📦 Đã giải nén {} qua PHP Bridge!", file_name))
+        }
+        Err(e) => {
+            if let Some(da_e) = da_err_opt {
+                Err(format!("Giải nén thất bại (DirectAdmin: {}; Bridge: {})", da_e, e))
+            } else {
+                Err(format!("Giải nén qua PHP Bridge thất bại: {}", e))
+            }
+        }
+    }
 }
 
 pub fn fz_download_full_project_zip(

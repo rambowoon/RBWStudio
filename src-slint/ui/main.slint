@@ -556,6 +556,7 @@ export component MainWindow inherits Window {
     callback fz-local-open-explorer();
     callback fz-local-open-explorer-path(string);
     callback fz-local-open-editor(string);
+    callback fz-local-open-selected();
     callback fz-local-read-text(string);
     callback fz-toggle-local-select(int);
     callback fz-select-local-single(int);
@@ -573,6 +574,7 @@ export component MainWindow inherits Window {
     callback fz-remote-delete();
     callback fz-remote-chmod(string);
     callback fz-remote-open-editor(string);
+    callback fz-remote-open-selected();
     callback fz-remote-read-text(string);
     callback fz-remote-extract-zip(string);
     callback fz-toggle-remote-select(int);
@@ -1230,6 +1232,7 @@ export component MainWindow inherits Window {
                     local-open-explorer => { root.fz-local-open-explorer(); }
                     local-open-explorer-path(p) => { root.fz-local-open-explorer-path(p); }
                     local-open-editor(p) => { root.fz-local-open-editor(p); }
+                    local-open-selected => { root.fz-local-open-selected(); }
                     local-read-text(p) => { root.fz-local-read-text(p); }
                     toggle-local-select(i) => { root.fz-toggle-local-select(i); }
                     select-local-single(i) => { root.fz-select-local-single(i); }
@@ -1247,6 +1250,7 @@ export component MainWindow inherits Window {
                     remote-delete => { root.fz-remote-delete(); }
                     remote-chmod(m) => { root.fz-remote-chmod(m); }
                     remote-open-editor(p) => { root.fz-remote-open-editor(p); }
+                    remote-open-selected => { root.fz-remote-open-selected(); }
                     remote-read-text(p) => { root.fz-remote-read-text(p); }
                     remote-extract-zip(p) => { root.fz-remote-extract-zip(p); }
                     toggle-remote-select(i) => { root.fz-toggle-remote-select(i); }
