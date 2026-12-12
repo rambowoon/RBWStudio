@@ -137,7 +137,7 @@ pub fn get_sites_list() -> Vec<SiteInfo> {
         } else if !saved_engine.is_empty() {
             saved_engine
         } else {
-            default_php.clone()
+            "PHP Default".to_string()
         };
 
         let ssl_enabled = *ssl_map.get(&rel_path).or_else(|| ssl_map.get(&name)).unwrap_or(&false);

@@ -537,6 +537,8 @@ pub fn find_executable_recursive(dir: &Path, exe_names: &[&str]) -> Option<PathB
 pub fn get_site_php_port(php_version: &str, settings: &AppSettings) -> u16 {
     let versions = list_installed_versions("php");
     if php_version.is_empty()
+        || php_version == "Default"
+        || php_version == "PHP Default"
         || php_version == "Mặc định (Default)"
         || php_version.eq_ignore_ascii_case(&settings.active_php_version)
     {

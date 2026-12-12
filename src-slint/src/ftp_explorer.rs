@@ -6188,15 +6188,15 @@ fn call_remote_package_post(
     secret: &str,
     proj_slug: &str,
     clean_mode: bool,
+    sql_name: &str,
 ) -> Result<Value, String> {
     let mut form: Vec<(&str, &str)> = vec![
         ("project_name", proj_slug),
+        ("sql_name", sql_name),
         (crate::bridge_security::BRIDGE_POST_TOKEN_FIELD, secret),
     ];
     if !clean_mode {
         form.push(("full", "1"));
-    } else {
-        form.push(("sql_name", "database.sql"));
     }
     let resp = client
         .post(url)
@@ -6596,10 +6596,11 @@ pub fn fz_download_full_project_zip(
             .build()
             .unwrap_or_else(|_| reqwest::blocking::Client::new());
 
+        let sql_name = format!("{}.sql", local_zip_name.trim_end_matches(".zip"));
         let mut pkg_res: Option<Value> = None;
         let mut last_err = String::new();
         for (u, _) in &bridge_urls {
-            match call_remote_package_post(u, &http_client, &secret, &proj_slug, clean_mode) {
+            match call_remote_package_post(u, &http_client, &secret, &proj_slug, clean_mode, &sql_name) {
                 Ok(v) => {
                     pkg_res = Some(v);
                     break;
@@ -6621,7 +6622,7 @@ pub fn fz_download_full_project_zip(
                             .timeout(Duration::from_secs(300))
                             .build()
                         {
-                            match call_remote_package_post(u, &resolved_client, &secret, &proj_slug, clean_mode) {
+                            match call_remote_package_post(u, &resolved_client, &secret, &proj_slug, clean_mode, &sql_name) {
                                 Ok(v) => {
                                     pkg_res = Some(v);
                                     break 'ip_loop;

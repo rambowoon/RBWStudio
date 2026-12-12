@@ -1216,7 +1216,7 @@ pub fn save_dynamic_image_as_webp_with_options(
     }
     let has_alpha = rgba.pixels().any(|p| p[3] < 255);
 
-    let encoded = if quality > 100 {
+    let encoded = if quality >= 100 && !deep {
         if has_alpha {
             webp::Encoder::from_rgba(rgba.as_raw(), w, h).encode_lossless()
         } else {
@@ -1226,11 +1226,19 @@ pub fn save_dynamic_image_as_webp_with_options(
     } else {
         let q = if deep { quality.min(92) } else { quality };
         let q_f32 = q.clamp(1, 100) as f32;
+        let mut cfg = webp::WebPConfig::new().map_err(|_| "Không khởi tạo được WebPConfig".to_string())?;
+        cfg.quality = q_f32;
+        cfg.use_sharp_yuv = 1;
+        cfg.method = 4;
         if has_alpha {
-            webp::Encoder::from_rgba(rgba.as_raw(), w, h).encode(q_f32)
+            webp::Encoder::from_rgba(rgba.as_raw(), w, h)
+                .encode_advanced(&cfg)
+                .map_err(|e| format!("Lỗi nén WebP RGBA: {:?}", e))?
         } else {
             let rgb = work_img.to_rgb8();
-            webp::Encoder::from_rgb(rgb.as_raw(), w, h).encode(q_f32)
+            webp::Encoder::from_rgb(rgb.as_raw(), w, h)
+                .encode_advanced(&cfg)
+                .map_err(|e| format!("Lỗi nén WebP RGB: {:?}", e))?
         }
     };
 
@@ -3227,6 +3235,30 @@ pub fn handle_install_font(
             }
         }
         if src_urls.is_empty() {
+            for ext in ["ttf", "otf"] {
+                if let Some(src) = resolve_local_font_file_path(font_id.trim(), v, ext) {
+                    let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or("font").to_string();
+                    if let Ok(raw_bytes) = fs::read(&src) {
+                        if let Ok(woff_bytes) = convert_ttf_to_woff(&raw_bytes) {
+                            let woff_name = format!("{}.woff", stem);
+                            let dest = fonts_dir.join(&woff_name);
+                            if fs::write(&dest, woff_bytes).is_ok() {
+                                src_urls.push(format!("url('../fonts/{}') format('woff')", woff_name));
+                                break;
+                            }
+                        }
+                        let orig_name = src.file_name().and_then(|s| s.to_str()).unwrap_or("font.ttf").to_string();
+                        let dest = fonts_dir.join(&orig_name);
+                        if fs::copy(&src, &dest).is_ok() {
+                            let fmt = if ext == "otf" { "opentype" } else { "truetype" };
+                            src_urls.push(format!("url('../fonts/{}') format('{}')", orig_name, fmt));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if src_urls.is_empty() {
             continue;
         }
         let weight = v.trim_end_matches(['i', 'I']);
@@ -3244,13 +3276,106 @@ pub fn handle_install_font(
     }
 
     if installed_count == 0 {
-        return json!({ "status": "error", "message": "Không tìm thấy tệp font nguồn (.woff/.woff2) cho các biến thể đã chọn" });
+        return json!({ "status": "error", "message": "Không tìm thấy tệp font nguồn (.woff/.woff2/.ttf/.otf) cho các biến thể đã chọn" });
     }
     let _ = fs::write(&css_file, css);
     json!({
         "status": "success",
         "message": format!("Đã cài đặt {} biến thể font '{}' vào dự án!", installed_count, clean_family)
     })
+}
+
+fn convert_ttf_to_woff(font_bytes: &[u8]) -> Result<Vec<u8>, String> {
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+
+    if font_bytes.len() < 12 {
+        return Err("File font không hợp lệ (quá ngắn).".to_string());
+    }
+    let flavor = u32::from_be_bytes([font_bytes[0], font_bytes[1], font_bytes[2], font_bytes[3]]);
+    let num_tables = u16::from_be_bytes([font_bytes[4], font_bytes[5]]) as usize;
+    if font_bytes.len() < 12 + num_tables * 16 {
+        return Err("Bảng SFNT trong font không hợp lệ.".to_string());
+    }
+
+    struct TableRecord {
+        tag: [u8; 4],
+        orig_checksum: u32,
+        offset: usize,
+        orig_length: usize,
+        comp_data: Vec<u8>,
+    }
+
+    let mut records: Vec<TableRecord> = Vec::with_capacity(num_tables);
+    for i in 0..num_tables {
+        let pos = 12 + i * 16;
+        let tag = [font_bytes[pos], font_bytes[pos + 1], font_bytes[pos + 2], font_bytes[pos + 3]];
+        let orig_checksum = u32::from_be_bytes([font_bytes[pos + 4], font_bytes[pos + 5], font_bytes[pos + 6], font_bytes[pos + 7]]);
+        let offset = u32::from_be_bytes([font_bytes[pos + 8], font_bytes[pos + 9], font_bytes[pos + 10], font_bytes[pos + 11]]) as usize;
+        let orig_length = u32::from_be_bytes([font_bytes[pos + 12], font_bytes[pos + 13], font_bytes[pos + 14], font_bytes[pos + 15]]) as usize;
+
+        if offset + orig_length > font_bytes.len() {
+            return Err("Dữ liệu bảng SFNT vượt quá kích thước file.".to_string());
+        }
+        let raw_slice = &font_bytes[offset..offset + orig_length];
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        let _ = encoder.write_all(raw_slice);
+        let compressed = encoder.finish().unwrap_or_default();
+        let comp_data = if !compressed.is_empty() && compressed.len() < orig_length {
+            compressed
+        } else {
+            raw_slice.to_vec()
+        };
+        records.push(TableRecord { tag, orig_checksum, offset, orig_length, comp_data });
+    }
+
+    records.sort_by_key(|r| r.offset);
+    let header_size = 44usize;
+    let dir_size = num_tables * 20;
+    let mut current_data_offset = header_size + dir_size;
+    let mut total_sfnt_size = 12 + num_tables * 16;
+    for r in &records {
+        total_sfnt_size += (r.orig_length + 3) & !3;
+        current_data_offset += (r.comp_data.len() + 3) & !3;
+    }
+
+    let mut out: Vec<u8> = Vec::with_capacity(current_data_offset);
+    out.extend_from_slice(b"wOFF");
+    out.extend_from_slice(&flavor.to_be_bytes());
+    out.extend_from_slice(&(current_data_offset as u32).to_be_bytes());
+    out.extend_from_slice(&(num_tables as u16).to_be_bytes());
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&(total_sfnt_size as u32).to_be_bytes());
+    out.extend_from_slice(&1u16.to_be_bytes());
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+    out.extend_from_slice(&0u32.to_be_bytes());
+
+    let mut running_offset = (header_size + dir_size) as u32;
+    let mut offsets: Vec<u32> = Vec::with_capacity(num_tables);
+    for r in &records {
+        offsets.push(running_offset);
+        running_offset += ((r.comp_data.len() + 3) & !3) as u32;
+    }
+    for (idx, r) in records.iter().enumerate() {
+        out.extend_from_slice(&r.tag);
+        out.extend_from_slice(&offsets[idx].to_be_bytes());
+        out.extend_from_slice(&(r.comp_data.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(r.orig_length as u32).to_be_bytes());
+        out.extend_from_slice(&r.orig_checksum.to_be_bytes());
+    }
+    for r in &records {
+        out.extend_from_slice(&r.comp_data);
+        let pad = ((r.comp_data.len() + 3) & !3) - r.comp_data.len();
+        for _ in 0..pad {
+            out.push(0);
+        }
+    }
+    Ok(out)
 }
 
 pub fn handle_install_converted_fonts(project_name: &str, category: &str, body_obj: &Map<String, Value>) -> Value {
@@ -8287,7 +8412,8 @@ pub fn handle_deploy_new_project(
     json!({
         "status": "success",
         "message": ok_msg,
-        "db_name": db_name
+        "db_name": db_name,
+        "project_path": target_dir.to_string_lossy().to_string()
     })
 }
 
@@ -14984,7 +15110,14 @@ pub fn dispatch(req: ProDispatchRequest) -> Value {
             }
             let source_key = get_param("sourceKey");
             let job_id = get_param("jobId");
-            handle_deploy_new_project(&proj_name, &category, &source_key, &job_id)
+            let open_vs = body_obj.get("open_vscode").and_then(|v| v.as_bool()).unwrap_or(false);
+            let res = handle_deploy_new_project(&proj_name, &category, &source_key, &job_id);
+            if open_vs && res.get("status").and_then(|v| v.as_str()) == Some("success") {
+                if let Some(p) = res.get("project_path").and_then(|v| v.as_str()) {
+                    let _ = crate::sites::open_in_vscode(p);
+                }
+            }
+            res
         }
         "getLogs" => {
             let job_id = get_param("jobId");

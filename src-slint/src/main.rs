@@ -83,6 +83,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // 3. Startup directories & SMTP sandbox
     config::ensure_directories();
+    let _ = db::init_database();
     mail::start_smtp_server();
 
     let args: Vec<String> = std::env::args().collect();

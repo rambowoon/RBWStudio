@@ -1163,14 +1163,10 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                 let mut extra = Map::new();
                 extra.insert("projectName".to_string(), json!(name.clone()));
                 extra.insert("category".to_string(), json!(cat.clone()));
+                extra.insert("open_vscode".to_string(), json!(open_vs));
                 if !db.is_empty() {
                     extra.insert("db_name".to_string(), json!(db));
                 }
-
-                let w_vs = w.clone();
-                let st_vs = Arc::clone(&st);
-                let name_vs = name.clone();
-                let cat_vs = cat.clone();
 
                 run_step_job_flow(
                     w.clone(),
@@ -1188,21 +1184,6 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
                     ],
                     extra,
                 );
-
-                if open_vs {
-                    std::thread::spawn(move || {
-                        for _ in 0..60 {
-                            std::thread::sleep(std::time::Duration::from_millis(500));
-                            if let Some(p) = rbw_pro_backend::find_project(&name_vs, Some(&cat_vs)) {
-                                if std::path::Path::new(&p.path).exists() {
-                                    let _ = sites::open_in_vscode(&p.path);
-                                    break;
-                                }
-                            }
-                        }
-                        let _ = (w_vs, st_vs);
-                    });
-                }
             }
         });
     }

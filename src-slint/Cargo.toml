@@ -1,6 +1,6 @@
 [package]
 name = "rbwstudio"
-version = "3.0.0"
+version = "3.0.1"
 description = "RBWStudio - Cross-Platform Portable Web Server Manager (Rust + Slint)"
 authors = ["RamboWoon"]
 edition = "2021"

@@ -1543,11 +1543,19 @@ class RamboWoonBridge
             $dbConfig = $this->getDbConfig();
         }
 
+        $requestedSqlName = $_POST['sql_name'] ?? ($_GET['sql_name'] ?? ($inputData['sql_name'] ?? ''));
+        $requestedSqlName = basename(str_replace('\\', '/', (string)$requestedSqlName));
+        $requestedSqlName = preg_replace('/[^a-zA-Z0-9_.-]/', '', $requestedSqlName);
+        if (empty($requestedSqlName) || substr(strtolower($requestedSqlName), -4) !== '.sql') {
+            $requestedSqlName = '';
+        }
+
         if ($isFull) {
             @set_time_limit(0);
             @ini_set('memory_limit', '512M');
 
-            $sqlFile = $projectName . '.sql';
+            $zipFile = $projectName . '_full_' . time() . '.zip';
+            $sqlFile = !empty($requestedSqlName) ? $requestedSqlName : (pathinfo($zipFile, PATHINFO_FILENAME) . '.sql');
             @unlink($sqlFile);
             $dbExported = false;
             if (!empty($dbConfig['name'])) {
@@ -1561,7 +1569,6 @@ class RamboWoonBridge
                 }
             }
 
-            $zipFile = $projectName . '_full_' . time() . '.zip';
             @unlink($zipFile);
             if (!$this->packageSource($zipFile, false)) {
                 @unlink($sqlFile);

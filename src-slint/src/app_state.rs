@@ -152,7 +152,9 @@ pub fn decode_thumbnail_rgba(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
         .decode()
         .ok()
         .or_else(|| image::open(path).ok())?;
-    let thumb = img.thumbnail(112, 88).to_rgba8();
+    let thumb = img
+        .resize(240, 180, image::imageops::FilterType::CatmullRom)
+        .to_rgba8();
     let (w, h) = thumb.dimensions();
     if w == 0 || h == 0 {
         return None;

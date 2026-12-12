@@ -26,7 +26,11 @@ fn open_configured_connection() -> Result<Connection> {
          PRAGMA synchronous = NORMAL;
          PRAGMA temp_store = MEMORY;
          PRAGMA cache_size = -8000;
-         PRAGMA foreign_keys = ON;",
+         PRAGMA foreign_keys = ON;
+         CREATE TABLE IF NOT EXISTS settings (
+             key TEXT PRIMARY KEY,
+             value TEXT NOT NULL
+         );",
     )?;
     Ok(conn)
 }
