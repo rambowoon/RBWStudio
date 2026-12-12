@@ -73,7 +73,7 @@ export component Btn inherits Rectangle {
 
     height: small ? 30px : 32px;
     border-radius: 8px;
-    opacity: is-enabled ? 1.0 : 0.5;
+    opacity: is-enabled ? 1.0 : 0.6;
     border-width: (variant == "primary" || variant == "success") ? 0px : 1px;
     border-color:
         active ? Theme.primary :
@@ -81,9 +81,9 @@ export component Btn inherits Rectangle {
         variant == "ghost" ? (ta.has-hover ? Theme.border-strong : Theme.border) :
         (ta.has-hover ? Theme.text-muted : Theme.border-strong);
     background:
-        !is-enabled ? Theme.surface-3 :
         variant == "primary" ? Theme.primary-grad :
-        variant == "success" ? (ta.has-hover ? Theme.success.brighter(0.08) : Theme.success) :
+        variant == "success" ? (ta.has-hover && is-enabled ? Theme.success.brighter(0.08) : Theme.success) :
+        !is-enabled ? Theme.surface-3 :
         (variant == "danger" || variant == "danger-ghost") ? (ta.has-hover ? Theme.danger-soft : transparent) :
         active ? Theme.primary-soft :
         variant == "ghost" ? (ta.has-hover ? Theme.surface-3 : transparent) :
@@ -107,8 +107,8 @@ export component Btn inherits Rectangle {
                 size: small ? 13px : 14px;
                 transform-rotation: root.icon-spin ? (Math.mod(animation-tick() / 1ms, 900) / 900 * 360deg) : 0deg;
                 icon-color:
-                    !root.is-enabled ? Theme.text-muted :
                     (root.variant == "primary" || root.variant == "success") ? #FFFFFF :
+                    !root.is-enabled ? Theme.text-muted :
                     (root.variant == "danger" || root.variant == "danger-ghost") ? Theme.danger-text :
                     root.active ? Theme.primary-text :
                     Theme.text-primary;
@@ -123,8 +123,8 @@ export component Btn inherits Rectangle {
             vertical-alignment: center;
             horizontal-alignment: center;
             color:
-                !is-enabled ? Theme.text-muted :
                 (variant == "primary" || variant == "success") ? #FFFFFF :
+                !is-enabled ? Theme.text-muted :
                 (variant == "danger" || variant == "danger-ghost") ? Theme.danger-text :
                 active ? Theme.primary-text :
                 Theme.text-primary;
