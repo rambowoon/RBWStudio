@@ -3192,6 +3192,8 @@ export component ProTab inherits VerticalLayout {
                                 HorizontalLayout {
                                     padding-left: 8px;
                                     padding-right: 8px;
+                                    padding-top: 4px;
+                                    padding-bottom: 4px;
                                     spacing: 2px;
                                     alignment: start;
                                     Rectangle {
@@ -3216,6 +3218,7 @@ export component ProTab inherits VerticalLayout {
                                     for seg[cidx] in root.fm-crumbs: HorizontalLayout {
                                         spacing: 2px;
                                         if cidx > 0: Text {
+                                            height: 24px;
                                             text: "/";
                                             font-family: "Cascadia Code";
                                             font-size: 12px;
