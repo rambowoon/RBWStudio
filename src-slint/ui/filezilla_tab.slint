@@ -216,6 +216,7 @@ export component FilezillaTab inherits Rectangle {
     callback local-read-text(string);
     callback toggle-local-select(int);
     callback select-local-single(int);
+    callback select-local-range(int, int);
     callback upload-selected();
 
     callback remote-navigate(string);
@@ -236,6 +237,7 @@ export component FilezillaTab inherits Rectangle {
     callback remote-extract-zip(string);
     callback toggle-remote-select(int);
     callback select-remote-single(int);
+    callback select-remote-range(int, int);
     callback download-selected();
     callback save-inline-text();
     callback copy-text(string);
@@ -281,6 +283,9 @@ export component FilezillaTab inherits Rectangle {
     in-out property <length> fz-drag-y: 0px;
     private property <bool> fz-did-drag: false;
     private property <bool> fz-ctrl-down: false;
+    private property <bool> fz-shift-down: false;
+    private property <int> fz-local-anchor: -1;
+    private property <int> fz-remote-anchor: -1;
     private property <string> fz-hover-pane: "";
     private property <int> fz-hover-row: -2;     // -1: ".." parent row, >=0: folder row, -2: pane body
     private property <string> fz-hover-dir: "";  // "__PARENT__" | target folder path | ""
@@ -565,38 +570,6 @@ export component FilezillaTab inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 Btn { small: true; label: "Chẩn đoán"; clicked => { root.diagnose-server(); } }
-            }
-        }
-    }
-
-    // INLINE TEXT QUICK EDITOR
-    if root.text-editor-open: Rectangle {
-        height: 230px;
-        border-radius: 10px;
-        background: Theme.surface;
-        border-width: 1px;
-        border-color: Theme.primary;
-        VerticalLayout {
-            padding: 10px;
-            spacing: 8px;
-            HorizontalLayout {
-                spacing: 8px;
-                Text {
-                    horizontal-stretch: 1;
-                    text: "Sửa nhanh: " + root.text-editor-title;
-                    font-size: 13px;
-                    font-weight: 700;
-                    color: Theme.text-primary;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                Btn { small: true; label: "Lưu thay đổi"; variant: "primary"; clicked => { root.save-inline-text(); } }
-                Btn { small: true; label: "Đóng"; variant: "ghost"; clicked => { root.text-editor-open = false; } }
-            }
-            CustomTextArea {
-                vertical-stretch: 1;
-                text <=> root.text-editor-content;
-                mono: true;
             }
         }
     }
@@ -1038,10 +1011,14 @@ export component FilezillaTab inherits Rectangle {
                                 clicked => {
                                     if (root.fz-did-drag) {
                                         root.fz-did-drag = false;
+                                    } else if (root.fz-shift-down && root.fz-local-anchor >= 0) {
+                                        root.select-local-range(root.fz-local-anchor, idx);
                                     } else if (root.fz-ctrl-down) {
                                         root.toggle-local-select(idx);
+                                        root.fz-local-anchor = idx;
                                     } else {
                                         root.select-local-single(idx);
+                                        root.fz-local-anchor = idx;
                                     }
                                 }
                                 double-clicked => {
@@ -1074,6 +1051,7 @@ export component FilezillaTab inherits Rectangle {
                                     if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
                                         root.fz-did-drag = false;
                                         root.fz-ctrl-down = ev.modifiers.control;
+                                        root.fz-shift-down = ev.modifiers.shift;
                                     }
                                     if (ev.kind == PointerEventKind.up && root.fz-dragging) {
                                         root.drag-drop-execute(root.fz-hover-pane, root.fz-hover-dir);
@@ -1653,10 +1631,14 @@ export component FilezillaTab inherits Rectangle {
                                 clicked => {
                                     if (root.fz-did-drag) {
                                         root.fz-did-drag = false;
+                                    } else if (root.fz-shift-down && root.fz-remote-anchor >= 0) {
+                                        root.select-remote-range(root.fz-remote-anchor, idx);
                                     } else if (root.fz-ctrl-down) {
                                         root.toggle-remote-select(idx);
+                                        root.fz-remote-anchor = idx;
                                     } else {
                                         root.select-remote-single(idx);
+                                        root.fz-remote-anchor = idx;
                                     }
                                 }
                                 double-clicked => {
@@ -1689,6 +1671,7 @@ export component FilezillaTab inherits Rectangle {
                                     if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
                                         root.fz-did-drag = false;
                                         root.fz-ctrl-down = ev.modifiers.control;
+                                        root.fz-shift-down = ev.modifiers.shift;
                                     }
                                     if (ev.kind == PointerEventKind.up && root.fz-dragging) {
                                         root.drag-drop-execute(root.fz-hover-pane, root.fz-hover-dir);

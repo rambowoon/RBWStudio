@@ -338,6 +338,17 @@ export component MainWindow inherits Window {
     in-out property <bool> pro-fm-select-all: false;
     in-out property <string> pro-fm-editor-path: "";
     in-out property <string> pro-fm-editor-content: "";
+    in-out property <bool> editor-search-open: false;
+    in-out property <bool> editor-replace-open: false;
+    in-out property <string> editor-search-query: "";
+    in-out property <string> editor-replace-text: "";
+    in-out property <bool> editor-case-sensitive: false;
+    in-out property <string> editor-match-status: "";
+    in-out property <int> editor-match-index: -1;
+    in-out property <int> editor-sel-start: -1;
+    in-out property <int> editor-sel-end: -1;
+    in-out property <int> editor-sel-tick: 0;
+    in-out property <bool> editor-sel-focus: false;
     in-out property <string> pro-sync-env: "demo";
     in-out property <bool> pro-sync-clear-data: false;
     in-out property <bool> pro-sync-is-scanning: false;
@@ -560,6 +571,7 @@ export component MainWindow inherits Window {
     callback fz-local-read-text(string);
     callback fz-toggle-local-select(int);
     callback fz-select-local-single(int);
+    callback fz-select-local-range(int, int);
     callback fz-upload-selected();
     callback fz-remote-navigate(string);
     callback fz-remote-crumb-clicked(int);
@@ -579,8 +591,12 @@ export component MainWindow inherits Window {
     callback fz-remote-extract-zip(string);
     callback fz-toggle-remote-select(int);
     callback fz-select-remote-single(int);
+    callback fz-select-remote-range(int, int);
     callback fz-download-selected();
     callback fz-save-inline-text();
+    callback editor-find(int);
+    callback editor-replace-one();
+    callback editor-replace-all();
     callback fz-copy-text(string);
     callback fz-confirm-upload-edited();
     callback fz-ext-save-confirm();
@@ -1236,6 +1252,7 @@ export component MainWindow inherits Window {
                     local-read-text(p) => { root.fz-local-read-text(p); }
                     toggle-local-select(i) => { root.fz-toggle-local-select(i); }
                     select-local-single(i) => { root.fz-select-local-single(i); }
+                    select-local-range(a, b) => { root.fz-select-local-range(a, b); }
                     upload-selected => { root.fz-upload-selected(); }
                     remote-navigate(p) => { root.fz-remote-navigate(p); }
                     remote-crumb-clicked(i) => { root.fz-remote-crumb-clicked(i); }
@@ -1255,6 +1272,7 @@ export component MainWindow inherits Window {
                     remote-extract-zip(p) => { root.fz-remote-extract-zip(p); }
                     toggle-remote-select(i) => { root.fz-toggle-remote-select(i); }
                     select-remote-single(i) => { root.fz-select-remote-single(i); }
+                    select-remote-range(a, b) => { root.fz-select-remote-range(a, b); }
                     download-selected => { root.fz-download-selected(); }
                     save-inline-text => { root.fz-save-inline-text(); }
                     copy-text(t) => { root.fz-copy-text(t); }
@@ -1632,6 +1650,22 @@ export component MainWindow inherits Window {
         fm-editor-path <=> root.pro-fm-editor-path;
         fm-editor-content <=> root.pro-fm-editor-content;
         fm-save-file => { root.pro-fm-save-file(); }
+        fz-editor-path: root.fz-text-editor-title;
+        fz-editor-content <=> root.fz-text-editor-content;
+        fz-save-inline-text => { root.fz-save-inline-text(); }
+        editor-search-open <=> root.editor-search-open;
+        editor-replace-open <=> root.editor-replace-open;
+        editor-search-query <=> root.editor-search-query;
+        editor-replace-text <=> root.editor-replace-text;
+        editor-case-sensitive <=> root.editor-case-sensitive;
+        editor-match-status: root.editor-match-status;
+        editor-sel-start: root.editor-sel-start;
+        editor-sel-end: root.editor-sel-end;
+        editor-sel-tick: root.editor-sel-tick;
+        editor-sel-focus: root.editor-sel-focus;
+        editor-find(dir) => { root.editor-find(dir); }
+        editor-replace-one => { root.editor-replace-one(); }
+        editor-replace-all => { root.editor-replace-all(); }
         cfg-editor-title: root.modal-cfg-title;
         cfg-editor-path: root.modal-cfg-path;
         cfg-editor-content <=> root.modal-cfg-content;

@@ -148,6 +148,10 @@ pub fn get_data_file_path(filename: &str) -> PathBuf {
 
 const EMBEDDED_ASSETS: &[(&str, &[u8])] = &[
     (
+        "ssl/cacert.pem",
+        include_bytes!("../../ssl/cacert.pem"),
+    ),
+    (
         "config/rbwmanager/rbw_autologin.template.php",
         include_bytes!("../../config/rbwmanager/rbw_autologin.template.php"),
     ),

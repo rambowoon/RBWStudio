@@ -2062,6 +2062,14 @@ impl MaybeAppHandle {
     }
 }
 
+#[derive(Clone)]
+struct FzFullZipRetry {
+    server: FzServerInput,
+    remote_dir: String,
+    local_dest_dir: String,
+    clean: Option<bool>,
+}
+
 struct TransferQueueInner {
     next_id: u64,
     jobs: Vec<TransferJob>,
@@ -2072,6 +2080,7 @@ struct TransferQueueInner {
     last_emit: Instant,
     created_remote_dirs: HashSet<(String, String)>,
     retry_reqs: HashMap<u64, FzTransferRequest>,
+    full_zip_retry_reqs: HashMap<u64, FzFullZipRetry>,
 }
 
 impl Default for TransferQueueInner {
@@ -2086,6 +2095,7 @@ impl Default for TransferQueueInner {
             last_emit: Instant::now() - Duration::from_secs(1),
             created_remote_dirs: HashSet::new(),
             retry_reqs: HashMap::new(),
+            full_zip_retry_reqs: HashMap::new(),
         }
     }
 }
@@ -5908,6 +5918,7 @@ pub fn fz_cancel_transfer(app: AppHandle, job_id: Option<u64>) -> Result<Value, 
 pub fn fz_retry_failed(app: AppHandle, job_id: Option<u64>) -> Result<Value, String> {
     let mgr = Arc::clone(transfer_manager());
     let mut to_re_enqueue: Vec<FzTransferRequest> = Vec::new();
+    let mut to_re_zip: Vec<FzFullZipRetry> = Vec::new();
     if let Ok(mut guard) = mgr.inner.lock() {
         let mut remove_ids: HashSet<u64> = HashSet::new();
         for idx in 0..guard.jobs.len() {
@@ -5918,6 +5929,11 @@ pub fn fz_retry_failed(app: AppHandle, job_id: Option<u64>) -> Result<Value, Str
                 None => true,
             };
             if match_target && (j_status == "failed" || j_status == "cancelled") {
+                if let Some(zreq) = guard.full_zip_retry_reqs.remove(&j_id) {
+                    remove_ids.insert(j_id);
+                    to_re_zip.push(zreq);
+                    continue;
+                }
                 if let Some(req) = guard.retry_reqs.remove(&j_id) {
                     remove_ids.insert(j_id);
                     to_re_enqueue.push(req);
@@ -5926,7 +5942,9 @@ pub fn fz_retry_failed(app: AppHandle, job_id: Option<u64>) -> Result<Value, Str
                 let j = &mut guard.jobs[idx];
                 let invalid_single = j.local_path.is_empty()
                     || j.remote_path.is_empty()
-                    || (j.direction == "upload" && Path::new(&j.local_path).is_dir());
+                    || (j.direction == "upload" && Path::new(&j.local_path).is_dir())
+                    || (j.direction == "download"
+                        && j.remote_path.trim_end_matches('/').rsplit('/').next() == Some("public_html"));
                 if invalid_single {
                     continue;
                 }
@@ -5941,9 +5959,12 @@ pub fn fz_retry_failed(app: AppHandle, job_id: Option<u64>) -> Result<Value, Str
             guard.jobs.retain(|j| !remove_ids.contains(&j.id));
         }
     }
-    let handle = MaybeAppHandle::from_app(app);
+    let handle = MaybeAppHandle::from_app(app.clone());
     for req in to_re_enqueue {
         let _ = enqueue_transfer_internal(handle.clone(), req);
+    }
+    for zreq in to_re_zip {
+        let _ = fz_download_full_project_zip(app.clone(), zreq.server, zreq.remote_dir, zreq.local_dest_dir, zreq.clean);
     }
     mgr.maybe_emit(&handle, true);
     mgr.spawn_workers_if_needed(handle);
@@ -6407,6 +6428,12 @@ pub fn fz_download_full_project_zip(
     clean: Option<bool>,
 ) -> Result<Value, String> {
     let clean_mode = clean.unwrap_or(false);
+    let retry_entry = FzFullZipRetry {
+        server: server.clone(),
+        remote_dir: remote_dir.clone(),
+        local_dest_dir: local_dest_dir.clone(),
+        clean,
+    };
     let cfg = FzServerConfig::from_input(server)?;
     let norm_remote = normalize_remote_path(&remote_dir);
     let local_dir_path = PathBuf::from(local_dest_dir.trim());
@@ -6495,6 +6522,7 @@ pub fn fz_download_full_project_zip(
             },
             cancel_flag: Arc::clone(&cancel_flag),
         });
+        guard.full_zip_retry_reqs.insert(id, retry_entry);
         id
     };
 
@@ -6740,6 +6768,7 @@ pub fn fz_download_full_project_zip(
         match dl_res {
             Ok(bytes) => {
                 if let Ok(mut guard) = mgr.inner.lock() {
+                    guard.full_zip_retry_reqs.remove(&job_id);
                     if let Some(j) = guard.jobs.iter_mut().find(|x| x.id == job_id) {
                         j.total_bytes = bytes.max(j.total_bytes);
                         j.batch_note = if clean_mode {

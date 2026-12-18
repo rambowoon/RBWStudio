@@ -5437,6 +5437,10 @@ fn run_deploy_demo_flow(
                 let _ = w_bg.upgrade_in_event_loop(move |win| {
                     win.set_pro_fm_editor_path(SharedString::from(p));
                     win.set_pro_fm_editor_content(SharedString::from(content));
+                    win.set_editor_search_open(false);
+                    win.set_editor_replace_open(false);
+                    win.set_editor_match_status(SharedString::from(""));
+                    win.set_editor_match_index(-1);
                     win.set_active_modal(SharedString::from("pro-fm-editor"));
                 });
             });

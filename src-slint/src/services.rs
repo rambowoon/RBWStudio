@@ -693,6 +693,40 @@ fn ensure_ioncube_in_php_ini(php_dir: &Path, base: &Path, content: &mut String) 
     true
 }
 
+fn ensure_ca_bundle_in_php_ini(base: &Path, content: &mut String) -> bool {
+    let ca_path = base.join("ssl").join("cacert.pem");
+    if !ca_path.is_file() {
+        return false;
+    }
+    let ca_fwd = ca_path.to_string_lossy().replace('\\', "/");
+    let curl_line = format!("curl.cainfo = \"{}\"", ca_fwd);
+    let ssl_line = format!("openssl.cafile = \"{}\"", ca_fwd);
+    let has_curl = content.lines().any(|l| {
+        let t = l.trim();
+        !t.starts_with(';') && t.starts_with("curl.cainfo") && t.contains(&ca_fwd)
+    });
+    let has_ssl = content.lines().any(|l| {
+        let t = l.trim();
+        !t.starts_with(';') && t.starts_with("openssl.cafile") && t.contains(&ca_fwd)
+    });
+    if has_curl && has_ssl {
+        return false;
+    }
+    let mut lines: Vec<String> = content
+        .lines()
+        .filter(|l| {
+            let t = l.trim();
+            !( !t.starts_with(';') && (t.starts_with("curl.cainfo") || t.starts_with("openssl.cafile")) )
+        })
+        .map(|l| l.to_string())
+        .collect();
+    lines.push("; RBWStack CA Bundle".to_string());
+    lines.push(curl_line);
+    lines.push(ssl_line);
+    *content = lines.join("\n") + "\n";
+    true
+}
+
 pub fn configure_php(php_dir: &Path) {
     let base = config::get_base_dir();
     let _ = fs::create_dir_all(php_dir);
@@ -778,6 +812,9 @@ pub fn configure_php(php_dir: &Path) {
         }
 
         if ensure_ioncube_in_php_ini(php_dir, &base, &mut content) {
+            ini_changed = true;
+        }
+        if ensure_ca_bundle_in_php_ini(&base, &mut content) {
             ini_changed = true;
         }
 

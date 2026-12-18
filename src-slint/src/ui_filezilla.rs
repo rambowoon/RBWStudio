@@ -702,7 +702,11 @@ fn open_file_smart(w_bg: Weak<MainWindow>, st_bg: SharedState, ah_bg: AppHandle,
                         let _ = w_bg.upgrade_in_event_loop(move |win| {
                             win.set_fz_text_editor_title(SharedString::from(path));
                             win.set_fz_text_editor_content(SharedString::from(content));
-                            win.set_fz_text_editor_open(true);
+                            win.set_editor_search_open(false);
+                            win.set_editor_replace_open(false);
+                            win.set_editor_match_status(SharedString::from(""));
+                            win.set_editor_match_index(-1);
+                            win.set_active_modal(SharedString::from("fz-inline-editor"));
                         });
                     }
                     Err(e) => show_toast(&w_bg, &e, "error"),
@@ -1537,6 +1541,29 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
     {
         let w = weak.clone();
         let st = Arc::clone(&state);
+        win.on_fz_select_local_range(move |from_vis, to_vis| {
+            let Some(win) = w.upgrade() else { return };
+            let flt = win.get_fz_local_filter().to_string();
+            let mut guard = st.lock().unwrap();
+            for b in guard.fz_local_selected.iter_mut() {
+                *b = false;
+            }
+            let lo = from_vis.min(to_vis).max(0) as usize;
+            let hi = from_vis.max(to_vis).max(0) as usize;
+            for v_idx in lo..=hi {
+                if let Some(real_idx) = resolve_visible_index(&guard.fz_local_entries, &flt, v_idx) {
+                    if let Some(b) = guard.fz_local_selected.get_mut(real_idx) {
+                        *b = true;
+                    }
+                }
+            }
+            let cnt = sync_selection_in_place(&win.get_fz_local_entries(), &guard.fz_local_entries, &guard.fz_local_selected, &flt);
+            win.set_fz_local_selected_count(cnt as i32);
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
         win.on_fz_select_local_single(move |vis_idx| {
             let Some(win) = w.upgrade() else { return };
             let flt = win.get_fz_local_filter().to_string();
@@ -1546,6 +1573,29 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
             }
             if vis_idx >= 0 {
                 if let Some(real_idx) = resolve_visible_index(&guard.fz_local_entries, &flt, vis_idx as usize) {
+                    if let Some(b) = guard.fz_local_selected.get_mut(real_idx) {
+                        *b = true;
+                    }
+                }
+            }
+            let cnt = sync_selection_in_place(&win.get_fz_local_entries(), &guard.fz_local_entries, &guard.fz_local_selected, &flt);
+            win.set_fz_local_selected_count(cnt as i32);
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_fz_select_local_range(move |from_vis, to_vis| {
+            let Some(win) = w.upgrade() else { return };
+            let flt = win.get_fz_local_filter().to_string();
+            let mut guard = st.lock().unwrap();
+            for b in guard.fz_local_selected.iter_mut() {
+                *b = false;
+            }
+            let lo = from_vis.min(to_vis).max(0) as usize;
+            let hi = from_vis.max(to_vis).max(0) as usize;
+            for v_idx in lo..=hi {
+                if let Some(real_idx) = resolve_visible_index(&guard.fz_local_entries, &flt, v_idx) {
                     if let Some(b) = guard.fz_local_selected.get_mut(real_idx) {
                         *b = true;
                     }
@@ -1835,7 +1885,11 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                         let _ = w_bg.upgrade_in_event_loop(move |win| {
                             win.set_fz_text_editor_title(SharedString::from(p));
                             win.set_fz_text_editor_content(SharedString::from(content));
-                            win.set_fz_text_editor_open(true);
+                            win.set_editor_search_open(false);
+                            win.set_editor_replace_open(false);
+                            win.set_editor_match_status(SharedString::from(""));
+                            win.set_editor_match_index(-1);
+                            win.set_active_modal(SharedString::from("fz-inline-editor"));
                         });
                     }
                     Err(e) => show_toast(&w_bg, &e, "error"),
@@ -1956,6 +2010,29 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
     {
         let w = weak.clone();
         let st = Arc::clone(&state);
+        win.on_fz_select_remote_range(move |from_vis, to_vis| {
+            let Some(win) = w.upgrade() else { return };
+            let flt = win.get_fz_remote_filter().to_string();
+            let mut guard = st.lock().unwrap();
+            for b in guard.fz_remote_selected.iter_mut() {
+                *b = false;
+            }
+            let lo = from_vis.min(to_vis).max(0) as usize;
+            let hi = from_vis.max(to_vis).max(0) as usize;
+            for v_idx in lo..=hi {
+                if let Some(real_idx) = resolve_visible_index(&guard.fz_remote_entries, &flt, v_idx) {
+                    if let Some(b) = guard.fz_remote_selected.get_mut(real_idx) {
+                        *b = true;
+                    }
+                }
+            }
+            let cnt = sync_selection_in_place(&win.get_fz_remote_entries(), &guard.fz_remote_entries, &guard.fz_remote_selected, &flt);
+            win.set_fz_remote_selected_count(cnt as i32);
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
         win.on_fz_select_remote_single(move |vis_idx| {
             let Some(win) = w.upgrade() else { return };
             let flt = win.get_fz_remote_filter().to_string();
@@ -1965,6 +2042,29 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
             }
             if vis_idx >= 0 {
                 if let Some(real_idx) = resolve_visible_index(&guard.fz_remote_entries, &flt, vis_idx as usize) {
+                    if let Some(b) = guard.fz_remote_selected.get_mut(real_idx) {
+                        *b = true;
+                    }
+                }
+            }
+            let cnt = sync_selection_in_place(&win.get_fz_remote_entries(), &guard.fz_remote_entries, &guard.fz_remote_selected, &flt);
+            win.set_fz_remote_selected_count(cnt as i32);
+        });
+    }
+    {
+        let w = weak.clone();
+        let st = Arc::clone(&state);
+        win.on_fz_select_remote_range(move |from_vis, to_vis| {
+            let Some(win) = w.upgrade() else { return };
+            let flt = win.get_fz_remote_filter().to_string();
+            let mut guard = st.lock().unwrap();
+            for b in guard.fz_remote_selected.iter_mut() {
+                *b = false;
+            }
+            let lo = from_vis.min(to_vis).max(0) as usize;
+            let hi = from_vis.max(to_vis).max(0) as usize;
+            for v_idx in lo..=hi {
+                if let Some(real_idx) = resolve_visible_index(&guard.fz_remote_entries, &flt, v_idx) {
                     if let Some(b) = guard.fz_remote_selected.get_mut(real_idx) {
                         *b = true;
                     }
@@ -2374,7 +2474,11 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                             let _ = w_bg.upgrade_in_event_loop(move |win| {
                                 win.set_fz_text_editor_title(SharedString::from(p));
                                 win.set_fz_text_editor_content(SharedString::from(content));
-                                win.set_fz_text_editor_open(true);
+                                win.set_editor_search_open(false);
+                                win.set_editor_replace_open(false);
+                                win.set_editor_match_status(SharedString::from(""));
+                                win.set_editor_match_index(-1);
+                                win.set_active_modal(SharedString::from("fz-inline-editor"));
                             });
                         }
                         Err(e) => show_toast(&w_bg, &e, "error"),

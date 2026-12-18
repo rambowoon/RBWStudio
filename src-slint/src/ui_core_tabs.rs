@@ -455,6 +455,166 @@ pub fn wire_core_callbacks(
         });
     }
 
+    // Quick Code Editor Search & Replace (shared between Host Explorer & Pro File Host)
+    fn find_utf8_matches(text: &str, query: &str, case_sensitive: bool) -> Vec<(usize, usize)> {
+        if query.is_empty() || text.is_empty() {
+            return Vec::new();
+        }
+        if case_sensitive {
+            return text.match_indices(query).map(|(s, m)| (s, s + m.len())).collect();
+        }
+        let q_chars: Vec<char> = query.chars().flat_map(|c| c.to_lowercase()).collect();
+        if q_chars.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut byte_pos = 0usize;
+        let bytes = text.as_bytes();
+        while byte_pos < bytes.len() {
+            let mut it = text[byte_pos..].char_indices();
+            let mut matched_end: Option<usize> = None;
+            let mut qi = 0usize;
+            for (rel_idx, ch) in it.by_ref() {
+                let mut ok = true;
+                for lc in ch.to_lowercase() {
+                    if qi >= q_chars.len() || lc != q_chars[qi] {
+                        ok = false;
+                        break;
+                    }
+                    qi += 1;
+                }
+                if !ok {
+                    break;
+                }
+                if qi == q_chars.len() {
+                    matched_end = Some(byte_pos + rel_idx + ch.len_utf8());
+                    break;
+                }
+            }
+            if let Some(end) = matched_end {
+                out.push((byte_pos, end));
+                byte_pos = end;
+            } else if let Some((_, first_ch)) = text[byte_pos..].char_indices().next() {
+                byte_pos += first_ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        out
+    }
+
+    fn apply_editor_search(win: &MainWindow, dir: i32) {
+        let is_fz = win.get_active_modal().as_str() == "fz-inline-editor";
+        let text = if is_fz {
+            win.get_fz_text_editor_content().to_string()
+        } else {
+            win.get_pro_fm_editor_content().to_string()
+        };
+        let query = win.get_editor_search_query().to_string();
+        if query.is_empty() {
+            win.set_editor_match_status(SharedString::from("0 / 0"));
+            win.set_editor_match_index(-1);
+            return;
+        }
+        let matches = find_utf8_matches(&text, &query, win.get_editor_case_sensitive());
+        if matches.is_empty() {
+            win.set_editor_match_status(SharedString::from("0 / 0"));
+            win.set_editor_match_index(-1);
+            return;
+        }
+        let cur = win.get_editor_match_index();
+        let next = if dir > 0 {
+            if cur < 0 || (cur as usize) + 1 >= matches.len() { 0 } else { (cur as usize) + 1 }
+        } else if dir < 0 {
+            if cur <= 0 { matches.len() - 1 } else { (cur as usize) - 1 }
+        } else if cur >= 0 && (cur as usize) < matches.len() {
+            cur as usize
+        } else {
+            0
+        };
+        let (s, e) = matches[next];
+        win.set_editor_match_index(next as i32);
+        win.set_editor_match_status(SharedString::from(format!("{} / {}", next + 1, matches.len())));
+        win.set_editor_sel_start(s as i32);
+        win.set_editor_sel_end(e as i32);
+        win.set_editor_sel_focus(dir != 0);
+        win.set_editor_sel_tick(win.get_editor_sel_tick() + 1);
+    }
+
+    {
+        let w = weak.clone();
+        win.on_editor_find(move |dir| {
+            if let Some(win) = w.upgrade() {
+                apply_editor_search(&win, dir);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        win.on_editor_replace_one(move || {
+            if let Some(win) = w.upgrade() {
+                let is_fz = win.get_active_modal().as_str() == "fz-inline-editor";
+                let mut text = if is_fz {
+                    win.get_fz_text_editor_content().to_string()
+                } else {
+                    win.get_pro_fm_editor_content().to_string()
+                };
+                let query = win.get_editor_search_query().to_string();
+                let repl = win.get_editor_replace_text().to_string();
+                let matches = find_utf8_matches(&text, &query, win.get_editor_case_sensitive());
+                if matches.is_empty() {
+                    win.set_editor_match_status(SharedString::from("0 / 0"));
+                    return;
+                }
+                let idx = (win.get_editor_match_index().max(0) as usize).min(matches.len() - 1);
+                let (s, e) = matches[idx];
+                text.replace_range(s..e, &repl);
+                if is_fz {
+                    win.set_fz_text_editor_content(SharedString::from(text));
+                } else {
+                    win.set_pro_fm_editor_content(SharedString::from(text));
+                }
+                apply_editor_search(&win, 0);
+            }
+        });
+    }
+    {
+        let w = weak.clone();
+        win.on_editor_replace_all(move || {
+            if let Some(win) = w.upgrade() {
+                let is_fz = win.get_active_modal().as_str() == "fz-inline-editor";
+                let text = if is_fz {
+                    win.get_fz_text_editor_content().to_string()
+                } else {
+                    win.get_pro_fm_editor_content().to_string()
+                };
+                let query = win.get_editor_search_query().to_string();
+                let repl = win.get_editor_replace_text().to_string();
+                let matches = find_utf8_matches(&text, &query, win.get_editor_case_sensitive());
+                let count = matches.len();
+                if count == 0 {
+                    win.set_editor_match_status(SharedString::from("0 / 0"));
+                    return;
+                }
+                let mut new_text = String::with_capacity(text.len());
+                let mut last = 0usize;
+                for (s, e) in matches {
+                    new_text.push_str(&text[last..s]);
+                    new_text.push_str(&repl);
+                    last = e;
+                }
+                new_text.push_str(&text[last..]);
+                if is_fz {
+                    win.set_fz_text_editor_content(SharedString::from(new_text));
+                } else {
+                    win.set_pro_fm_editor_content(SharedString::from(new_text));
+                }
+                win.set_editor_match_index(-1);
+                win.set_editor_match_status(SharedString::from(format!("Đã thay {}", count)));
+            }
+        });
+    }
+
     // Hide / Exit
     {
         let w = weak.clone();

@@ -300,8 +300,20 @@ export component CustomInput inherits Rectangle {
     in property <bool> read-only: false;
     in property <bool> small: false;
     in property <bool> mono: false;
+    in property <int> focus-tick: 0;
     callback edited(string);
     callback accepted(string);
+    callback key-shortcut(string);
+
+    changed focus-tick => {
+        if (self.focus-tick > 0) {
+            ti.focus();
+        }
+    }
+
+    public function focus-input() {
+        ti.focus();
+    }
 
     height: small ? 30px : 34px;
     border-radius: 8px;
@@ -359,6 +371,29 @@ export component CustomInput inherits Rectangle {
                     root.edited(self.text);
                 }
                 accepted => { root.accepted(self.text); }
+                key-pressed(ev) => {
+                    if (ev.modifiers.control && (ev.text == "s" || ev.text == "S")) {
+                        root.key-shortcut("save");
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "f" || ev.text == "F")) {
+                        root.key-shortcut("find");
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "h" || ev.text == "H")) {
+                        root.key-shortcut("replace");
+                        return accept;
+                    }
+                    if (ev.text == Key.F3) {
+                        root.key-shortcut(ev.modifiers.shift ? "prev" : "next");
+                        return accept;
+                    }
+                    if (ev.text == Key.Escape) {
+                        root.key-shortcut("esc");
+                        return accept;
+                    }
+                    reject
+                }
             }
         }
     }
@@ -370,6 +405,11 @@ export component CustomSearchBox inherits Rectangle {
     in property <bool> small: false;
     callback edited(string);
     callback accepted(string);
+    callback key-shortcut(string);
+
+    public function focus-input() {
+        ti.focus();
+    }
 
     height: small ? 32px : 38px;
     border-radius: small ? 8px : 10px;
@@ -434,6 +474,29 @@ export component CustomSearchBox inherits Rectangle {
                     root.edited(self.text);
                 }
                 accepted => { root.accepted(self.text); }
+                key-pressed(ev) => {
+                    if (ev.modifiers.control && (ev.text == "s" || ev.text == "S")) {
+                        root.key-shortcut("save");
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "f" || ev.text == "F")) {
+                        root.key-shortcut("find");
+                        return accept;
+                    }
+                    if (ev.modifiers.control && (ev.text == "h" || ev.text == "H")) {
+                        root.key-shortcut("replace");
+                        return accept;
+                    }
+                    if (ev.text == Key.F3) {
+                        root.key-shortcut(ev.modifiers.shift ? "prev" : "next");
+                        return accept;
+                    }
+                    if (ev.text == Key.Escape) {
+                        root.key-shortcut("esc");
+                        return accept;
+                    }
+                    reject
+                }
             }
         }
     }
@@ -559,8 +622,39 @@ export component CustomTextArea inherits Rectangle {
     in property <bool> read-only: false;
     in property <bool> mono: false;
     in property <bool> console-style: false;
+    in property <bool> code-editor-mode: false;
     in property <length> font-size: 12px;
+    in property <int> sel-start: -1;
+    in property <int> sel-end: -1;
+    in property <int> sel-tick: 0;
+    in property <bool> sel-focus: false;
+    in property <int> focus-tick: 0;
     callback edited(string);
+    callback key-shortcut(string);
+
+    changed sel-tick => {
+        if (self.sel-tick > 0 && self.sel-start >= 0 && self.sel-end > self.sel-start) {
+            if (self.sel-focus) {
+                ti.focus();
+            }
+            ti.set-selection-offsets(self.sel-start, self.sel-end);
+        }
+    }
+
+    changed focus-tick => {
+        if (self.focus-tick > 0) {
+            ti.focus();
+        }
+    }
+
+    public function focus-editor() {
+        ti.focus();
+    }
+
+    public function select-range(anchor: int, focus: int) {
+        ti.focus();
+        ti.set-selection-offsets(anchor, focus);
+    }
 
     border-radius: 10px;
     background: console-style ? Theme.console-bg : Theme.surface-2;
@@ -584,6 +678,41 @@ export component CustomTextArea inherits Rectangle {
                 font-family: (root.mono || root.console-style) ? "Cascadia Code" : "";
                 color: root.console-style ? #6EE7B7 : Theme.text-primary;
                 edited => { root.edited(self.text); }
+                cursor-position-changed(pos) => {
+                    if (pos.y + sv.content-y < 16px) {
+                        sv.content-y = Math.min(0px, -(pos.y - 16px));
+                    } else if (pos.y + sv.content-y > sv.visible-height - 32px) {
+                        sv.content-y = Math.max(-(sv.content-height - sv.visible-height), -(pos.y - sv.visible-height + 36px));
+                    }
+                }
+                key-pressed(ev) => {
+                    if (root.code-editor-mode) {
+                        if (ev.modifiers.control && (ev.text == "s" || ev.text == "S")) {
+                            root.key-shortcut("save");
+                            return accept;
+                        }
+                        if (ev.modifiers.control && (ev.text == "f" || ev.text == "F")) {
+                            root.key-shortcut("find");
+                            return accept;
+                        }
+                        if (ev.modifiers.control && (ev.text == "h" || ev.text == "H")) {
+                            root.key-shortcut("replace");
+                            return accept;
+                        }
+                        if (ev.text == Key.F3) {
+                            root.key-shortcut(ev.modifiers.shift ? "prev" : "next");
+                            return accept;
+                        }
+                        if (ev.text == Key.Escape) {
+                            root.key-shortcut("esc");
+                            return accept;
+                        }
+                        if (ev.text == Key.Tab) {
+                            return accept;
+                        }
+                    }
+                    reject
+                }
             }
         }
     }
