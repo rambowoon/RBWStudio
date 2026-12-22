@@ -1161,12 +1161,41 @@ pub fn wire_filezilla_callbacks(win: &MainWindow, state: SharedState, app_handle
                 let parsed = crate::ui_core_tabs::parse_quick_server_text(&raw);
                 let g = |k: &str| parsed.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
                 let n = g("name");
-                let h = g("ftp_host");
-                let u = g("ftp_user");
-                let p = g("ftp_pass");
+                let da_url = g("da_url");
+                let da_auth = da_url
+                    .trim_start_matches("http://")
+                    .trim_start_matches("https://")
+                    .split('/')
+                    .next()
+                    .unwrap_or("")
+                    .trim();
+                let (url_host, url_port) = if let Some((uh, up)) = da_auth.rsplit_once(':') {
+                    if !up.is_empty() && up.chars().all(|c| c.is_ascii_digit()) {
+                        (uh.trim().to_string(), up.trim().to_string())
+                    } else {
+                        (da_auth.to_string(), String::new())
+                    }
+                } else {
+                    (da_auth.to_string(), String::new())
+                };
                 let d = g("web_domain");
+                let h = {
+                    let fh = g("ftp_host");
+                    if !fh.is_empty() { fh } else if !url_host.is_empty() { url_host } else { d.clone() }
+                };
+                let u = {
+                    let fu = g("ftp_user");
+                    if !fu.is_empty() { fu } else { g("da_user") }
+                };
+                let p = {
+                    let fp = g("ftp_pass");
+                    if !fp.is_empty() { fp } else { g("da_pass") }
+                };
                 let r = g("ftp_root");
-                let dp = g("da_port");
+                let dp = {
+                    let raw_dp = g("da_port");
+                    if !raw_dp.is_empty() { raw_dp } else { url_port }
+                };
                 if !n.is_empty() { win.set_fz_sm_name(SharedString::from(n)); }
                 if !h.is_empty() { win.set_fz_sm_host(SharedString::from(h)); }
                 if !u.is_empty() { win.set_fz_sm_user(SharedString::from(u)); }

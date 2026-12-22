@@ -319,10 +319,12 @@ pub fn parse_quick_server_text(raw: &str) -> Value {
             }
         }
 
+        let lower_trim = l.to_lowercase();
+        let is_bare_url = lower_trim.starts_with("http://") || lower_trim.starts_with("https://");
         // Determine inline value (`Key: Val`, `Key\tVal`, `Key=Val`), or next-line value when line is just a label
         let inline_pair = l
             .split_once('\t')
-            .or_else(|| if re_url.is_match(l) { None } else { l.split_once(':') })
+            .or_else(|| if is_bare_url { None } else { l.split_once(':') })
             .or_else(|| l.split_once('='));
 
         let (label_lower, val, consumed_next) = if let Some((k, v)) = inline_pair {
@@ -412,6 +414,46 @@ pub fn parse_quick_server_text(raw: &str) -> Value {
                 web_domain = dom_clean.to_string();
             }
         }
+    }
+    if !da_url.is_empty() {
+        let authority = da_url
+            .trim()
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .split('/')
+            .next()
+            .unwrap_or("")
+            .trim();
+        let (url_host, url_port) = if let Some((h, p)) = authority.rsplit_once(':') {
+            if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) {
+                (h.trim(), p.trim())
+            } else {
+                (authority, "")
+            }
+        } else {
+            (authority, "")
+        };
+        if ftp_host.is_empty() && !url_host.is_empty() {
+            ftp_host = url_host.to_string();
+        }
+        if da_port.is_empty() && !url_port.is_empty() {
+            da_port = url_port.to_string();
+        }
+    }
+    if da_user.is_empty() && !ftp_user.is_empty() && !ftp_user.contains('@') {
+        da_user = ftp_user.clone();
+    }
+    if da_pass.is_empty() && !ftp_pass.is_empty() {
+        da_pass = ftp_pass.clone();
+    }
+    if da_url.is_empty() && !ftp_host.is_empty() && !da_port.is_empty() {
+        da_url = format!("https://{}:{}", ftp_host, da_port);
+    }
+    if ftp_user.is_empty() && !da_user.is_empty() {
+        ftp_user = da_user.clone();
+    }
+    if ftp_pass.is_empty() && !da_pass.is_empty() {
+        ftp_pass = da_pass.clone();
     }
     if name.is_empty() {
         name = if !web_domain.is_empty() { web_domain.clone() } else { ftp_host.clone() };
@@ -1473,6 +1515,18 @@ pub fn wire_core_callbacks(
                 if let Some(srv) = guard.demo_servers.get_mut(idx as usize) {
                     let port_num = win.get_cfg_srv_ftp_port().trim().parse::<u16>().unwrap_or(21);
                     let existing_id = srv.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let da_url_str = win.get_cfg_srv_da_url().to_string();
+                    let derived_da_port = da_url_str
+                        .trim()
+                        .trim_start_matches("http://")
+                        .trim_start_matches("https://")
+                        .split('/')
+                        .next()
+                        .and_then(|auth| auth.rsplit_once(':'))
+                        .map(|(_, p)| p.trim().to_string())
+                        .filter(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+                        .or_else(|| srv.get("da_port").and_then(|v| v.as_str()).map(|s| s.to_string()).filter(|s| !s.is_empty()))
+                        .unwrap_or_else(|| "2222".to_string());
                     *srv = json!({
                         "id": if existing_id.is_empty() { format!("srv_{}", idx + 1) } else { existing_id },
                         "name": win.get_cfg_srv_name().to_string(),
@@ -1482,7 +1536,8 @@ pub fn wire_core_callbacks(
                         "ftp_user": win.get_cfg_srv_ftp_user().to_string(),
                         "ftp_pass": win.get_cfg_srv_ftp_pass().to_string(),
                         "ftp_root": win.get_cfg_srv_root_path().to_string(),
-                        "da_url": win.get_cfg_srv_da_url().to_string(),
+                        "da_url": da_url_str,
+                        "da_port": derived_da_port,
                         "da_user": win.get_cfg_srv_da_user().to_string(),
                         "da_pass": win.get_cfg_srv_da_pass().to_string(),
                     });
@@ -1532,9 +1587,22 @@ pub fn wire_core_callbacks(
                             }
                         }
                     }
-                    if let Some(u) = obj.get("ftp_user").and_then(|x| x.as_str()).map(|x| x.to_string()) {
-                        if !u.is_empty() {
+                    let da_u_empty = obj.get("da_user").and_then(|x| x.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true);
+                    if da_u_empty {
+                        if let Some(u) = obj.get("ftp_user").and_then(|x| x.as_str()).map(|x| x.to_string()).filter(|s| !s.is_empty()) {
                             obj.insert("da_user".to_string(), Value::String(u));
+                        }
+                    }
+                    let da_p_empty = obj.get("da_pass").and_then(|x| x.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true);
+                    if da_p_empty {
+                        if let Some(p) = obj.get("ftp_pass").and_then(|x| x.as_str()).map(|x| x.to_string()).filter(|s| !s.is_empty()) {
+                            obj.insert("da_pass".to_string(), Value::String(p));
+                        }
+                    }
+                    let root_empty = obj.get("ftp_root").and_then(|x| x.as_str()).map(|s| s.trim().is_empty()).unwrap_or(true);
+                    if root_empty {
+                        if let Some(dom) = obj.get("web_domain").and_then(|x| x.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+                            obj.insert("ftp_root".to_string(), Value::String(format!("/domains/{}/public_html", dom)));
                         }
                     }
                 }

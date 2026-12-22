@@ -1319,8 +1319,11 @@ export component ModalsLayer inherits Rectangle {
                                         background: #0F172A;
                                         clip: true;
                                         if root.seed-ai-has-preview: Image {
-                                            width: 100%; height: 100%;
                                             source: root.seed-ai-preview-img;
+                                            width: Math.min(parent.width, root.seed-ai-preview-img.width * 1px);
+                                            height: Math.min(parent.height, root.seed-ai-preview-img.height * 1px);
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
                                             image-fit: contain;
                                         }
                                         if !root.seed-ai-has-preview: Text {

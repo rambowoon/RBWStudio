@@ -2378,7 +2378,14 @@ export component ProTab inherits VerticalLayout {
                                                 alignment: center;
                                                 Rectangle {
                                                     width: 44px; height: 36px; border-radius: 6px; background: Theme.surface-3; clip: true;
-                                                    if img.has-thumb: Image { source: img.thumb-img; width: 44px; height: 36px; image-fit: contain; }
+                                                    if img.has-thumb: Image {
+                                                        source: img.thumb-img;
+                                                        width: Math.min(parent.width, img.thumb-img.width * 1px);
+                                                        height: Math.min(parent.height, img.thumb-img.height * 1px);
+                                                        x: (parent.width - self.width) / 2;
+                                                        y: (parent.height - self.height) / 2;
+                                                        image-fit: contain;
+                                                    }
                                                     if !img.has-thumb: SvgIcon { source: @image-url("icons/image.svg"); size: 15px; icon-color: Theme.text-muted; }
                                                 }
                                             }
@@ -2524,7 +2531,11 @@ export component ProTab inherits VerticalLayout {
                                         height: 104px; border-radius: 7px; background: Theme.surface-3; clip: true;
                                         if root.trim-images[row-idx * 4 + col-idx].has-thumb: Image {
                                             source: root.trim-images[row-idx * 4 + col-idx].thumb-img;
-                                            width: 100%; height: 100%; image-fit: contain;
+                                            width: Math.min(parent.width, root.trim-images[row-idx * 4 + col-idx].thumb-img.width * 1px);
+                                            height: Math.min(parent.height, root.trim-images[row-idx * 4 + col-idx].thumb-img.height * 1px);
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            image-fit: contain;
                                         }
                                         if !root.trim-images[row-idx * 4 + col-idx].has-thumb: SvgIcon {
                                             source: @image-url("icons/image.svg"); size: 22px; icon-color: Theme.text-muted;
@@ -2737,8 +2748,11 @@ export component ProTab inherits VerticalLayout {
                                                         background: #0F172A;
                                                         clip: true;
                                                         if g.images[row-idx * 4 + col-idx].has-thumb: Image {
-                                                            width: 100%; height: 100%;
                                                             source: g.images[row-idx * 4 + col-idx].thumb-img;
+                                                            width: Math.min(parent.width, g.images[row-idx * 4 + col-idx].thumb-img.width * 1px);
+                                                            height: Math.min(parent.height, g.images[row-idx * 4 + col-idx].thumb-img.height * 1px);
+                                                            x: (parent.width - self.width) / 2;
+                                                            y: (parent.height - self.height) / 2;
                                                             image-fit: contain;
                                                         }
                                                         if !g.images[row-idx * 4 + col-idx].has-thumb: SvgIcon {
@@ -2980,7 +2994,11 @@ export component ProTab inherits VerticalLayout {
                                                     height: 92px; border-radius: 6px; background: Theme.surface-3; clip: true;
                                                     if root.seed-images[row-idx * 4 + col-idx].has-thumb: Image {
                                                         source: root.seed-images[row-idx * 4 + col-idx].thumb-img;
-                                                        width: 100%; height: 100%; image-fit: contain;
+                                                        width: Math.min(parent.width, root.seed-images[row-idx * 4 + col-idx].thumb-img.width * 1px);
+                                                        height: Math.min(parent.height, root.seed-images[row-idx * 4 + col-idx].thumb-img.height * 1px);
+                                                        x: (parent.width - self.width) / 2;
+                                                        y: (parent.height - self.height) / 2;
+                                                        image-fit: contain;
                                                     }
                                                     if !root.seed-images[row-idx * 4 + col-idx].has-thumb: SvgIcon {
                                                         source: @image-url("icons/image.svg"); size: 20px; icon-color: Theme.text-muted;

@@ -2,6 +2,7 @@ use crate::downloads::DownloadItem;
 use crate::mail::CaughtEmail;
 use crate::sites::SiteInfo;
 use crate::{MainWindow, ProImageItemRow};
+use image::GenericImageView;
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel, Weak};
 use std::collections::HashMap;
@@ -152,9 +153,13 @@ pub fn decode_thumbnail_rgba(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
         .decode()
         .ok()
         .or_else(|| image::open(path).ok())?;
-    let thumb = img
-        .resize(240, 180, image::imageops::FilterType::CatmullRom)
-        .to_rgba8();
+    let (orig_w, orig_h) = img.dimensions();
+    let thumb = if orig_w > 240 || orig_h > 180 {
+        img.resize(240, 180, image::imageops::FilterType::CatmullRom)
+            .to_rgba8()
+    } else {
+        img.to_rgba8()
+    };
     let (w, h) = thumb.dimensions();
     if w == 0 || h == 0 {
         return None;

@@ -28,6 +28,62 @@ fn shared_http_client() -> &'static reqwest::blocking::Client {
     })
 }
 
+fn shared_da_http_client() -> &'static reqwest::blocking::Client {
+    static CLIENT: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .danger_accept_invalid_certs(true)
+            .no_proxy()
+            .connect_timeout(Duration::from_secs(8))
+            .pool_max_idle_per_host(8)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36")
+            .build()
+            .expect("Failed to initialize shared DirectAdmin HTTP client")
+    })
+}
+
+fn parse_da_url_parts(raw: &str) -> (String, String, String) {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return (String::new(), String::new(), String::new());
+    }
+    let lower = trimmed.to_lowercase();
+    let (scheme, rest) = if lower.starts_with("https://") {
+        ("https".to_string(), &trimmed[8..])
+    } else if lower.starts_with("http://") {
+        ("http".to_string(), &trimmed[7..])
+    } else {
+        (String::new(), trimmed)
+    };
+    let authority = rest.split('/').next().unwrap_or("").trim();
+    let (host, port) = if let Some((h, p)) = authority.rsplit_once(':') {
+        let pt = p.trim();
+        if !pt.is_empty() && pt.chars().all(|c| c.is_ascii_digit()) {
+            (h.trim().to_string(), pt.to_string())
+        } else {
+            (authority.to_string(), String::new())
+        }
+    } else {
+        (authority.to_string(), String::new())
+    };
+    (scheme, host, port)
+}
+
+fn format_reqwest_error(e: &reqwest::Error) -> String {
+    let mut msg = e.to_string();
+    let mut src = std::error::Error::source(e);
+    while let Some(s) = src {
+        let s_str = s.to_string();
+        if !msg.contains(&s_str) {
+            msg.push_str(" -> ");
+            msg.push_str(&s_str);
+        }
+        src = s.source();
+    }
+    msg
+}
+
 fn bridge_scheme_cache() -> &'static Mutex<HashMap<String, &'static str>> {
     static CACHE: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -8993,19 +9049,32 @@ fn resolve_fm_target(
             let d = ps("da_user");
             if d.is_empty() { ftp_user.clone() } else { d }
         };
+        let (url_scheme, url_host, url_port) = parse_da_url_parts(&ps("da_url"));
         let da_port = {
             let p = ps("da_port");
-            if p.is_empty() { "1111".to_string() } else { p }
+            if !url_port.is_empty() {
+                url_port
+            } else if p.is_empty() {
+                "1111".to_string()
+            } else {
+                p
+            }
         };
         let cfg = DeployServerCfg {
             id: "production".to_string(),
-            ftp_host,
+            ftp_host: ftp_host.clone(),
             ftp_user,
-            ftp_pass,
+            ftp_pass: ftp_pass.clone(),
             ftp_root: ftp_root.clone(),
             web_domain,
+            da_host: if url_host.is_empty() { ftp_host } else { url_host },
             da_user,
+            da_pass: {
+                let dp = ps("da_pass");
+                if dp.is_empty() { ftp_pass } else { dp }
+            },
             da_port,
+            da_scheme: url_scheme,
             db_name: ps("db_name"),
             db_user: ps("db_user"),
             db_pass: ps("db_pass"),
@@ -10276,6 +10345,58 @@ fn resolve_bridge_sub_path(proj: &ScannedProject, proj_cfg: &Value, env: &str) -
         .unwrap_or_else(|| proj.rel_path.replace('\\', "/").trim_matches('/').to_string())
 }
 
+fn quick_ping_remote_bridge(cfg: &DeployServerCfg, sub_path: &str) -> Result<Value, String> {
+    let client = shared_http_client();
+    let req_timeout = Duration::from_secs(4);
+    let secret = crate::bridge_security::get_or_create_bridge_secret();
+    let urls = build_remote_bridge_urls(cfg, sub_path, "action=ping");
+    let mut last_err = String::new();
+    for url in &urls {
+        match client
+            .get(url)
+            .header(crate::bridge_security::BRIDGE_TOKEN_HEADER, &secret)
+            .timeout(req_timeout)
+            .send()
+        {
+            Ok(resp) => {
+                let code = resp.status().as_u16();
+                let raw = resp.text().unwrap_or_default();
+                if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                    if code == 200 || val.get("status").is_some() {
+                        remember_bridge_url_scheme(url);
+                        return Ok(val);
+                    }
+                }
+                if let (Some(s), Some(e)) = (raw.find('{'), raw.rfind('}')) {
+                    if e > s {
+                        if let Ok(val) = serde_json::from_str::<Value>(&raw[s..=e]) {
+                            if code == 200 || val.get("status").is_some() {
+                                remember_bridge_url_scheme(url);
+                                return Ok(val);
+                            }
+                        }
+                    }
+                }
+                if code == 404 {
+                    return Err(format!("HTTP 404 từ {}", url));
+                }
+                last_err = format!(
+                    "HTTP {} từ {}: {}",
+                    code,
+                    url,
+                    raw.chars().take(180).collect::<String>()
+                );
+            }
+            Err(e) => last_err = format!("Lỗi kết nối {}: {}", url, e),
+        }
+    }
+    Err(if last_err.is_empty() {
+        "Bridge không phản hồi".to_string()
+    } else {
+        last_err
+    })
+}
+
 fn call_remote_bridge_get(
     cfg: &DeployServerCfg,
     sub_path: &str,
@@ -11068,6 +11189,16 @@ pub fn handle_fm_sync_center_compare(
         std::thread::sleep(Duration::from_millis(250));
     }
 
+    if !allow_upload_bridge && quick_ping_remote_bridge(&srv, &rel_sub).is_err() {
+        return json!({
+            "status": "bridge_missing",
+            "code": "BRIDGE_MISSING",
+            "env": norm_env,
+            "env_label": env_label,
+            "message": format!("Chưa có tệp kết nối bridge.php trên máy chủ {}.", env_label)
+        });
+    }
+
     // Chạy song song 4 tác vụ độc lập: Local files + Remote scanFiles + Local SQL schema + Remote getDbSchema
     let (local_files, mut remote_data, local_schema_res, mut remote_schema_res) = std::thread::scope(|s| {
         let h_local_files = s.spawn(|| collect_local_sync_files(proj_path, include_cleardata));
@@ -11613,8 +11744,11 @@ struct DeployServerCfg {
     ftp_pass: String,
     ftp_root: String,
     web_domain: String,
+    da_host: String,
     da_user: String,
+    da_pass: String,
     da_port: String,
+    da_scheme: String,
     db_name: String,
     db_user: String,
     db_pass: String,
@@ -11710,6 +11844,13 @@ fn resolve_demo_server_cfg(
         }
     }
 
+    let da_url = get_s("da_url");
+    let (url_scheme, url_host, url_port) = parse_da_url_parts(&da_url);
+    let da_host = if url_host.is_empty() {
+        ftp_host.clone()
+    } else {
+        url_host
+    };
     let da_user = {
         let d = get_s("da_user");
         if d.is_empty() {
@@ -11718,10 +11859,20 @@ fn resolve_demo_server_cfg(
             d
         }
     };
-    let da_port = {
+    let da_pass = {
+        let d = get_s("da_pass");
+        if d.is_empty() {
+            ftp_pass.clone()
+        } else {
+            d
+        }
+    };
+    let da_port = if !url_port.is_empty() {
+        url_port
+    } else {
         let p = get_s("da_port");
         if p.is_empty() {
-            "1111".to_string()
+            "2222".to_string()
         } else {
             p
         }
@@ -11742,8 +11893,11 @@ fn resolve_demo_server_cfg(
         ftp_pass,
         ftp_root,
         web_domain,
+        da_host,
         da_user,
+        da_pass,
         da_port,
+        da_scheme: url_scheme,
         db_name: String::new(),
         db_user: String::new(),
         db_pass: String::new(),
@@ -11842,17 +11996,44 @@ fn generate_random_db_pass() -> String {
 }
 
 fn da_get(cfg: &DeployServerCfg, endpoint: &str) -> Result<String, String> {
-    let client = shared_http_client();
+    let host = if cfg.da_host.trim().is_empty() {
+        cfg.ftp_host.trim()
+    } else {
+        cfg.da_host.trim()
+    };
+    let pass = if cfg.da_pass.is_empty() {
+        &cfg.ftp_pass
+    } else {
+        &cfg.da_pass
+    };
+    let schemes = if cfg.da_scheme == "http" {
+        ["http", "https"]
+    } else if cfg.da_scheme == "https" {
+        ["https", "http"]
+    } else {
+        da_schemes_for_host(host, &cfg.da_port)
+    };
     let req_timeout = Duration::from_secs(12);
     let mut last_err = String::new();
-    for scheme in da_schemes_for_host(&cfg.ftp_host, &cfg.da_port) {
-        let url = format!("{}://{}:{}/{}", scheme, cfg.ftp_host, cfg.da_port, endpoint.trim_start_matches('/'));
-        match client
+    for scheme in schemes {
+        let url = format!("{}://{}:{}/{}", scheme, host, cfg.da_port, endpoint.trim_start_matches('/'));
+        let resp_res = match shared_da_http_client()
             .get(&url)
             .timeout(req_timeout)
-            .basic_auth(&cfg.da_user, Some(&cfg.ftp_pass))
+            .basic_auth(&cfg.da_user, Some(pass))
             .send()
         {
+            Ok(r) => Ok(r),
+            Err(e) => {
+                last_err = format_reqwest_error(&e);
+                shared_http_client()
+                    .get(&url)
+                    .timeout(req_timeout)
+                    .basic_auth(&cfg.da_user, Some(pass))
+                    .send()
+            }
+        };
+        match resp_res {
             Ok(resp) => {
                 let status = resp.status();
                 let txt = resp.text().unwrap_or_default();
@@ -11866,11 +12047,11 @@ fn da_get(cfg: &DeployServerCfg, endpoint: &str) -> Result<String, String> {
                     continue;
                 }
                 if !trimmed.is_empty() {
-                    remember_da_scheme(&cfg.ftp_host, &cfg.da_port, scheme);
+                    remember_da_scheme(host, &cfg.da_port, scheme);
                     return Ok(txt);
                 }
             }
-            Err(e) => last_err = e.to_string(),
+            Err(e) => last_err = format_reqwest_error(&e),
         }
     }
     Err(if last_err.is_empty() {
@@ -11881,18 +12062,46 @@ fn da_get(cfg: &DeployServerCfg, endpoint: &str) -> Result<String, String> {
 }
 
 fn da_post_form(cfg: &DeployServerCfg, endpoint: &str, form: &[(&str, &str)]) -> Result<String, String> {
-    let client = shared_http_client();
+    let host = if cfg.da_host.trim().is_empty() {
+        cfg.ftp_host.trim()
+    } else {
+        cfg.da_host.trim()
+    };
+    let pass = if cfg.da_pass.is_empty() {
+        &cfg.ftp_pass
+    } else {
+        &cfg.da_pass
+    };
+    let schemes = if cfg.da_scheme == "http" {
+        ["http", "https"]
+    } else if cfg.da_scheme == "https" {
+        ["https", "http"]
+    } else {
+        da_schemes_for_host(host, &cfg.da_port)
+    };
     let req_timeout = Duration::from_secs(20);
     let mut last_err = String::new();
-    for scheme in da_schemes_for_host(&cfg.ftp_host, &cfg.da_port) {
-        let url = format!("{}://{}:{}/{}", scheme, cfg.ftp_host, cfg.da_port, endpoint.trim_start_matches('/'));
-        match client
+    for scheme in schemes {
+        let url = format!("{}://{}:{}/{}", scheme, host, cfg.da_port, endpoint.trim_start_matches('/'));
+        let resp_res = match shared_da_http_client()
             .post(&url)
             .timeout(req_timeout)
-            .basic_auth(&cfg.da_user, Some(&cfg.ftp_pass))
+            .basic_auth(&cfg.da_user, Some(pass))
             .form(form)
             .send()
         {
+            Ok(r) => Ok(r),
+            Err(e) => {
+                last_err = format_reqwest_error(&e);
+                shared_http_client()
+                    .post(&url)
+                    .timeout(req_timeout)
+                    .basic_auth(&cfg.da_user, Some(pass))
+                    .form(form)
+                    .send()
+            }
+        };
+        match resp_res {
             Ok(resp) => {
                 let status = resp.status();
                 let txt = resp.text().unwrap_or_default();
@@ -11906,11 +12115,11 @@ fn da_post_form(cfg: &DeployServerCfg, endpoint: &str, form: &[(&str, &str)]) ->
                     continue;
                 }
                 if !trimmed.is_empty() {
-                    remember_da_scheme(&cfg.ftp_host, &cfg.da_port, scheme);
+                    remember_da_scheme(host, &cfg.da_port, scheme);
                     return Ok(txt);
                 }
             }
-            Err(e) => last_err = e.to_string(),
+            Err(e) => last_err = format_reqwest_error(&e),
         }
     }
     Err(if last_err.is_empty() {
@@ -12824,19 +13033,25 @@ pub fn handle_deploy_demo_or_prod(
         }
         DeployServerCfg {
             id: "production".to_string(),
-            ftp_host,
+            ftp_host: ftp_host.clone(),
             ftp_user: ftp_user.clone(),
-            ftp_pass,
+            ftp_pass: ftp_pass.clone(),
             ftp_root: {
                 let r = ps("ftp_root");
                 if r.is_empty() { "/public_html".to_string() } else { r }
             },
             web_domain: ps("web_domain"),
+            da_host: ftp_host,
             da_user: {
                 let d = ps("da_user");
                 if d.is_empty() { ftp_user } else { d }
             },
+            da_pass: {
+                let d = ps("da_pass");
+                if d.is_empty() { ftp_pass } else { d }
+            },
             da_port: "1111".to_string(),
+            da_scheme: String::new(),
             db_name: ps("db_name"),
             db_user: ps("db_user"),
             db_pass: ps("db_pass"),
@@ -13585,14 +13800,20 @@ pub fn handle_publish_to_production(project_name: &str, category: &str, job_id: 
         id: "production".to_string(),
         ftp_host: ftp_host.clone(),
         ftp_user,
-        ftp_pass,
+        ftp_pass: ftp_pass.clone(),
         ftp_root: ftp_root.clone(),
         web_domain: web_domain.clone(),
+        da_host: ftp_host.clone(),
         da_user: da_user.clone(),
+        da_pass: {
+            let dp = ps("da_pass");
+            if dp.is_empty() { ftp_pass } else { dp }
+        },
         da_port: {
             let p = ps("da_port");
             if p.is_empty() { "1111".to_string() } else { p }
         },
+        da_scheme: String::new(),
         db_name: db_name.clone(),
         db_user: db_name.clone(),
         db_pass: db_pass.clone(),

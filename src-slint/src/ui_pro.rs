@@ -497,7 +497,8 @@ pub fn init_pro_dashboard(weak: &Weak<MainWindow>, state: &SharedState) {
         };
 
         let proj_res = call_api("getProjects", HashMap::from([("category".to_string(), active_cat.clone())]), None);
-        let projs = proj_res.get("data").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let mut projs = proj_res.get("data").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        sort_pro_projects(&mut projs, "Mới nhất trước");
         {
             st_bg.lock().unwrap().pro_projects = projs.clone();
         }
@@ -508,9 +509,51 @@ pub fn init_pro_dashboard(weak: &Weak<MainWindow>, state: &SharedState) {
             win.set_pro_sys_php_label(SharedString::from(if sys_php.is_empty() { "PHP --".to_string() } else { sys_php }));
             win.set_pro_active_category(SharedString::from(cat_for_ui));
             win.set_pro_categories(ModelRc::new(VecModel::from(cat_rows)));
+            let mode = win.get_pro_sort_mode().to_string();
+            if mode != "Mới nhất trước" {
+                sort_pro_projects(&mut projs, &mode);
+            }
             let q = win.get_pro_search_query().to_string();
             push_projects_to_ui(&win, &projs, &q);
         });
+    });
+}
+
+fn sort_pro_projects(projs: &mut [Value], mode: &str) {
+    projs.sort_by(|a, b| {
+        if mode == "Tên: A → Z" {
+            let na = a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+            let nb = b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+            na.cmp(&nb)
+        } else if mode == "Tên: Z → A" {
+            let na = a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+            let nb = b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+            nb.cmp(&na)
+        } else if mode == "Dung lượng: Lớn → Nhỏ" {
+            let sa = a.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let sb = b.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal)
+        } else if mode == "Dung lượng: Nhỏ → Lớn" {
+            let sa = a.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let sb = b.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0);
+            sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal)
+        } else if mode == "Cũ nhất trước" {
+            let ma = a.get("mtime").and_then(|v| v.as_u64()).unwrap_or(0);
+            let mb = b.get("mtime").and_then(|v| v.as_u64()).unwrap_or(0);
+            ma.cmp(&mb).then_with(|| {
+                let na = a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+                let nb = b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+                na.cmp(&nb)
+            })
+        } else {
+            let ma = a.get("mtime").and_then(|v| v.as_u64()).unwrap_or(0);
+            let mb = b.get("mtime").and_then(|v| v.as_u64()).unwrap_or(0);
+            mb.cmp(&ma).then_with(|| {
+                let na = a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+                let nb = b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
+                na.cmp(&nb)
+            })
+        }
     });
 }
 
@@ -519,14 +562,21 @@ fn load_category_projects(weak: Weak<MainWindow>, state: SharedState, category: 
         state.lock().unwrap().pro_active_category = category.clone();
     }
     let cat_ui = category.clone();
+    let st_bg = Arc::clone(&state);
     std::thread::spawn(move || {
         let proj_res = call_api("getProjects", HashMap::from([("category".to_string(), category)]), None);
-        let projs = proj_res.get("data").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        let mut projs = proj_res.get("data").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        sort_pro_projects(&mut projs, "Mới nhất trước");
         {
-            state.lock().unwrap().pro_projects = projs.clone();
+            st_bg.lock().unwrap().pro_projects = projs.clone();
         }
         let _ = weak.upgrade_in_event_loop(move |win| {
             win.set_pro_active_category(SharedString::from(cat_ui));
+            let mode = win.get_pro_sort_mode().to_string();
+            if mode != "Mới nhất trước" {
+                sort_pro_projects(&mut projs, &mode);
+                st_bg.lock().unwrap().pro_projects = projs.clone();
+            }
             let q = win.get_pro_search_query().to_string();
             push_projects_to_ui(&win, &projs, &q);
         });
@@ -909,34 +959,8 @@ pub fn wire_pro_callbacks(win: &MainWindow, state: SharedState) {
         win.on_pro_sort_projects(move |mode| {
             if let Some(win) = w.upgrade() {
                 let mut projs = st.lock().unwrap().pro_projects.clone();
-                let mode_str = mode.as_str();
-                projs.sort_by(|a, b| {
-                    if mode_str == "Tên: A → Z" {
-                        let na = a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-                        let nb = b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-                        na.cmp(&nb)
-                    } else if mode_str == "Tên: Z → A" {
-                        let na = a.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-                        let nb = b.get("name").and_then(|v| v.as_str()).unwrap_or("").to_lowercase();
-                        nb.cmp(&na)
-                    } else if mode_str == "Dung lượng: Lớn → Nhỏ" {
-                        let sa = a.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                        let sb = b.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                        sb.partial_cmp(&sa).unwrap_or(std::cmp::Ordering::Equal)
-                    } else if mode_str == "Dung lượng: Nhỏ → Lớn" {
-                        let sa = a.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                        let sb = b.get("size").and_then(|v| v.as_f64()).unwrap_or(0.0);
-                        sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal)
-                    } else if mode_str == "Cũ nhất trước" {
-                        let ma = a.get("mtime").and_then(|v| v.as_u64()).unwrap_or(0);
-                        let mb = b.get("mtime").and_then(|v| v.as_u64()).unwrap_or(0);
-                        ma.cmp(&mb)
-                    } else {
-                        let ma = a.get("mtime").and_then(|v| v.as_u64()).unwrap_or(0);
-                        let mb = b.get("mtime").and_then(|v| v.as_u64()).unwrap_or(0);
-                        mb.cmp(&ma)
-                    }
-                });
+                sort_pro_projects(&mut projs, mode.as_str());
+                st.lock().unwrap().pro_projects = projs.clone();
                 let q = win.get_pro_search_query().to_string();
                 push_projects_to_ui(&win, &projs, q.as_str());
             }
@@ -6072,8 +6096,41 @@ fn run_deploy_demo_flow(
                 show_toast(&w, "Chưa chọn file nào để đồng bộ", "warn");
                 return;
             }
+            let up_cnt = up_list.len();
+            let dn_cnt = dn_list.len();
+            let env_label = if env == "prod" { "Production" } else { "Demo" };
+            let init_log = format!(
+                "> Bắt đầu đồng bộ {} file với {}...\n> Upload: {} file · Download: {} file\n> Đang tự động sao lưu và truyền tệp...",
+                cnt, env_label, up_cnt, dn_cnt
+            );
+            if let Some(win) = w.upgrade() {
+                let rows = vec![
+                    ProStepItemRow {
+                        step_num: 1,
+                        step_title: SharedString::from("Sao lưu & Đồng bộ file"),
+                        step_sub: SharedString::from(format!("Upload {} · Download {} file...", up_cnt, dn_cnt)),
+                        step_state: SharedString::from("running"),
+                    },
+                    ProStepItemRow {
+                        step_num: 2,
+                        step_title: SharedString::from("Xoá cache & Cập nhật trạng thái"),
+                        step_sub: SharedString::from("Đang chờ hoàn tất truyền tệp"),
+                        step_state: SharedString::from("pending"),
+                    },
+                ];
+                win.set_modal_step_title(SharedString::from(format!("Đang đồng bộ {} file ({})", cnt, env_label)));
+                win.set_modal_step_status_text(SharedString::from(format!(
+                    "Đang sao lưu & đồng bộ {} file (Upload: {}, Download: {})...",
+                    cnt, up_cnt, dn_cnt
+                )));
+                win.set_modal_step_is_done(false);
+                win.set_modal_step_url(SharedString::from(""));
+                win.set_modal_step_progress(0.3);
+                win.set_modal_step_log_text(SharedString::from(init_log.clone()));
+                win.set_modal_step_items(ModelRc::new(VecModel::from(rows)));
+                win.set_active_modal(SharedString::from("pro-step-modal"));
+            }
             let w_bg = w.clone();
-            show_toast(&w_bg, &format!("Đang đồng bộ {} file (tự động Backup)...", cnt), "info");
             std::thread::spawn(move || {
                 let res = call_api(
                     "fmSyncCenterExecute",
@@ -6081,9 +6138,37 @@ fn run_deploy_demo_flow(
                     Some(json!({ "actions": { "upload": up_list, "download": dn_list } })),
                 );
                 let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
-                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Đã đồng bộ file!");
-                show_toast(&w_bg, msg, if ok { "success" } else { "error" });
-                let _ = w_bg.upgrade_in_event_loop(|win| win.invoke_pro_sync_compare(false));
+                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or(if ok { "Đã đồng bộ file!" } else { "Đồng bộ thất bại!" }).to_string();
+                let msg_toast = msg.clone();
+                let _ = w_bg.upgrade_in_event_loop(move |win| {
+                    let rows = vec![
+                        ProStepItemRow {
+                            step_num: 1,
+                            step_title: SharedString::from("Sao lưu & Đồng bộ file"),
+                            step_sub: SharedString::from(if ok {
+                                format!("Hoàn tất {} file (Upload: {}, Download: {})", cnt, up_cnt, dn_cnt)
+                            } else {
+                                msg.clone()
+                            }),
+                            step_state: SharedString::from(if ok { "done" } else { "error" }),
+                        },
+                        ProStepItemRow {
+                            step_num: 2,
+                            step_title: SharedString::from("Xoá cache & Cập nhật trạng thái"),
+                            step_sub: SharedString::from(if ok { "Đã xoá cache & làm mới danh sách" } else { "Bỏ qua do bước trước lỗi" }),
+                            step_state: SharedString::from(if ok { "done" } else { "pending" }),
+                        },
+                    ];
+                    win.set_modal_step_items(ModelRc::new(VecModel::from(rows)));
+                    win.set_modal_step_progress(1.0);
+                    win.set_modal_step_is_done(true);
+                    win.set_modal_step_status_text(SharedString::from(format!("{} {}", if ok { "✅" } else { "❌" }, msg)));
+                    win.set_modal_step_log_text(SharedString::from(format!("{}\n> {} {}", init_log, if ok { "✅" } else { "❌" }, msg)));
+                    if ok {
+                        win.invoke_pro_sync_compare(false);
+                    }
+                });
+                show_toast(&w_bg, &msg_toast, if ok { "success" } else { "error" });
             });
         });
     }
@@ -6113,9 +6198,26 @@ fn run_deploy_demo_flow(
             } else {
                 dn_list.push(Value::String(path.clone()));
             }
+            let step_title = if dir == "upload" { "Tải file lên Hosting" } else { "Tải file về Local" };
+            let init_log = format!("> {}: {}\n> Đang tự động sao lưu và truyền tệp...", step_title, path);
+            {
+                let rows = vec![ProStepItemRow {
+                    step_num: 1,
+                    step_title: SharedString::from(step_title),
+                    step_sub: SharedString::from(path.clone()),
+                    step_state: SharedString::from("running"),
+                }];
+                win.set_modal_step_title(SharedString::from("Đang đồng bộ file"));
+                win.set_modal_step_status_text(SharedString::from(format!("Đang đồng bộ {}...", path)));
+                win.set_modal_step_is_done(false);
+                win.set_modal_step_url(SharedString::from(""));
+                win.set_modal_step_progress(0.35);
+                win.set_modal_step_log_text(SharedString::from(init_log.clone()));
+                win.set_modal_step_items(ModelRc::new(VecModel::from(rows)));
+                win.set_active_modal(SharedString::from("pro-step-modal"));
+            }
             let w_bg = w.clone();
             let sc_bg = Arc::clone(&sc_arc);
-            show_toast(&w_bg, &format!("Đang đồng bộ {}...", path), "info");
             std::thread::spawn(move || {
                 let res = call_api(
                     "fmSyncCenterExecute",
@@ -6123,17 +6225,29 @@ fn run_deploy_demo_flow(
                     Some(json!({ "actions": { "upload": up_list, "download": dn_list } })),
                 );
                 let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
-                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Đã đồng bộ file (tự động Backup)!");
-                show_toast(&w_bg, msg, if ok { "success" } else { "error" });
-                if ok {
-                    let sc_ui = Arc::clone(&sc_bg);
-                    let p_done = path.clone();
-                    let _ = w_bg.upgrade_in_event_loop(move |win| {
+                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or(if ok { "Đã đồng bộ file (tự động Backup)!" } else { "Đồng bộ file thất bại!" }).to_string();
+                let msg_toast = msg.clone();
+                let sc_ui = Arc::clone(&sc_bg);
+                let p_done = path.clone();
+                let _ = w_bg.upgrade_in_event_loop(move |win| {
+                    let rows = vec![ProStepItemRow {
+                        step_num: 1,
+                        step_title: SharedString::from(step_title),
+                        step_sub: SharedString::from(p_done.clone()),
+                        step_state: SharedString::from(if ok { "done" } else { "error" }),
+                    }];
+                    win.set_modal_step_items(ModelRc::new(VecModel::from(rows)));
+                    win.set_modal_step_progress(1.0);
+                    win.set_modal_step_is_done(true);
+                    win.set_modal_step_status_text(SharedString::from(format!("{} {}", if ok { "✅" } else { "❌" }, msg)));
+                    win.set_modal_step_log_text(SharedString::from(format!("{}\n> {} {}", init_log, if ok { "✅" } else { "❌" }, msg)));
+                    if ok {
                         let mut sc = sc_ui.lock().unwrap();
                         sc.items.retain(|i| i.path != p_done);
                         refresh_sync_ui(&win, &sc);
-                    });
-                }
+                    }
+                });
+                show_toast(&w_bg, &msg_toast, if ok { "success" } else { "error" });
             });
         });
     }
@@ -6280,8 +6394,37 @@ fn run_deploy_demo_flow(
                 show_toast(&w, "Không có câu lệnh SQL DDL nào cần đồng bộ", "info");
                 return;
             }
+            let q_cnt = queries.len();
+            let dir_label = if dir == "download" { "Hosting → Local" } else { "Local → Hosting" };
+            let init_log = format!(
+                "> Bắt đầu đồng bộ Database ({}, {} câu lệnh SQL DDL)...\n> Đang tự động sao lưu và thực thi câu lệnh...",
+                dir_label, q_cnt
+            );
+            if let Some(win) = w.upgrade() {
+                let rows = vec![
+                    ProStepItemRow {
+                        step_num: 1,
+                        step_title: SharedString::from("Sao lưu & Thực thi SQL DDL"),
+                        step_sub: SharedString::from(format!("{} ({} câu lệnh)", dir_label, q_cnt)),
+                        step_state: SharedString::from("running"),
+                    },
+                    ProStepItemRow {
+                        step_num: 2,
+                        step_title: SharedString::from("Cập nhật lại chênh lệch Schema"),
+                        step_sub: SharedString::from("Đang chờ hoàn tất thực thi SQL"),
+                        step_state: SharedString::from("pending"),
+                    },
+                ];
+                win.set_modal_step_title(SharedString::from(format!("Đang đồng bộ Database ({} câu lệnh)", q_cnt)));
+                win.set_modal_step_status_text(SharedString::from(format!("Đang sao lưu & thực thi {} câu lệnh SQL DDL...", q_cnt)));
+                win.set_modal_step_is_done(false);
+                win.set_modal_step_url(SharedString::from(""));
+                win.set_modal_step_progress(0.3);
+                win.set_modal_step_log_text(SharedString::from(init_log.clone()));
+                win.set_modal_step_items(ModelRc::new(VecModel::from(rows)));
+                win.set_active_modal(SharedString::from("pro-step-modal"));
+            }
             let w_bg = w.clone();
-            show_toast(&w_bg, &format!("Đang đồng bộ {} câu lệnh SQL (Auto-Backup)...", queries.len()), "info");
             std::thread::spawn(move || {
                 let res = call_api(
                     "fmSyncCenterExecuteDb",
@@ -6289,11 +6432,37 @@ fn run_deploy_demo_flow(
                     Some(json!({ "queries": queries })),
                 );
                 let ok = res.get("status").and_then(|v| v.as_str()) == Some("success");
-                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or("Đã đồng bộ Database!");
-                show_toast(&w_bg, msg, if ok { "success" } else { "error" });
-                if ok {
-                    let _ = w_bg.upgrade_in_event_loop(|win| win.invoke_pro_sync_compare(false));
-                }
+                let msg = res.get("message").and_then(|v| v.as_str()).unwrap_or(if ok { "Đã đồng bộ Database!" } else { "Đồng bộ Database thất bại!" }).to_string();
+                let msg_toast = msg.clone();
+                let _ = w_bg.upgrade_in_event_loop(move |win| {
+                    let rows = vec![
+                        ProStepItemRow {
+                            step_num: 1,
+                            step_title: SharedString::from("Sao lưu & Thực thi SQL DDL"),
+                            step_sub: SharedString::from(if ok {
+                                format!("Hoàn tất {} câu lệnh ({})", q_cnt, dir_label)
+                            } else {
+                                msg.clone()
+                            }),
+                            step_state: SharedString::from(if ok { "done" } else { "error" }),
+                        },
+                        ProStepItemRow {
+                            step_num: 2,
+                            step_title: SharedString::from("Cập nhật lại chênh lệch Schema"),
+                            step_sub: SharedString::from(if ok { "Đang quét lại đồng bộ" } else { "Bỏ qua do bước trước lỗi" }),
+                            step_state: SharedString::from(if ok { "done" } else { "pending" }),
+                        },
+                    ];
+                    win.set_modal_step_items(ModelRc::new(VecModel::from(rows)));
+                    win.set_modal_step_progress(1.0);
+                    win.set_modal_step_is_done(true);
+                    win.set_modal_step_status_text(SharedString::from(format!("{} {}", if ok { "✅" } else { "❌" }, msg)));
+                    win.set_modal_step_log_text(SharedString::from(format!("{}\n> {} {}", init_log, if ok { "✅" } else { "❌" }, msg)));
+                    if ok {
+                        win.invoke_pro_sync_compare(false);
+                    }
+                });
+                show_toast(&w_bg, &msg_toast, if ok { "success" } else { "error" });
             });
         });
     }
